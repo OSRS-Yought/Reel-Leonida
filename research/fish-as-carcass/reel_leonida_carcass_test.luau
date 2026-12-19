@@ -163,7 +163,9 @@ local BONES = { -1, 0, 1, 2, 4, 8, 12 }
 local bone_i = 1
 local carrier: string? = nil
 local rider: string? = nil
-local hidden = false
+-- Num 4 cycles how the iguana is hidden (2026-12-19: plain invisible also hid the fish
+-- pinned to it): 0 shown, 1 invisible + fish told to stay visible, 2 see-through (alpha 0).
+local hide = 0
 local repin = 0.0
 
 local function pin_rider(quiet: boolean?)
@@ -181,6 +183,22 @@ local function pose_rider()
     pcall(vise.anim.play, r, POSE_DICT, "idle", { loop = false, hold_last_frame = true, start_phase = 0.5, rate = 0.05, blend_in = 0, auto_request = true })
 end
 
+local function apply_hide(quiet: boolean?)
+    local c, r = carrier, rider
+    if not c or not valid(c) then return end
+    native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", c, hide ~= 1)
+    if hide == 2 then
+        native("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", c, 0, false)
+    else
+        native("ENTITY::RESET_ENTITY_ALPHA", "h->", c)
+    end
+    if r and valid(r) then
+        native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", r, true)
+        if hide == 2 then native("ENTITY::SET_ENTITY_ALPHA", "h,i32,b->", r, 255, false) end
+    end
+    if not quiet then log("iguana hide way " .. hide) end
+end
+
 local function fish_on_iguana()
     local ped = player()
     if not ped then return end
@@ -196,7 +214,6 @@ local function fish_on_iguana()
             table.insert(made, h)
             carrier = h
             kill(h)
-            if hidden then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false) end
             pin_rider()
         end)
     director:spawn_async({ model = FISH, x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
@@ -268,6 +285,7 @@ vise.on_tick(function(dt: number)
         repin = 0.0
         if select(2, pcall(vise.native.call, "ENTITY::IS_ENTITY_ATTACHED", "h->b", rider)) ~= true then pin_rider(true) end
         pose_rider()
+        if hide ~= 0 then apply_hide(true) end
     end
     if pressed("NUMPAD2") then
         fish_on_iguana()
@@ -279,9 +297,8 @@ vise.on_tick(function(dt: number)
     elseif pressed("NUMPAD9") then
         spawn(FISH, "fish", 1)
     elseif pressed("NUMPAD4") then
-        hidden = not hidden
-        log("iguana hidden " .. tostring(hidden))
-        if carrier and valid(carrier) then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", carrier, not hidden) end
+        hide = (hide + 1) % 3
+        apply_hide()
     elseif pressed("NUMPAD5") then
         hand_over()
     elseif pressed("NUMPAD3") then
