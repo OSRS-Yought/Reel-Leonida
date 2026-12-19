@@ -39,10 +39,12 @@ local pending_for = 0.0
 local watch, last_state = 0.0, ""
 local ready: string? = nil       -- fish made carriable, waiting a moment before the hand-over
 local ready_for = 0.0
+local dying: string? = nil       -- killed fish, waiting for the death to take
+local dying_for = 0.0
 
 local function remove_fish()
     local h = fish
-    fish, pending, ready = nil, nil, nil
+    fish, pending, ready, dying = nil, nil, nil, nil
     if h and valid(h) then
         native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h))
         log("fish removed")
@@ -56,14 +58,21 @@ local NONE = string.rep("\0", 16)
 -- Round 3: no style puts a LIVE fish in the hand, and a real catch is not in the carry
 -- system at all (carriable=false, no config). Num 4: the next fish is killed first, the way
 -- a body is carried.
-local kill_first = false
+local kill_first = true
 
+-- Round 4: killing the fish in the same moment it was made carriable lost the carriable
+-- state. A shot iguana in the hand reports carriable=true, state 5, with no script call at
+-- all (the game does it for dead animals). So now: kill, wait for the death, THEN make it
+-- carriable, then hand it over.
 local function make_carriable(h: string)
-    if kill_first then
+    if kill_first and dying ~= h then
         local okk = native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", h, 0,
             "0x0000000000000000", "0x0000000000000000", false, false)
         log("fish killed first: call ok=" .. tostring(okk))
+        dying, dying_for = h, 0.0
+        return
     end
+    dying = nil
     local ped = player()
     if ped then
         local _, px, py, pz = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
@@ -125,14 +134,28 @@ local function pending_tick(dt: number)
     end
 end
 
+local function dying_tick(dt: number)
+    local h = dying
+    if not h then return end
+    dying_for += dt
+    if dying_for >= 1.5 then
+        local _, is_c = pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", h)
+        local _, st = pcall(vise.native.call, "ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->i32", h)
+        log("dead fish by itself: carriable=" .. tostring(is_c) .. " state=" .. tostring(st))
+        make_carriable(h)
+    end
+end
+
 local function ready_tick(dt: number)
     local h = ready
     if not h then return end
     ready_for += dt
-    if ready_for >= (if kill_first then 1.5 else 0.5) then
+    if ready_for >= 0.5 then
         ready = nil
         local _, is_c = pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", h)
-        log("carriable=" .. tostring(is_c))
+        local _, st = pcall(vise.native.call, "ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->i32", h)
+        local _, dd = pcall(vise.native.call, "ENTITY::IS_ENTITY_DEAD", "h->b", h)
+        log("before hand-over: carriable=" .. tostring(is_c) .. " state=" .. tostring(st) .. " dead=" .. tostring(dd))
         hand_over(h)
     end
 end
@@ -198,6 +221,7 @@ vise.on_tick(function(dt: number)
         remove_fish()
     end
     pending_tick(dt)
+    dying_tick(dt)
     ready_tick(dt)
     watch_tick(dt)
 end)
