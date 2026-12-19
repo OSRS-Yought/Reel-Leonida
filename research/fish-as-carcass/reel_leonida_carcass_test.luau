@@ -104,7 +104,7 @@ end
 -- Style 4 = what the game answers as the best carry for an iguana (0xF0B34B1B, logged
 -- 2026-12-19); for the shouldered mackerel it answers 0xC51A6018.
 local STYLES = { 0x54715E90, 0x0D46CA60, 0x89406FF3, 0xF0B34B1B }
-local style = 4   -- round 3: the fish ended up hanging from the hand after a style 3 hand-over
+local style = 3   -- round 3: the fish ended up hanging from the hand after a style 3 hand-over
 local auto = false -- Num 9 fish: handed over by itself once the game calls it carriable
 local last_fish: string? = nil
 
