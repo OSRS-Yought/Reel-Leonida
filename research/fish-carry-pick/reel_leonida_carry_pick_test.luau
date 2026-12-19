@@ -673,6 +673,7 @@ end
 -- wrong; the log then has the list to work on.
 local BIG_FROM = 0.8
 local TINY_UNDER = 0.3
+local BIG_EEL = { 0, 0, 0, 0, 0, -110 }
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
 local EELS: { [string]: boolean } = {
@@ -731,7 +732,14 @@ local function review_fit(e: string, f: number)
     -- big fish.
     local is_eel = EELS[FISHES[f][1]] == true
     local eel = is_eel and not big
-    choice = carry_index(if eel then 0xF816092B elseif big then 0x5FC9153D elseif len < TINY_UNDER then SMALL[small] else 0xF0B34B1B)
+    -- A big eel (green moray, 1.74 m) is stiff from the nose to mid-body and limp behind it:
+    -- on the front carry the stiff half sticks out sideways whatever the shift. It goes over
+    -- the shoulder (caiman carry, where the left hand follows the fish: measured, a 10 cm
+    -- shift moved the hand 8 cm) with the stiff half turned to point back over the shoulder.
+    -- BIG_EEL is a first try, not yet judged in game.
+    local big_eel = is_eel and big
+    choice = carry_index(if eel then 0xF816092B elseif big_eel then 0x4EB07709 elseif big then 0x5FC9153D
+        elseif len < TINY_UNDER then SMALL[small] else 0xF0B34B1B)
     local a = ACTION[CARRIES[choice][1]]
     if a then
         local v = { 0, 0, 0, 0, 0, 0 }
@@ -739,14 +747,8 @@ local function review_fit(e: string, f: number)
             local k = len / COBIA_LEN
             v = { math.round((0.21 - 0.8 * nose) * 100) / 100, math.round(COBIA_FIT[2] * k * 100) / 100,
                 math.round(COBIA_FIT[3] * k * 100) / 100, 0, COBIA_FIT[5], 0 }
-            if is_eel then
-                -- A big eel held near the head leaves a metre of tail on the ground (green
-                -- moray, 1.74 m). Centre the body's middle between the hands instead (they
-                -- are 0.54 m apart, so the middle is 0.27 m tailward of the head-side hand)
-                -- and carry it level at the cobia's height.
-                v = { math.round((0.21 - (nose - len / 2 + 0.27)) * 100) / 100, COBIA_FIT[2], COBIA_FIT[3], 0, 0, 0 }
-            end
         end
+        if big_eel then v = table.clone(BIG_EEL) end
         poses[a] = v
         if plugin_version ~= "0.0.1-research" then send_pose(a, v) end
     end
