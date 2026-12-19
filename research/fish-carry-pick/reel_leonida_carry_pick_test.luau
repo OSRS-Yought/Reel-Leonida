@@ -843,10 +843,20 @@ local probe_hits: { { name: string, index: number } } = {}
 local probe_stage = 0 -- 0 idle, 1 probing, 2 bent, 3 done
 local probe_t = 0
 local probe_e: string? = nil
+-- The pose service wants the ped as a hex string of the handle's low 64 bits (VISE's
+-- anim_graph.luau does the same); the 16-byte handle string itself is refused.
+local function pose_ped(h: string): string
+    local bytes = buffer.fromstring(h)
+    return string.format("0x%08x%08x", buffer.readu32(bytes, 4), buffer.readu32(bytes, 0))
+end
+-- Found on the red snapper 2026-12-19 (names -> bone index): skel_root 0, skel_spine_root 1,
+-- skel_pelvis 2, skel_l_fin1 4, skel_r_fin1 6, skel_spine0 9, skel_l_pelvicfin1 11,
+-- skel_r_pelvicfin1 13, skel_head 14, skel_tail0..2 23..25, skel_tail3..5 30..32.
 local function probe_names(): { string }
     local out: { string } = {}
-    for _, pre in PROBE_PRE do
-        for _, part in PROBE_PARTS do
+    for _, pre in { "skel_" } do
+        for _, part in { "root", "spine_root", "pelvis", "spine", "head", "neck", "jaw", "tail", "l_fin", "r_fin", "l_pelvicfin", "r_pelvicfin",
+            "dorsalfin", "analfin", "tailfin", "l_tailfin", "r_tailfin", "caudalfin", "fin" } do
             table.insert(out, pre .. part)
             for n = 0, 12 do
                 table.insert(out, pre .. part .. n)
@@ -880,7 +890,7 @@ local function probe_step(dt: number, ped: string, e: string?)
     end
     local pe = probe_e
     if pe == nil or not valid(pe) or e ~= pe then
-        if probe_stage == 2 then pcall(function() vise.anim.pose.clear(pe :: string) end) end
+        if probe_stage == 2 then pcall(function() vise.anim.pose.clear(pose_ped(pe :: string)) end) end
         probe_stage = if probe_stage == 2 then 3 else 0
         return
     end
@@ -905,12 +915,12 @@ local function probe_step(dt: number, ped: string, e: string?)
             if #probe_hits == 0 then probe_stage = 3 return end
             local pick = probe_hits[1]
             for _, hit in probe_hits do
-                if hit.index > pick.index then pick = hit end
+                if hit.name == "skel_tail0" then pick = hit end
             end
             body_line("before", pe, ped)
-            local s = math.sin(math.rad(20))
-            local c = math.cos(math.rad(20))
-            local ok, a, b2 = pcall(function() return vise.anim.pose.set(pe, pick.name, { rot = { x = s, y = 0, z = 0, w = c }, additive = true, weight = 1 }) end)
+            local s = math.sin(math.rad(30))
+            local c = math.cos(math.rad(30))
+            local ok, a, b2 = pcall(function() return vise.anim.pose.set(pose_ped(pe), pick.name, { rot = { x = s, y = 0, z = 0, w = c }, additive = true, weight = 1 }) end)
             table.insert(out_lines, string.format("b bend %s (index %d): %s %s %s", pick.name, pick.index, tostring(ok), tostring(a), tostring(b2)))
             probe_stage, probe_t = 2, 0
         end
@@ -918,8 +928,8 @@ local function probe_step(dt: number, ped: string, e: string?)
     end
     probe_t += dt
     if probe_t > 1.5 and probe_t - dt <= 1.5 then body_line("during", pe, ped) end
-    if probe_t > 3 then
-        local ok, a = pcall(function() return vise.anim.pose.clear(pe) end)
+    if probe_t > 4 then
+        local ok, a = pcall(function() return vise.anim.pose.clear(pose_ped(pe)) end)
         table.insert(out_lines, "b clear: " .. tostring(ok) .. " " .. tostring(a))
         probe_stage = 3
     end
