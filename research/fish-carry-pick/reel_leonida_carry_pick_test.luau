@@ -681,9 +681,14 @@ local TINY_UNDER = 0.3
 -- right shoulder and the grip spot on top of the left shoulder (computed, not yet judged).
 local BIG_EEL = { -0.09, 0.0, -0.02, -20, 40, 0 } -- across the back of the neck, resting on the shoulders (Yought 2026-12-19: Z +0.03 floated, Z -0.05 "maybe up a tad")
 -- How far along origin-to-nose the head-side hand goes on the front carry (0.8 unless
--- listed). A gar's long thin snout put that hand out on the snout (2026-12-19).
-local HEAD_HAND: { [string]: number } = {
-    ["0xB6E532E2CA5A44DB"] = 0.4, -- Florida gar; vise-validate: model-hash
+-- listed here by model).
+local HEAD_HAND: { [string]: number } = {}
+-- Species whose build, not their length, decides the hold. Florida gar (0.84 m, slender,
+-- limp behind the shoulders): front carry left the left hand holding air, iguana "off",
+-- armadillo "worse"; the rat's hold (gripped behind the head, body hanging) "lowkey works"
+-- (Yought, 2026-12-19).
+local SPECIES_HOLD: { [string]: number } = {
+    ["0xB6E532E2CA5A44DB"] = 0xFDF3060A, -- Florida gar -> rat hold; vise-validate: model-hash
 }
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
@@ -732,7 +737,8 @@ local function review_fit(e: string, f: number)
     -- turtle carry puts the origin with no shift (measured).
     local nose = if #pts > 0 then math.min(far(pts[1], end_a), far(pts[1], end_b)) else 0
     lengths[f] = len
-    local big = len >= BIG_FROM
+    local own = SPECIES_HOLD[FISHES[f][1]]
+    local big = len >= BIG_FROM and own == nil
     -- Three sizes: tiny fish get the small hold last picked with Num 5 (the frog's by default:
     -- Yought, 2026-12-19: rat fine, frog better, squirrel okay; snake folds the head in, toad
     -- and turtle hold the hand too wide), middle ones the iguana's, big ones the turtle's.
@@ -749,7 +755,7 @@ local function review_fit(e: string, f: number)
     -- shift moved the hand 8 cm) with the stiff half turned to point back over the shoulder.
     -- BIG_EEL is a first try, not yet judged in game.
     local big_eel = is_eel and big
-    choice = carry_index(if eel then 0xF816092B elseif big_eel then 0x4EB07709 elseif big then 0x5FC9153D
+    choice = carry_index(if own then own elseif eel then 0xF816092B elseif big_eel then 0x4EB07709 elseif big then 0x5FC9153D
         elseif len < TINY_UNDER then SMALL[small] else 0xF0B34B1B)
     local a = ACTION[CARRIES[choice][1]]
     if a then
