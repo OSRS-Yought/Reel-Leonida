@@ -70,7 +70,7 @@ local kill = false                -- (old) kill at spawn; not on a key any more
 -- Num 6: how the fish is kept from swimming in the hand, applied one second after the
 -- hand-over. 1 nothing (alive, swims). 2 no ragdoll, then killed. 3 killed (limp; pinned
 -- again when it comes loose). 4 alive, move rate 0.
-local still = 2
+local still = 1
 local STILL_NAME = { "alive", "no ragdoll + dead", "dead and limp", "alive, move rate 0" }
 local still_done = false
 local repin = 0.0
@@ -310,8 +310,81 @@ local function spy_tick(dt: number)
         .. " dead=" .. q("ENTITY::IS_ENTITY_DEAD", "h->b", e))
 end
 
+-- Num 5: look for the game's own dead-fish pose. The game has a clip dictionary for a
+-- dead fish held after unhooking, one per species (DurtyFree animDicts.json), and one for
+-- a dead fish in general; the dump has no clip names, so likely names are tried one by
+-- one on the fish in the hand. The first that plays is left playing.
+local DICTS = {
+    "gameplay@sports@fishing@shore@unhook@fish_med@mackerel@idle_dead",
+    "gameplay@creatures@water@fish@normal@dead",
+    "gameplay@sports@fishing@shore@unhook@fish_med@mackerel@idle",
+}
+local CLIPS = { "idle_dead", "dead", "idle", "fish", "mackerel", "fish_med", "base", "loop", "clip", "creature",
+    "animal", "prop", "ped", "player", "male", "a", "fish_idle_dead", "idle_dead_fish", "mackerel_idle_dead",
+    "idle_dead_mackerel", "fish_dead", "dead_fish", "dead_idle", "idle_dead_loop", "idle_loop", "dead_loop",
+    "unhook", "unhook_idle_dead", "normal", "idle_a", "base_a", "default", "fish_med_mackerel" }
+local probe: { d: number, c: number, wait: number, asked: boolean, loading: number, tried: boolean }? = nil
+local function probe_tick(dt: number)
+    local pr, f = probe, fish
+    if not pr then return end
+    if not f then probe = nil return end
+    pr.wait -= dt
+    if pr.wait > 0 then return end
+    pr.wait = 0.3
+    local dict = DICTS[pr.d]
+    if not dict then
+        log("POSE: nothing played")
+        probe = nil
+        return
+    end
+    if not pr.asked then
+        pr.asked, pr.loading = true, 0.0
+        local _, ex = pcall(vise.anim.dict_exists, dict)
+        local _, rq = pcall(vise.anim.request_dict, dict)
+        log(string.format("POSE dict %d %s exists=%s requested=%s", pr.d, dict, tostring(ex), tostring(rq)))
+        if ex ~= true then pr.d, pr.c, pr.asked = pr.d + 1, 1, false end
+        return
+    end
+    local _, ld = pcall(vise.anim.has_dict_loaded, dict)
+    if ld ~= true then
+        pr.loading += 0.3
+        if pr.loading > 4 then
+            log("POSE dict did not load")
+            pr.d, pr.c, pr.asked = pr.d + 1, 1, false
+        end
+        return
+    end
+    if pr.tried then
+        pr.tried = false
+        local clip = CLIPS[pr.c]
+        local _, on = pcall(vise.anim.is_playing, f, dict, clip)
+        if on == true then
+            log(string.format("POSE FOUND: dict %d clip '%s' is playing", pr.d, clip))
+            probe = nil
+            return
+        end
+        pr.c += 1
+    end
+    local clip = CLIPS[pr.c]
+    if not clip then
+        log(string.format("POSE dict %d: none of %d names played", pr.d, #CLIPS))
+        pr.d, pr.c, pr.asked = pr.d + 1, 1, false
+        return
+    end
+    local ok, r = pcall(vise.anim.play, f, dict, clip, { loop = true, blend_in = 0, auto_request = true })
+    if not ok or type(r) ~= "table" or r.status == "unavailable" then
+        pr.c += 1
+        pr.wait = 0.0
+    else
+        log(string.format("POSE try '%s': %s", clip, tostring(r.status)))
+        pr.tried = true
+    end
+end
+
 vise.on_tick(function(dt: number)
     pcall(spy_tick, dt)
+    local okp, errp = pcall(probe_tick, dt)
+    if not okp then log("POSE error: " .. tostring(errp)) probe = nil end
     pcall(function() director:tick(dt) end)
     if select(2, pcall(vise.input.just_pressed, "NUMPAD8")) == true then
         start()
@@ -326,8 +399,10 @@ vise.on_tick(function(dt: number)
         still = still % #STILL_NAME + 1
         log(string.format("---- still way %d (%s), for the next Num 8 ----", still, STILL_NAME[still]))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
-        to_body = not to_body
-        log("pin the fish to the player instead of the prop: " .. tostring(to_body))
+        if fish and stage == "handed" then
+            probe = { d = 1, c = 1, wait = 0.0, asked = false, loading = 0.0, tried = false }
+            log("POSE: looking for the dead-fish pose")
+        end
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD3")) == true then
         grip = grip % #GRIPS + 1
         log(string.format("---- grip %d (for the next Num 8) ----", grip))
@@ -359,4 +434,4 @@ vise.on_unload(function()
     remove_all()
 end)
 
-log("loaded v9: Num 8 fish in my hand, Num 6 how it is kept still, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
+log("loaded v10: Num 8 fish in my hand, Num 5 look for the dead pose, Num 6 how it is kept still, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
