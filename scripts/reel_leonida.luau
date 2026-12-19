@@ -93,8 +93,8 @@ local function show_view()
     -- and Yought does not want extra lines of text on screen (2026-12-18).
     local _ = title
     log("card: " .. body)
-    -- A known fish gets its KEEP at once; a press before the weight is in is refused.
-    if prompt == nil and v.known then prompt = "KEEP" end
+    -- KEEP comes with the weight, about when the game's catch card opens. Made the moment
+    -- the fish was in hand it showed before the card did (2026-12-18).
     if prompt == nil then
         drop_keep_prompt()
     elseif keep_prompt and keep_prompt_fish == flow.held and keep_prompt_text == prompt then
