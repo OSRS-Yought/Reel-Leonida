@@ -547,6 +547,9 @@ local function autofit(ped: string, f: string)
     local r, l = middle(ped, ped, HAND_R), middle(ped, ped, HAND_L)
     local o = local_bone(f, ped, 0)
     if not a or not r or not l or not o then log("autofit: could not measure") return end
+    -- Only the two-arm front carry is fitted this way. (A gar in one hand passed the distance
+    -- test below and got a front-carry shift written into the rat's set, 2026-12-19.)
+    if c[1] ~= 0x5FC9153D then log("autofit: skipped, not the front carry") return end
     local dist = function(p: { number }, q: { number }): number
         return math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 + (p[3] - q[3]) ^ 2)
     end
@@ -690,6 +693,14 @@ local HEAD_HAND: { [string]: number } = {}
 local SPECIES_HOLD: { [string]: number } = {
     ["0xB6E532E2CA5A44DB"] = 0xFDF3060A, -- Florida gar -> rat hold; vise-validate: model-hash
 }
+-- Shift and turn for a species on its own hold. Gar on the rat hold, measured: the hand
+-- closes on the fish origin, the head points forward 0.32 m and the tail hangs. Yought
+-- wants the hand at the neck, so the fish goes 12 cm back and 7 cm down (the neck bone
+-- lands where the origin was). First try; the frame of a shift on a one-hand hold is not
+-- yet known.
+local SPECIES_POSE: { [string]: { number } } = {
+    ["0xB6E532E2CA5A44DB"] = { 0, -0.12, -0.07, 0, 0, 0 }, -- Florida gar; vise-validate: model-hash
+}
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
 local EELS: { [string]: boolean } = {
@@ -766,6 +777,8 @@ local function review_fit(e: string, f: number)
                 math.round(COBIA_FIT[3] * k * 100) / 100, 0, COBIA_FIT[5], 0 }
         end
         if big_eel then v = table.clone(BIG_EEL) end
+        local sp = SPECIES_POSE[FISHES[f][1]]
+        if own and sp then v = table.clone(sp) end
         poses[a] = v
         if plugin_version ~= "0.0.1-research" then send_pose(a, v) end
     end
