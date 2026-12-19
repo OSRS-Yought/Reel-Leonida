@@ -414,6 +414,7 @@ local function spawn_fish()
         end)
 end
 
+local measure: (ped: string, f: string, label: string) -> ()
 local function ask_game()
     local f = last_fish
     local ped = player()
@@ -465,7 +466,7 @@ local function measure_bones(tag: string, e: string, ped: string): number
     return n
 end
 
-local function measure(ped: string, f: string, label: string)
+measure = function(ped: string, f: string, label: string)
     table.insert(out_lines, "measure begin: " .. label)
     local ids = ""
     for _, id in { 57005, 18905, 28422, 60309, 24818, 31086 } do
