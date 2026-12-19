@@ -178,7 +178,22 @@ local function p2_edges()
     raw_a, raw_b = a, b
 end
 
+local p1_start: () -> ()
+
+-- Round 1 finding: the KEEP prompt draws inside the game's catch card with the right
+-- button (pad A, Shift on keyboard), but the game never reports it as pressed while the
+-- card is up. So the button it shows is read directly, and counts as KEEP.
+local function p2_direct()
+    if not prompt_a or not held or not held_is_fish or job then return end
+    local key = vise.input.just_pressed("SHIFT")
+    local ok_pad, pad = pcall(vise.input.pad_just_pressed, "A")
+    if not key and not (ok_pad and pad == true) then return end
+    log("P2 KEEP read directly from " .. (if key then "Shift" else "pad A") .. "; removing the fish as a keep would")
+    p1_start()
+end
+
 local function p2_presses()
+    p2_direct()
     if prompt_a and Prompt.pressed(prompt_a) then
         log("P2 prompt A PRESSED")
         hint("KEEP pressed (prompt A). Probe only: nothing was kept.")
@@ -196,7 +211,7 @@ end
 -- P1: remove a held fish
 -- ---------------------------------------------------------------------------------------
 
-local function p1_start()
+function p1_start()
     if job then
         hint("P1 is still running. Wait a few seconds.")
         return
@@ -215,7 +230,7 @@ local function p1_start()
     log("P1 start: deleting carried fish model=" .. tostring(held_model) .. " (" .. why .. ")")
     p2_clear()
     job = { fish = held, step = 0, wait = 0, watch = 0, watch_wait = 0 }
-    hint("P1: deleting the fish. Now try to walk, then cast again.")
+    hint("KEEP: the fish is being removed (probe, nothing is stored). Now try to walk, then cast again.")
 end
 
 local STEPS = { "ENTITY::DELETE_ENTITY", "PED::DELETE_PED", "mission entity + ENTITY::DELETE_ENTITY" }
