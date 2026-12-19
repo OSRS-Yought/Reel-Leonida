@@ -352,7 +352,7 @@ end
 
 local choice = 1
 local big = 0
-local fish = 17 -- review pass resumes at the American eel (2026-12-19); 1 = from the start
+local fish = 18 -- review pass resumes at the green moray eel (2026-12-19); 1 = from the start
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
@@ -724,11 +724,12 @@ local function review_fit(e: string, f: number)
     -- Three sizes: tiny fish get the small hold last picked with Num 5 (the frog's by default:
     -- Yought, 2026-12-19: rat fine, frog better, squirrel okay; snake folds the head in, toad
     -- and turtle hold the hand too wide), middle ones the iguana's, big ones the turtle's.
-    -- Eels are the exception at any length: the iguana hold folds them, both snake holds
-    -- coil them (coral snake) or loop them into a ring (corn snake); the armadillo's lets
-    -- the body hang from the hand ("kinda works", Yought 2026-12-19).
-    local eel = EELS[FISHES[f][1]] == true
-    if eel then big = false end
+    -- Eels under the big size are the exception: the iguana hold folds them, both snake
+    -- holds coil them (coral snake) or loop them into a ring (corn snake); the armadillo's
+    -- lets the body hang from the hand ("kinda works", Yought 2026-12-19). A big eel (green
+    -- moray, 1.74 m) is "too big for the dillo hold" and goes to the front carry like any
+    -- big fish.
+    local eel = EELS[FISHES[f][1]] == true and not big
     choice = carry_index(if eel then 0xF816092B elseif big then 0x5FC9153D elseif len < TINY_UNDER then SMALL[small] else 0xF0B34B1B)
     local a = ACTION[CARRIES[choice][1]]
     if a then
