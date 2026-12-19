@@ -376,6 +376,10 @@ vise.on_tick(function(dt: number)
     end
 
     local v = view
+    -- The game only draws a prompt on the catch card while a script keeps asking whether
+    -- it was pressed (the Round 1 probe asked every tick and its KEEP drew; this script did
+    -- not ask and its KEEP never drew, 2026-12-18). The answer itself is never true here.
+    if keep_prompt then Ui.prompt_pressed(keep_prompt) end
     if v and v.known and v.reason ~= "full" and loaded and Ui.keep_pressed() then
         local ok, why = flow:keep()
         if not ok then log("keep refused: " .. tostring(why)) end
