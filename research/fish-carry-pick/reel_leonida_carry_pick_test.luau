@@ -835,6 +835,42 @@ local function review_wrong()
     say("Marked as looking wrong: " .. FISHES[fish][2])
 end
 
+-- Swing recorder: while anything is carried (a fish or a real dead animal), the distance
+-- from its bone 0 to a few other bones is sampled every tick. A rigid body keeps those
+-- distances; a limp one changes them as the carrier moves. Every 4 seconds one line says how
+-- much each sampled bone's distance moved ("s ..."), with the body's ragdoll flag.
+local swing_e: any = nil
+local swing_t = 0
+local swing_lo: { [number]: number } = {}
+local swing_hi: { [number]: number } = {}
+local function swing(dt: number, e: any)
+    if e == nil then swing_e = nil return end
+    if e ~= swing_e then swing_e, swing_t, swing_lo, swing_hi = e, 0, {}, {} end
+    local ok0, ox, oy, oz = native(BONE_AT, "h,i32->v3", e, 0)
+    if not ok0 or type(ox) ~= "number" then return end
+    for i = 4, 40, 4 do
+        local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
+        if ok and type(x) == "number" and not (x == 0 and y == 0 and z == 0) then
+            local d = math.sqrt((x - ox) ^ 2 + (y - oy) ^ 2 + (z - oz) ^ 2)
+            swing_lo[i] = math.min(swing_lo[i] or d, d)
+            swing_hi[i] = math.max(swing_hi[i] or d, d)
+        end
+    end
+    swing_t += dt
+    if swing_t < 4 then return end
+    local line = ""
+    for i = 4, 40, 4 do
+        if swing_lo[i] then
+            line ..= string.format(" %d:%.2f+%.3f", i, swing_lo[i], swing_hi[i] - swing_lo[i])
+        end
+    end
+    if #out_lines < 200 then
+        table.insert(out_lines, string.format("s ragdoll=%s ped=%s%s",
+            q("PED::IS_PED_RAGDOLL", "h->b", e), q("ENTITY::IS_ENTITY_A_PED", "h->b", e), line))
+    end
+    swing_t, swing_lo, swing_hi = 0, {}, {}
+end
+
 local function watch(dt: number)
     watch_t += dt
     local ped = player()
@@ -851,6 +887,7 @@ local function watch(dt: number)
         carry_t = 0
         carry_measured = false
     end
+    swing(dt, if carrying then held else nil)
     if carrying and watch_fish == nil then watch_fish = held end
     if watch_fish == nil then watch_fish = last_fish end
     local f = watch_fish
@@ -861,10 +898,11 @@ local function watch(dt: number)
     else
         local v = best_carry(f)
         line = string.format(
-            "held=%s something=%s slots=%s | fish state=%s type=%s carriable=%s blocked=%s dead=%s ped=%s obj=%s attached=%s to=%s pick=%s | jump=%s ragdoll=%s",
+            "held=%s something=%s slots=%s | fishrag=%s fish state=%s type=%s carriable=%s blocked=%s dead=%s ped=%s obj=%s attached=%s to=%s pick=%s | jump=%s ragdoll=%s",
             if not carrying then "none" elseif held == f then "fish" else "OTHER " .. tostring(held),
             q("ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped),
             q("ENTITY::_GET_NUMBER_OF_FILLED_CARRY_SLOTS", "h->u32", ped),
+            q("PED::IS_PED_RAGDOLL", "h->b", f),
             q("ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->u32", f),
             q("ENTITY::_GET_CARRIABLE_ENTITY_CARRY_TYPE", "h->i32", f),
             q("TASK::GET_IS_CARRIABLE_ENTITY", "h->b", f),
