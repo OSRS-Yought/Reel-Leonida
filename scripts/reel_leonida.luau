@@ -89,7 +89,8 @@ local function show_view()
         est = Price.quote({ oz = v.weight.weight_oz }, s, 1.0, market:multiplier(s.model, s.water, day))
     end
     local title, body, prompt = CatchCard.text(v, cooler, est)
-    Ui.card(title, body, 6)
+    -- the game's own card already names the fish
+    Ui.card(if v.known then "" else title, body, 6)
     if prompt == nil then
         drop_keep_prompt()
     elseif keep_prompt and keep_prompt_fish == flow.held then
@@ -263,7 +264,7 @@ local function cooler_tick(dt: number)
     if what == "tap" then
         if not list_mode then
             list_page = 1
-            Ui.card(CoolerList.title(cooler), "Hold the button on the cooler to carry it.", 4)
+            Ui.card("", CoolerList.title(cooler), 3)
             open_list("inside")
         end
     elseif what == "hold" then

@@ -6,7 +6,8 @@
 --     reports its press there, so the KEEP press is read from the buttons (Ui.keep_pressed);
 --   * a prompt on a prop (the cooler) shows on Y and its press is reported normally;
 --   * the pause-menu row VISE offers cannot be selected, so there is no pause entry in 0.1;
---   * a person's focus menu takes a row of our own on X (Ui.row_add).
+--   * a person's focus menu takes a row of our own on X (Ui.row_add);
+--   * VISE's hint box stops all game input while it shows, so messages use the subtitle line.
 -- No native menu is hooked.
 
 local Guard = require("reel_leonida/game/guard")
@@ -32,12 +33,17 @@ local list_on_close: (() -> ())? = nil
 
 -- ---------------------------------------------------------------- card
 
+-- A line of words at the bottom of the screen (the game's subtitle line). It does not
+-- take the controls. VISE's hint box does: it stops all input while it is up (seen in
+-- game 2026-12-18), so the mod never uses it.
 function M.card(title: string, body: string, seconds: number?)
-    Guard.try("ui.card", GameUI.hint, title, body, seconds or 5)
+    local text = if title == "" then body else title .. ": " .. body
+    Guard.try("ui.subtitle", vise.subtitle.show, text, math.floor((seconds or 5) * 1000))
 end
 
--- The hint box clears itself; an empty one-tick hint is not worth the flicker.
-function M.card_clear() end
+function M.card_clear()
+    pcall(vise.subtitle.clear)
+end
 
 -- ---------------------------------------------------------------- prompts
 
