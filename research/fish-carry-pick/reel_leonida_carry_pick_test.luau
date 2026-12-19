@@ -485,6 +485,63 @@ local function measure(ped: string, f: string, label: string)
     table.insert(out_lines, string.format("measure end: %d player bones, %d fish bones", np, nf))
 end
 
+-- Watcher: one log line whenever what the game says about the fish changes, so a sprint or
+-- a jump that breaks the carry leaves a timeline (no key needed).
+local watch_fish: string? = nil
+local watch_last = ""
+local watch_t = 0
+local function q(name: string, sig: string, ...: any): string
+    local ok, v = native(name, sig, ...)
+    if not ok then return "?" end
+    if type(v) == "boolean" then return if v then "1" else "0" end
+    return tostring(v)
+end
+local function watch(dt: number)
+    watch_t += dt
+    local ped = player()
+    if not ped then return end
+    local ok, held = native("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
+    local carrying = ok and valid(held)
+    if carrying and watch_fish == nil then watch_fish = held end
+    if watch_fish == nil then watch_fish = last_fish end
+    local f = watch_fish
+    if f == nil then return end
+    local line
+    if not valid(f) then
+        line = "fish handle no longer valid; held=" .. (if carrying then tostring(held) else "none")
+    else
+        local v = best_carry(f)
+        line = string.format(
+            "held=%s something=%s slots=%s | fish state=%s type=%s carriable=%s blocked=%s dead=%s ped=%s obj=%s attached=%s to=%s pick=%s | jump=%s ragdoll=%s",
+            if not carrying then "none" elseif held == f then "fish" else "OTHER " .. tostring(held),
+            q("ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped),
+            q("ENTITY::_GET_NUMBER_OF_FILLED_CARRY_SLOTS", "h->u32", ped),
+            q("ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->u32", f),
+            q("ENTITY::_GET_CARRIABLE_ENTITY_CARRY_TYPE", "h->i32", f),
+            q("TASK::GET_IS_CARRIABLE_ENTITY", "h->b", f),
+            q("ENTITY::_GET_IS_CARRIABLE_ENTITY_BLOCKED", "h,b->b", f, false),
+            q("ENTITY::IS_ENTITY_DEAD", "h->b", f),
+            q("ENTITY::IS_ENTITY_A_PED", "h->b", f),
+            q("ENTITY::IS_ENTITY_AN_OBJECT", "h->b", f),
+            q("ENTITY::IS_ENTITY_ATTACHED", "h->b", f),
+            (function()
+                local ok2, to = native("ENTITY::GET_ENTITY_ATTACHED_TO", "h->h", f)
+                if not ok2 or not valid(to) then return "none" end
+                return if to == ped then "player" else tostring(to)
+            end)(),
+            if v then string.format("0x%08X", v) else "?",
+            q("PED::IS_PED_JUMPING", "h->b", ped),
+            q("PED::IS_PED_RAGDOLL", "h->b", ped))
+    end
+    if line ~= watch_last then
+        watch_last = line
+        if #out_lines < 200 then
+            table.insert(out_lines, string.format("w %.2f %s", watch_t, line))
+        end
+    end
+    if not valid(f) or (not carrying and f ~= last_fish) then watch_fish = nil end
+end
+
 local function remove_all()
     for _, h in made do
         if valid(h) then native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h)) end
@@ -498,6 +555,7 @@ local function pressed(key: string): boolean
 end
 
 vise.on_tick(function(dt: number)
+    pcall(watch, dt)
     for _ = 1, math.min(8, #out_lines) do
         log(table.remove(out_lines, 1) :: string)
     end
