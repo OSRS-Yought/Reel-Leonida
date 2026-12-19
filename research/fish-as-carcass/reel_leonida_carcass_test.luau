@@ -19,7 +19,7 @@
 -- Num 5: hand the last fish to you with a carry style of our choice (round 2: with every
 --        iguana flag the game still shoulders a mackerel like a deer, so the style comes
 --        from the fish's own data; before the flags the carry system refused a fish).
--- Num 3: next style for Num 5 (1 one hand at the side, 2 two hands in front, 3 beer hold).
+-- Num 3: next style for Num 5 (1 one hand at the side, 2 two hands in front, 3 beer hold, 4 the iguana's).
 -- Num 8: log the flags of what you carry, or else of what you face.
 -- Num 7: remove what this test made.
 -- Draws nothing on screen. Log lines start with [reel-carcass].
@@ -101,8 +101,10 @@ local function set_flags(e: string, w: number)
     end
 end
 
-local STYLES = { 0x54715E90, 0x0D46CA60, 0x89406FF3 }
-local style = 3   -- round 3: the fish ended up hanging from the hand after a style 3 hand-over
+-- Style 4 = what the game answers as the best carry for an iguana (0xF0B34B1B, logged
+-- 2026-12-19); for the shouldered mackerel it answers 0xC51A6018.
+local STYLES = { 0x54715E90, 0x0D46CA60, 0x89406FF3, 0xF0B34B1B }
+local style = 4   -- round 3: the fish ended up hanging from the hand after a style 3 hand-over
 local auto = true -- Num 9 fish: handed over by itself once the game calls it carriable
 local last_fish: string? = nil
 
@@ -119,7 +121,6 @@ end
 
 local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
 local made: { string } = {}
-local way = 0
 type Job = { e: string, what: string, t: number, kill_at: number?, flag_at: number?, said: number, given: boolean? }
 local jobs: { Job } = {}
 
