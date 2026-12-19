@@ -144,6 +144,27 @@ local function p2_second()
     end
 end
 
+-- Raw state once a second while a prompt is up, and every Shift press, so a press the
+-- game does not report can be told apart from a prompt that is not really there.
+local p2_state_wait = 0.0
+local function p2_raw(id: number?): string
+    if not id then return "none" end
+    local ok, done = pcall(vise.native.call, "PLAYER::_GET_HAS_INTERACTION_BEEN_COMPLETED", "i32->b", id)
+    return (if ok then tostring(done) else "ERR") .. "/exists=" .. tostring(Prompt.exists(id))
+end
+local function p2_state(dt: number)
+    if not prompt_a and not prompt_b then return end
+    local shift = vise.input.just_pressed("SHIFT")
+    p2_state_wait -= dt
+    if not shift and p2_state_wait > 0 then return end
+    p2_state_wait = 1.0
+    local ok_b, b_pressed, b_why = false, nil, nil
+    if prompt_b then ok_b, b_pressed, b_why = pcall(vise.gameui.prompt_pressed, prompt_b) end
+    log(string.format("P2 state%s: A completed=%s  B raw=%s gameui_pressed=%s %s",
+        if shift then " (SHIFT just pressed)" else "", p2_raw(prompt_a), p2_raw(prompt_b),
+        tostring(if ok_b then b_pressed else "n/a"), tostring(b_why or "")))
+end
+
 local function p2_presses()
     if prompt_a and Prompt.pressed(prompt_a) then
         log("P2 prompt A PRESSED")
@@ -408,6 +429,7 @@ vise.on_tick(function(dt: number)
         poll(ped)
     end
 
+    p2_state(dt)
     p2_presses()
     p1_tick(dt, ped)
 
