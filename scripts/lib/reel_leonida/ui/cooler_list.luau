@@ -2,7 +2,7 @@
 -- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
 --
 -- Words only, no game calls. The rows go to the game's small list menu (game/ui). That
--- list has no title and takes at most 12 rows, so fish come ten to a page.
+-- list has no title and takes at most 12 rows, so fish come nine to a page.
 --
 -- The game keeps every different row text for the whole session (VISE allows 64 KiB),
 -- so rows stay short.
@@ -16,7 +16,7 @@ local M = {}
 export type Row = {
     text: string,
     enabled: boolean?,       -- false for a row that cannot be picked
-    kind: string,            -- "title", "empty", "fish", "more", "release", "yes", "no"
+    kind: string,            -- "title", "empty", "fish", "more", "release", "carry", "yes", "no"
     index: number?,          -- the fish's place in the cooler, for "fish" rows
 }
 
@@ -25,7 +25,7 @@ local function name_of(f: any): string
     return if s then s.name else "Fish"
 end
 
-M.PAGE = 10   -- fish per page; the game's list takes 12 rows, two are ours
+M.PAGE = 9   -- fish per page; the game's list takes 12 rows, three are ours
 
 function M.title(cooler: any): string
     return string.format("COOLER %d/%d", cooler:count(), cooler.capacity)
@@ -50,7 +50,10 @@ end
 function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
     local fish = cooler:list()
     if #fish == 0 then
-        return { { text = "Empty. Catch something.", enabled = false, kind = "empty" } }
+        return {
+            { text = "Empty. Catch something.", enabled = false, kind = "empty" },
+            { text = "PICK UP COOLER", kind = "carry" },
+        }
     end
     local rows: { Row } = {}
     fish_rows(rows, fish, page or 1, function(f)
@@ -62,6 +65,8 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
         return string.format("%s · %s · $%d%s", name_of(f), Fish.weight_text(f), price, arrow)
     end)
     table.insert(rows, { text = "RELEASE A FISH", kind = "release" })
+    -- for the keyboard, where the prompt cannot tell a tap from a hold
+    table.insert(rows, { text = "PICK UP COOLER", kind = "carry" })
     return rows
 end
 

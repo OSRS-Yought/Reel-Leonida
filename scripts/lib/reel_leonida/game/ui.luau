@@ -74,6 +74,12 @@ end
 
 -- The KEEP press while the catch card is up: pad A, or Shift on the keyboard (the glyphs
 -- the game draws for a prompt on the held fish).
+-- Whether the button a prop's prompt sits on (pad Y) is down right now.
+function M.prompt_button_down(): boolean
+    local ok, down = pcall(vise.input.pad_is_down, "Y")
+    return ok and down == true
+end
+
 function M.keep_pressed(): boolean
     local ok_pad, pad = pcall(vise.input.pad_just_pressed, "A")
     if ok_pad and pad == true then return true end
@@ -145,9 +151,20 @@ end
 
 -- ---------------------------------------------------------------- list (the fridge-style menu)
 
+-- At most 12 rows (the game's limit). The highlight starts on the first row that can be
+-- picked. `on_pick` gets the row number; the list stays open until list_close or B.
 function M.list_open(list: { ListRow }, on_pick: (row: number) -> (), on_close: (() -> ())?): boolean
     if #list == 0 then return false end
-    local opened = Guard.try("ui.list", ListMenu.open, list, { stay_open = true })
+    local first = 1
+    for i, row in list do
+        if row.enabled ~= false then
+            first = i
+            break
+        end
+    end
+    local rows = {}
+    for i, row in list do rows[i] = { text = row.text, enabled = row.enabled ~= false } end
+    local opened = Guard.try("ui.list", ListMenu.open, rows, { stay_open = true, highlight = first })
     if opened ~= true then return false end
     list_on_pick = on_pick
     list_on_close = on_close

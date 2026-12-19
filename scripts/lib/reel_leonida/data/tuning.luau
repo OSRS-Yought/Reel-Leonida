@@ -21,5 +21,7 @@ return {
     BUYER_NEAR = 60,             -- metres at which a spawned buyer appears
     BUYER_FAR = 120,             -- ... and is removed
     FOCUS_GRACE = 6.0,           -- seconds the SELL FISH row stays after the player looks away
+    HOLD_TO_CARRY = 0.7,         -- seconds the cooler's button is held before it is picked up
+    COOLER_FAR = 40,             -- metres from a set-down cooler at which it comes to you again
     MAX_DAY_JUMP = 30,           -- most days the market advances in one step
 }
