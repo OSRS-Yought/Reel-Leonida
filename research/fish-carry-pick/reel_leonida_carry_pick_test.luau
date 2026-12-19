@@ -865,27 +865,50 @@ local function probe_names(): { string }
     return out
 end
 local function body_line(tag: string, e: string, ped: string)
-    local line = ""
+    local line, n = "", 0
     for i = 0, 40 do
         local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
         if ok and type(x) == "number" and not (x == 0 and y == 0 and z == 0) then
             local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
-            if ok2 and type(lx) == "number" then line ..= string.format(" %d:%.3f,%.3f,%.3f", i, lx, ly, lz) end
+            if ok2 and type(lx) == "number" then
+                line ..= string.format(" %d:%.3f,%.3f,%.3f", i, lx, ly, lz)
+                n += 1
+                if n % 8 == 0 then
+                    table.insert(out_lines, "b " .. tag .. line)
+                    line = ""
+                end
+            end
         end
     end
-    table.insert(out_lines, "b " .. tag .. line)
+    if line ~= "" then table.insert(out_lines, "b " .. tag .. line) end
 end
 -- VISE 0.9.0's pose service cannot find a ped from a script handle in this build (it zeroes
 -- the handle's high half), but it accepts the character's address. fish-carry 0.0.4 answers
 -- "resolve" with that address.
 local probe_ptr: string? = nil
+local probe_me: string? = nil -- the player's address, as a control for the same override
+local probe_fish_hi = ""
 local probe_axis = 0
+local function u32_at(address: string, offset: number): string
+    local ok, b = pcall(function() return vise.memory.read(address, offset + 4) end)
+    if ok and b then return tostring(buffer.readu32(b, offset)) end
+    return "unreadable"
+end
 vise.events.on(EV_RESOLVED, function(payload: any)
     if type(payload) ~= "table" then return end
-    table.insert(out_lines, string.format("b resolved ok=%s reason=%s ped=%s skeleton=%s", tostring(payload.ok), tostring(payload.reason),
-        tostring(payload.ped), tostring(payload.skeleton)))
-    if payload.ok == true and type(payload.ped) == "string" then probe_ptr = payload.ped end
+    local who = if payload.hi == probe_fish_hi then "fish" else "player"
+    local sk = tostring(payload.skeleton)
+    table.insert(out_lines, string.format("b resolved %s ok=%s reason=%s ped=%s skeleton=%s posed=%s groups=%s", who, tostring(payload.ok),
+        tostring(payload.reason), tostring(payload.ped), sk,
+        if payload.ok == true then u32_at(sk, 0x1D8) else "-", if payload.ok == true then u32_at(sk, 0x14) else "-"))
+    if payload.ok == true and type(payload.ped) == "string" then
+        if who == "fish" then probe_ptr = payload.ped else probe_me = payload.ped end
+    end
 end)
+local function halves(h: string): (string, string)
+    local hb = buffer.fromstring(h)
+    return string.format("0x%08x%08x", buffer.readu32(hb, 4), buffer.readu32(hb, 0)), string.format("0x%08x%08x", buffer.readu32(hb, 12), buffer.readu32(hb, 8))
+end
 local AXES = { { "x", 1, 0, 0 }, { "y", 0, 1, 0 }, { "z", 0, 0, 1 } }
 local function probe_step(dt: number, ped: string, e: string?)
     if probe_stage == 4 then return end
@@ -922,17 +945,19 @@ local function probe_step(dt: number, ped: string, e: string?)
         if probe_i >= #list then
             table.insert(out_lines, string.format("b probe done: %d hits", #probe_hits))
             if #probe_hits == 0 then probe_stage = 4 return end
-            local hb = buffer.fromstring(pe)
-            probe_ptr = nil
-            vise.events.emit(EV_RESOLVE, string.format("0x%08x%08x 0x%08x%08x", buffer.readu32(hb, 4), buffer.readu32(hb, 0),
-                buffer.readu32(hb, 12), buffer.readu32(hb, 8)))
+            probe_ptr, probe_me = nil, nil
+            local lo, hi = halves(pe)
+            probe_fish_hi = hi
+            vise.events.emit(EV_RESOLVE, lo .. " " .. hi)
+            local plo, phi = halves(ped)
+            vise.events.emit(EV_RESOLVE, plo .. " " .. phi)
             probe_stage, probe_t, probe_axis = 2, 0, 0
         end
         return
     end
     probe_t += dt
     if probe_stage == 2 then
-        if probe_ptr then
+        if probe_ptr and (probe_me or probe_t > 1) then
             body_line("before", pe, ped)
             probe_stage, probe_t, probe_axis = 3, 0, 0
         elseif probe_t > 3 then
@@ -947,6 +972,7 @@ local function probe_step(dt: number, ped: string, e: string?)
         if probe_axis > 0 then
             local ok, a2 = pcall(function() return vise.anim.pose.clear(ptr) end)
             table.insert(out_lines, "b clear: " .. tostring(ok) .. " " .. tostring(a2))
+            if probe_me then pcall(function() return vise.anim.pose.clear(probe_me :: string) end) end
         end
         probe_axis += 1
         probe_t = 0
@@ -957,6 +983,15 @@ local function probe_step(dt: number, ped: string, e: string?)
             return vise.anim.pose.set(ptr, "skel_tail0", { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
         end)
         table.insert(out_lines, string.format("b bend skel_tail0 about %s: %s %s %s", ax[1], tostring(ok), tostring(a2), tostring(b2)))
+        -- Control: the same turn on the player's head. If the head tilts and the tail does not,
+        -- the override works and the carried fish is what refuses it.
+        if probe_me then
+            local me = probe_me :: string
+            local ok3, a3, b3 = pcall(function()
+                return vise.anim.pose.set(me, "skel_head", { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
+            end)
+            table.insert(out_lines, string.format("b bend player skel_head about %s: %s %s %s", ax[1], tostring(ok3), tostring(a3), tostring(b3)))
+        end
         return
     end
     if probe_t > 1.5 and probe_t - dt <= 1.5 then body_line("during " .. AXES[probe_axis][1], pe, ped) end
