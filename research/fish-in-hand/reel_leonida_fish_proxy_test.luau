@@ -1,0 +1,173 @@
+-- reel_leonida_fish_proxy_test.luau: RESEARCH TEST, not part of the mod.
+-- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
+--
+-- The game's carry system refuses a fish (live or dead: research/fish-in-hand, rounds 1-4)
+-- but takes a prop (the cooler). So: carry a small prop the game's own way and pin the fish
+-- to that prop. The game then draws its own THROW / DROP / PUT DOWN for the prop.
+--
+-- Num 8: fish in my hand (through the small prop).
+-- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder).
+-- Num 4: hide or show the small prop (shown at first, to see what happens).
+-- Num 7: remove everything.
+-- Draws nothing on screen. Log lines start with [reel-proxy].
+
+local NpcDirector = require("npc_director")
+
+local FISH = "0xC70D3751ADB2F360" -- vise-validate: model-hash; Atlantic Spanish mackerel
+local PROP = "prop_am_baits_frozen_01a"
+local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C }
+local NONE = string.rep("\0", 16)
+local ATTACH_SIG = "h,h,i32,v3,v3,b,b,b,b,i32->"
+
+local function log(s: string) vise.log("[reel-proxy] " .. s) end
+local function native(name: string, sig: string, ...: any): (boolean, any, any, any)
+    local ok, a, b, c = pcall(vise.native.call, name, sig, ...)
+    if not ok then log("call FAILED: " .. name .. " (" .. tostring(a) .. ")") end
+    return ok, a, b, c
+end
+local function valid(h: any): boolean
+    return type(h) == "string" and vise.native.handle_valid(h)
+end
+local function player(): string?
+    local ok, ped = native("PLAYER::PLAYER_PED_ID", "->h")
+    return if ok and valid(ped) then ped else nil
+end
+
+local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
+local style = 1
+local prop: string? = nil
+local fish: string? = nil
+local at: { number }? = nil       -- where the prop was asked for
+local stage = "idle"              -- idle, wait, ready, handed
+local stage_for = 0.0
+local find_wait = 0.0
+local hidden = false
+local dead: { [string]: boolean } = {}
+local watch, last_state = 0.0, ""
+
+local function remove_all()
+    local p, f = prop, fish
+    prop, fish, at, stage = nil, nil, nil, "idle"
+    if f and valid(f) then native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(f)) end
+    if p and valid(p) then
+        dead[p] = true
+        native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(p))
+    end
+    if p or f then log("removed") end
+end
+
+local function start()
+    local ped = player()
+    if not ped or stage == "wait" then return end
+    remove_all()
+    local ok_c, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local ok_f, fx, fy = native("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if not ok_c or type(x) ~= "number" then return end
+    if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
+    local px, py, pz = x - fx * 0.6, y - fy * 0.6, z - 1.0
+    native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLES[style], ped)
+    local ok, queued = native("VISE::_CREATE_OBJECT", "u64,v3,b->i32", vise.mm3_64(PROP), px, py, pz, true)
+    log(string.format("style %d: asked for the small prop: ok=%s queued=%s", style, tostring(ok), tostring(queued)))
+    if not ok or queued ~= 1 then return end
+    at, stage, stage_for, find_wait = { px, py, pz }, "wait", 0.0, 0.0
+    director:spawn_async({ model = FISH, x = px, y = py, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
+        function(h: string?, err: string?)
+            if not h then log("fish did NOT appear: " .. tostring(err)) return end
+            fish = h
+            log("fish appeared")
+        end)
+end
+
+local function join()
+    local p, f = prop, fish
+    if not p or not f then return end
+    native("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", f, false, false, false)
+    local ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, 0, 0, 0, 0, 0, 0, false, false, false, false, 2)
+    local ok1 = native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", p, 0, true)
+    local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", p, STYLES[style], NONE, 0, 0)
+    log(string.format("fish pinned to the prop: %s; prop made carriable: %s %s", tostring(ok_a), tostring(ok1), tostring(ok2)))
+    stage, stage_for = "ready", 0.0
+end
+
+local function hand_over()
+    local p, ped = prop, player()
+    if not p or not ped then return end
+    local _, is_c = pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", p)
+    local ok1 = native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", p, 0x20000, true)
+    local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", p, STYLES[style], ped, 0, 0)
+    log(string.format("HAND OVER style %d (0x%08X): prop carriable=%s flag_ok=%s carriable_ok=%s", style, STYLES[style],
+        tostring(is_c), tostring(ok1), tostring(ok2)))
+    stage = "handed"
+end
+
+local function stage_tick(dt: number)
+    stage_for += dt
+    if stage == "wait" then
+        local a = at
+        if a and not prop then
+            find_wait -= dt
+            if find_wait <= 0 then
+                find_wait = 0.25
+                for _, mission in { true, false } do
+                    local ok, h = pcall(vise.native.call, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
+                        a[1], a[2], a[3], 3.0, vise.mm3_64(PROP), 0, mission)
+                    if ok and valid(h) and not dead[h] then
+                        prop = h
+                        log(string.format("prop found after %.1fs", stage_for))
+                        break
+                    end
+                end
+            end
+        end
+        if prop and fish then
+            join()
+        elseif stage_for >= 10 then
+            log("gave up: prop=" .. tostring(prop ~= nil) .. " fish=" .. tostring(fish ~= nil))
+            remove_all()
+        end
+    elseif stage == "ready" and stage_for >= 0.5 then
+        hand_over()
+    end
+end
+
+local function watch_tick(dt: number)
+    watch -= dt
+    local p = prop
+    if watch > 0 or not p then return end
+    watch = 0.5
+    local ped = player()
+    local carrying: any = "?"
+    if ped then _, carrying = pcall(vise.native.call, "ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped) end
+    local _, p_ok = pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", p)
+    local f_ok: any = false
+    if fish then _, f_ok = pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", fish) end
+    local state = string.format("prop=%s fish=%s player_carrying=%s", tostring(p_ok), tostring(f_ok), tostring(carrying))
+    if state ~= last_state then
+        last_state = state
+        log("state: " .. state)
+    end
+end
+
+vise.on_tick(function(dt: number)
+    pcall(function() director:tick(dt) end)
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD8")) == true then
+        start()
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD9")) == true then
+        style = style % #STYLES + 1
+        log(string.format("---- style %d (0x%08X) ----", style, STYLES[style]))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD4")) == true then
+        hidden = not hidden
+        if prop then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", prop, not hidden) end
+        log("small prop hidden: " .. tostring(hidden))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true then
+        remove_all()
+    end
+    stage_tick(dt)
+    watch_tick(dt)
+end)
+
+vise.on_unload(function()
+    remove_all()
+end)
+
+log("loaded: Num 8 fish in my hand, Num 9 next style (3), Num 4 hide the prop, Num 7 remove")
