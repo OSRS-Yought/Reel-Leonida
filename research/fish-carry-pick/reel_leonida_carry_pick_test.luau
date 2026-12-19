@@ -671,8 +671,12 @@ local SLOT_ADD: { [number]: { [number]: { number } } } = {
         -- both chains) points nearly straight ahead: 19 degrees inward, 14 degrees up, not
         -- 45 degrees along the knuckles. Centre: 1 cm inward, 4 cm forward, 7 cm below the
         -- wrist bone. Fish axis onto that axis, neck bone onto that centre.
-        [0] = { 0.05, -0.02, 0.05, -15, 0, 19 },
-        [1] = { -0.05, -0.02, 0.05, -15, 0, -19 },
+        -- Fifth pass: bone 4 landed on the aim point (within 1 cm) and the circle was still
+        -- empty with the fish above it. So the aim was wrong twice over: the visible circle
+        -- is lower (between the finger's end joints and the thumb tip, about 10 cm below
+        -- the wrist bone) and the body's middle is above bone 4. Lowered 6 cm.
+        [0] = { 0.05, -0.02, -0.01, -15, 0, 19 },
+        [1] = { -0.05, -0.02, -0.01, -15, 0, -19 },
     },
 }
 local function send_pose(a: number, v: { number })
