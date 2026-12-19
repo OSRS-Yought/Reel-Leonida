@@ -352,7 +352,7 @@ end
 
 local choice = 1
 local big = 0
-local fish = 1 -- review pass resumes at the Florida gar (2026-12-19); 1 = from the start
+local fish = 3 -- review pass resumes at the Florida gar (2026-12-19); 1 = from the start
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
@@ -717,6 +717,9 @@ local HEAD_HAND: { [string]: number } = {}
 -- (Yought, 2026-12-19).
 local SPECIES_HOLD: { [string]: number } = {
     ["0xB6E532E2CA5A44DB"] = 0xFDF3060A, -- Florida gar -> rat hold; vise-validate: model-hash
+    -- TEST: red snapper on the rat hold with no pose yet, to measure where it sits on a
+    -- hold that does obey the pose values.
+    ["0x150551C453EA7AF1"] = 0xFDF3060A, -- Northern red snapper; vise-validate: model-hash
 }
 -- Shift and turn for a species on its own hold. Gar on the rat hold, measured: the hand
 -- closes on the fish origin, the head points forward 0.32 m and the tail hangs. Yought
@@ -726,10 +729,8 @@ local SPECIES_HOLD: { [string]: number } = {
 local SPECIES_POSE: { [string]: { number } } = {
     -- Left-hand values. Gar on the rat hold: accepted by Yought 2026-12-19 ("THAT is good").
     ["0xB6E532E2CA5A44DB"] = { -0.05, -0.14, -0.08, -15, 0, -19 }, -- Florida gar; vise-validate: model-hash
-    -- Red snapper on the iguana hold: "missed the hand hold". Measured against the mackerel
-    -- (good on this hold): its rear body ran along the thumb, 3 cm toward the carrier, 2 cm
-    -- behind and 4 cm below where the mackerel's runs between thumb and fingers.
-    ["0x150551C453EA7AF1"] = { -0.03, 0.02, 0.04, 0, 0, 0 }, -- Northern red snapper; vise-validate: model-hash
+    -- Red snapper: a shift on the iguana hold did nothing (sent -0.03, 0.02, 0.04; the fish
+    -- moved 0.5 cm, measured). The hang-family holds do not obey the pose values.
 }
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
