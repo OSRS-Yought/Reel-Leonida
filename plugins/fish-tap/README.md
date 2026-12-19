@@ -61,12 +61,20 @@ This fetches the VISE headers at the revision in [`VISE_PIN`](VISE_PIN), runs th
 
 ## Status and open questions
 
-**Not yet run in the game.** It compiles, and the logic passes its tests against a fake tracer. These points are assumptions until a play session confirms them:
+**First game test passed (2026-12-18, VISE 0.9.0, build 1.0.2.1).** Three catches, three weights matching the catch card. Details: [`research/fish-tap/README.md`](../../research/fish-tap/README.md).
 
-1. **Argument layout.** `_STAT_FISH_CAUGHT` is `h,u32,f32->`. A handle is two cells, so we read handle = cells 0–1, size class = cell 2, weight = cell 3. Every event also carries the four raw cells so a wrong guess is visible in the log.
-2. **Same handle.** We assume the fish handle in the game's call equals the handle the script sees for the held fish.
-3. **Timing.** We assume the call happens before or while the fish is held. The script waits one second before falling back to an estimate.
-4. **FPS cost.** While armed, VISE's tracer checks every native call the game's scripts make. This needs a before/after measurement and a long session.
-5. **Ounce rounding.** The script rounds pounds to the nearest ounce. The catch card may truncate instead.
+Confirmed in that test:
+
+1. **Argument layout.** Handle in cells 0–1, size class in cell 2, weight in cell 3.
+2. **Same handle.** The fish handle in the game's call equals the handle the script sees for the held fish.
+3. **Timing.** The call arrives before the fish is in hand.
+4. **Ounces.** The catch card drops the fraction of an ounce.
+5. **FPS.** No change with the rod out (about 40 before and after) in a short session.
+
+Still open:
+
+- **Long-session stability.** Not yet run for hours.
+- **`_STAT_FISH_WEIGHED`.** Seen once, when a hooked fish escaped, carrying a weight. One sample; meaning not settled.
+- **One missed fish.** Early in the test a fish was held while the plugin was off. Cause not yet known.
 
 Compatibility: built against VISE v0.9.0 headers. Needs plugin ABI 1.3 or newer and a VISE build that has the native tracer. Game hook availability is VISE's (Windows x64 build 1.0.2.1).

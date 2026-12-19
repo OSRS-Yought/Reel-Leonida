@@ -24,9 +24,11 @@ export type Weight = {
 
 export type Context = { hour: number?, in_hotspot: boolean?, random: (() -> number)? }
 
--- GUESS: the catch card rounds to the nearest ounce. To be checked against the card.
+-- The catch card drops the fraction of an ounce (confirmed 2026-12-18: 14.676 lb shows as
+-- 14 lb 10 oz, 13.976 lb as 13 lb 15 oz). The small nudge keeps an exact ounce from
+-- landing one short because of float error.
 local function to_oz(lb: number): number
-    return math.max(1, math.floor(lb * 16 + 0.5))
+    return math.max(1, math.floor(lb * 16 + 1e-4))
 end
 
 function M.band(ctx: Context?): (number, number)
