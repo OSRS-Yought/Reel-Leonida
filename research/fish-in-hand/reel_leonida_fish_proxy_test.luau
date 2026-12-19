@@ -48,6 +48,8 @@ local hidden = false
 local dead: { [string]: boolean } = {}
 local watch, last_state = 0.0, ""
 local fish_at = 0.0               -- seconds since the fish appeared
+local kill = false                -- Num 6
+local repin = 0.0
 local to_body = false             -- Num 5: pin the fish to the player instead of the prop
 
 local function remove_all()
@@ -79,15 +81,18 @@ local function start()
         function(h: string?, err: string?)
             if not h then log("fish did NOT appear: " .. tostring(err)) return end
             fish, fish_at = h, 0.0
-            -- Round 2: a live fish did not stay on the prop (it lay on the ground while the
-            -- prop was in the hand). Yought: make the fish dead.
-            local okk = native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", h, 0,
-                "0x0000000000000000", "0x0000000000000000", false, false)
-            log("fish appeared; killed: " .. tostring(okk))
+            -- Round 3: the pinned fish went to the hand with the prop, then the kill took
+            -- effect and the dead fish fell off. So it is no longer killed (Num 6 turns the
+            -- kill back on), and a fish that comes loose is pinned again.
+            if kill then
+                native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", h, 0,
+                    "0x0000000000000000", "0x0000000000000000", false, false)
+            end
+            log("fish appeared; kill=" .. tostring(kill))
         end)
 end
 
-local function join()
+local function pin()
     local p, f = prop, fish
     if not p or not f then return end
     native("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", f, false, false, false)
@@ -98,14 +103,20 @@ local function join()
     else
         ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, 0, 0, 0, 0, 0, 0, false, false, false, false, 2)
     end
-    log("fish pinned to " .. (if to_body then "the player" else "the prop"))
+    log("fish pinned to " .. (if to_body then "the player" else "the prop") .. ": " .. tostring(ok_a))
+end
+
+local function join()
+    local p, ped = prop, player()
+    if not p then return end
+    pin()
     if ped then
         local _, loaded = pcall(vise.native.call, "TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", STYLES[style], ped)
         log(string.format("style 0x%08X loaded=%s", STYLES[style], tostring(loaded)))
     end
     local ok1 = native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", p, 0, true)
     local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", p, STYLES[style], NONE, 0, 0)
-    log(string.format("fish pinned to the prop: %s; prop made carriable: %s %s", tostring(ok_a), tostring(ok1), tostring(ok2)))
+    log(string.format("prop made carriable: %s %s", tostring(ok1), tostring(ok2)))
     stage, stage_for = "ready", 0.0
 end
 
@@ -148,6 +159,17 @@ local function stage_tick(dt: number)
         end
     elseif stage == "ready" and stage_for >= 0.5 then
         hand_over()
+    elseif stage == "handed" and fish then
+        repin -= dt
+        if repin <= 0 then
+            repin = 0.5
+            local _, on = pcall(vise.native.call, "ENTITY::IS_ENTITY_ATTACHED", "h->b", fish)
+            local _, dd = pcall(vise.native.call, "ENTITY::IS_ENTITY_DEAD", "h->b", fish)
+            if on ~= true then
+                log("fish came loose (dead=" .. tostring(dd) .. "); pinning it again")
+                pin()
+            end
+        end
     end
 end
 
@@ -216,6 +238,9 @@ vise.on_tick(function(dt: number)
         hidden = not hidden
         if prop then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", prop, not hidden) end
         log("small prop hidden: " .. tostring(hidden))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD6")) == true then
+        kill = not kill
+        log("kill the fish: " .. tostring(kill))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
         to_body = not to_body
         log("pin the fish to the player instead of the prop: " .. tostring(to_body))
