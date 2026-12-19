@@ -824,11 +824,44 @@ local function review_fit(e: string, f: number)
         tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
     say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if eel then "eel hold" elseif big then "front carry" elseif len < TINY_UNDER then "small hold" else "hand hold"))
 end
-local function review_wrong()
+-- Verdicts (Num 1 = this hold is good, Num 0 = looks wrong): one log line with the fish, the
+-- carry and the pose, to pair with the grip snapshot of the same pick-up. The pairs are the
+-- examples a hold scorer is fitted to.
+local function verdict(good: boolean)
     local a = ACTION[CARRIES[choice][1]]
-    log(string.format("REVIEW WRONG: %s (%s) length %.2f m, %s; %s", FISHES[fish][2], FISHES[fish][1],
-        lengths[fish] or 0, tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
-    say("Marked as looking wrong: " .. FISHES[fish][2])
+    log(string.format("%s: %s (%s) length %.2f m, carry %d %s; %s", if good then "REVIEW GOOD" else "REVIEW WRONG",
+        FISHES[fish][2], FISHES[fish][1],
+        lengths[fish] or 0, choice, tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
+    say((if good then "Marked as GOOD: " else "Marked as looking wrong: ") .. FISHES[fish][2] .. ", " .. tostring(CARRIES[choice][2]))
+end
+
+-- Grip snapshot: two seconds into every carry, without a key, the bones of both hands and
+-- of the carried body go to the log ("g ..." lines, same frame as the "m" lines).
+local function bones_range(tag: string, e: string, ped: string, from: number, to: number)
+    local line, on_line = "", 0
+    for i = from, to do
+        local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
+        if not ok or type(x) ~= "number" or (x == 0 and y == 0 and z == 0) then continue end
+        local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
+        if not ok2 or type(lx) ~= "number" then continue end
+        line ..= string.format(" %d:%.3f,%.3f,%.3f", i, lx, ly, lz)
+        on_line += 1
+        if on_line == 8 then
+            table.insert(out_lines, "g " .. tag .. line)
+            line, on_line = "", 0
+        end
+    end
+    if on_line > 0 then table.insert(out_lines, "g " .. tag .. line) end
+end
+local function grip_snapshot(ped: string, held: string)
+    if #out_lines > 150 then return end
+    local v = best_carry(held)
+    table.insert(out_lines, string.format("g begin fish %d %s, chosen carry %d %s, game's pick %s", fish, FISHES[fish][2],
+        choice, tostring(CARRIES[choice][2]), if v then string.format("0x%08X %s", v, carry_name(v)) else "?"))
+    bones_range("L", ped, ped, 119, 150)
+    bones_range("R", ped, ped, 327, 358)
+    bones_range("body", held, ped, 0, 60)
+    table.insert(out_lines, "g end")
 end
 
 -- Swing recorder: while anything is carried (a fish or a real dead animal), the distance
@@ -881,6 +914,10 @@ local function watch(dt: number)
     else
         carry_t = 0
         carry_measured = false
+    end
+    if carrying and carry_t > 2 and not carry_measured then
+        carry_measured = true
+        grip_snapshot(ped, held)
     end
     swing(dt, if carrying then held else nil)
     if carrying and watch_fish == nil then watch_fish = held end
@@ -1010,9 +1047,9 @@ vise.on_tick(function(dt: number)
         vise.events.emit(EV_POSE_RESET)
         say("Shift and turn: back to the game's own values")
     elseif pressed("NUMPAD0") then
-        review_wrong()
+        verdict(false)
     elseif pressed("NUMPAD1") then
-        spawn_animal()
+        verdict(true)
     elseif pressed("NUMPAD8") then
         ask_game()
     elseif pressed("NUMPAD7") then
