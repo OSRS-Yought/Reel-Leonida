@@ -27,3 +27,17 @@ check(c:count() == 1, "list() is a copy")
 local from_save = Cooler.new(1, { (permit(10)), (permit(20)) })
 check(from_save:count() == 2 and from_save:free() == 0, "a saved cooler over capacity keeps every fish")
 check(Tuning.COOLER_CAPACITY == 12 and Tuning.FLOOD_STEP == 0.02 and Tuning.TOP_BONUS == 1.25, "tuning has the plan's numbers")
+
+-- hold_pose: the game's dead-fish-in-hand clip for a species
+local HoldPose = require("reel_leonida/data/hold_pose")
+local Species2 = require("reel_leonida/data/species")
+check(HoldPose.dict("crf_mackerel_spanishatlantic_m_00") == "gameplay@sports@fishing@shore@unhook@fish_med@mackerel@idle_dead",
+    "the mackerel's pose dictionary")
+check(HoldPose.size("crf_tarpon_atlantic_m_00") == "fish_lrg" and HoldPose.size("crf_bluegill_generic_m_00") == "fish_sml",
+    "the game's size word")
+check(HoldPose.dict("crf_shark_bull_m_00") == nil and HoldPose.size("nope") == nil, "no pose for a species without one")
+local posed = 0
+for _, sp in Species2.list do
+    if HoldPose.dict(sp.model) then posed += 1 end
+end
+check(posed == 34, "34 roster species have a pose: " .. posed)

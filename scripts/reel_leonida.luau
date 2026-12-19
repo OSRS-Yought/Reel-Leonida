@@ -9,6 +9,7 @@
 
 local Tuning = require("reel_leonida/data/tuning")
 local Species = require("reel_leonida/data/species")
+local HoldPose = require("reel_leonida/data/hold_pose")
 local Fishing = require("reel_leonida/game/fishing")
 local World = require("reel_leonida/game/world")
 local Ui = require("reel_leonida/game/ui")
@@ -110,7 +111,7 @@ local function give_hand()
     local f, p = hand_fish, ped
     if not f then return end
     local s = Species.by_model[f.species]
-    if p and s and FishHand.give(p, s.id) then return end
+    if p and s and FishHand.give(p, s.id, HoldPose.dict(s.model), HoldPose.CLIP) then return end
     log("the fish could not be put in the hand")
     if not store_fish("no hand") then
         hand_fish = nil
