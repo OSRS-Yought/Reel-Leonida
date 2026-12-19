@@ -918,6 +918,19 @@ local function probe_step(dt: number, ped: string, e: string?)
                 if hit.name == "skel_tail0" then pick = hit end
             end
             body_line("before", pe, ped)
+            -- Why the first try said not_found: the service rebuilds the handle as {low half, 0}.
+            -- Log both halves of the fish's and the player's handles, and try the player too.
+            for _, who in { { "fish", pe }, { "player", ped } } do
+                local hb = buffer.fromstring(who[2])
+                local lo = string.format("0x%08x%08x", buffer.readu32(hb, 4), buffer.readu32(hb, 0))
+                local hi = string.format("0x%08x%08x", buffer.readu32(hb, 12), buffer.readu32(hb, 8))
+                local q30 = { x = math.sin(math.rad(15)), y = 0, z = 0, w = math.cos(math.rad(15)) }
+                local bone = if who[1] == "fish" then pick.name else "skel_head"
+                local r1ok, r1a, r1b = pcall(function() return vise.anim.pose.set(lo, bone, { rot = q30, additive = true, weight = 1, ttl = 4000 }) end)
+                local r2ok, r2a, r2b = pcall(function() return vise.anim.pose.set(hi, bone, { rot = q30, additive = true, weight = 1, ttl = 4000 }) end)
+                table.insert(out_lines, string.format("b handle %s lo=%s hi=%s | set by lo: %s %s %s | by hi: %s %s %s", who[1], lo, hi,
+                    tostring(r1ok), tostring(r1a), tostring(r1b), tostring(r2ok), tostring(r2a), tostring(r2b)))
+            end
             local s = math.sin(math.rad(30))
             local c = math.cos(math.rad(30))
             local ok, a, b2 = pcall(function() return vise.anim.pose.set(pose_ped(pe), pick.name, { rot = { x = s, y = 0, z = 0, w = c }, additive = true, weight = 1 }) end)
