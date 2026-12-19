@@ -673,7 +673,13 @@ end
 -- wrong; the log then has the list to work on.
 local BIG_FROM = 0.8
 local TINY_UNDER = 0.3
-local BIG_EEL = { 0, 0, 0, 40, 30, -60 } -- order probe: single turns on the caiman carry are plain turns about the carrier's X, Y, Z (calibrated 2026-12-19); this finds the order they combine in
+-- Big eel on the caiman carry (measured on the green moray, 2026-12-19): single turns are
+-- plain turns about the carrier's right (X), forward (Y) and up (Z) axes through the fish
+-- origin, and they combine as Z after Y after X (probe 40 30 -60 matched that order only).
+-- The left hand follows a grip spot that turns with the fish, about 0.37 m tailward of the
+-- origin. These values put the origin on the LEFT shoulder with the head half pointing back
+-- and the grip spot in front of the left chest (computed, not yet judged in game).
+local BIG_EEL = { -0.31, -0.08, 0, -65, 20, -105 }
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
 local EELS: { [string]: boolean } = {
