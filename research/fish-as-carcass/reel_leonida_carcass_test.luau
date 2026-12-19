@@ -13,8 +13,7 @@
 -- Num 6: a dead iguana appears at your feet (the reference: does a script-made one get
 --        PICK UP?) and its flags are logged.
 -- Num 9: a dead mackerel appears at your feet, next way each press:
---        1 nothing changed (control), 2 flags set then killed at once,
---        3 flags set while alive, killed a second later, 4 killed, flags set a second later.
+--        1 all the iguana's flags, 2 flags 1,3,4,25, 3 flags 1,3,4,32, 4 flags 1,3,4,12.
 -- Num 8: log the flags of what you carry, or else of what you face.
 -- Num 7: remove what this test made.
 -- Draws nothing on screen. Log lines start with [reel-carcass].
@@ -23,8 +22,16 @@ local NpcDirector = require("npc_director")
 
 local FISH = "0xC70D3751ADB2F360"   -- vise-validate: model-hash; Atlantic Spanish mackerel
 local IGUANA = "0xF5AFAB9D3DC3D199" -- vise-validate: model-hash; green iguana (recorded 2026-12-18)
-local WANT = { 1, 3, 4, 12 }
-local WAY_NAME = { "control", "flags, killed at once", "flags, killed a second later", "killed, flags a second later" }
+-- Round 1 (2026-12-19): flags 1,3,4,12 set as bits made a dead mackerel carriable, but
+-- with the BIG animal carry. A script-made iguana has 1,2,3,4,8,9,10,25,32 (and is carried
+-- as a small animal), so the small carry is probably flag 25 or 32.
+local WANTS = {
+    { 1, 2, 3, 4, 8, 9, 10, 25, 32 },
+    { 1, 3, 4, 25 },
+    { 1, 3, 4, 32 },
+    { 1, 3, 4, 12 },
+}
+local WAY_NAME = { "all the iguana's flags", "1,3,4 + 25", "1,3,4 + 32", "1,3,4,12 (round 1: big carry)" }
 
 local function log(s: string) vise.log("[reel-carcass] " .. s) end
 local function native(name: string, sig: string, ...: any): (boolean, any, any, any)
@@ -72,8 +79,8 @@ local function kill(e: string)
         "0x0000000000000000", "0x0000000000000000", false, false)
 end
 
-local function set_flags(e: string)
-    for _, i in WANT do
+local function set_flags(e: string, w: number)
+    for _, i in WANTS[w] do
         native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", e, bit(i), true)
     end
 end
@@ -98,10 +105,8 @@ local function spawn(model: string, what: string, w: number)
             table.insert(made, h)
             report(what .. " new", h)
             local job: Job = { e = h, what = what, t = 0.0, kill_at = nil, flag_at = nil, said = 0 }
-            if w == 2 then set_flags(h) kill(h)
-            elseif w == 3 then set_flags(h) job.kill_at = 1.0
-            elseif w == 4 then kill(h) job.flag_at = 1.0
-            else kill(h) end
+            if what == "fish" then set_flags(h, w) end
+            job.kill_at = 1.0
             report(what .. " after way " .. w, h)
             table.insert(jobs, job)
         end)
@@ -140,11 +145,6 @@ vise.on_tick(function(dt: number)
             j.kill_at = nil
             kill(j.e)
             report(j.what .. " killed late", j.e)
-        end
-        if j.flag_at and j.t >= j.flag_at then
-            j.flag_at = nil
-            set_flags(j.e)
-            report(j.what .. " flags set late", j.e)
         end
         -- Two more looks, in case the game changes something once the animal is dead.
         if (j.said == 0 and j.t >= 3.0) or (j.said == 1 and j.t >= 8.0) then
