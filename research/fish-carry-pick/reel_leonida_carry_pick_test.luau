@@ -12,6 +12,7 @@
 --        the current choice says.
 -- Num 3 / Num 2: next / previous animal carry. Drop the fish and pick it up again to see it.
 -- Num 6: next kind of fish for Num 9 (mackerel, porgy, red snapper, cobia, tarpon).
+-- Num 5: next big-animal (shoulder) carry, long-bodied animals first: for the big fish.
 -- Num 8: asks the game which carry it would use for the last fish right now (shown on the
 --        subtitle line: it should name the current choice).
 -- Num 0: plugin answer off / on (off = the game's own choice, the shoulder carry).
@@ -131,6 +132,20 @@ local CARRIES: { { any } } = {
     { 0x8FAA317B, "shoulder: sheep coastgulf" },
     { 0x5FC9153D, "shoulder: turtle snappingflorida" },
 }
+-- Num 5 steps through these: the shoulder carries, each with its own animations. Long-bodied
+-- animals first, since a big fish is closest to those.
+local BIG: { number } = {
+    0xF2A77870, -- alligator
+    0xBCF85291, -- Nile monitor
+    0x4EB07709, -- caiman
+    0xC4C6E604, -- panther
+    0xE83F79E9, -- bobcat
+    0x5FC9153D, -- snapping turtle
+    0xB54D8591, -- deer (second deer carry)
+    0xBE1DD0AA, -- goat
+    0x8FAA317B, -- sheep
+    0x050F3C3C, -- German shepherd
+}
 -- The carrying flags a script-made iguana, seagull and pelican all have (proven 2026-12-19:
 -- with these a dead mackerel is a carriable animal to the game).
 local FLAGS = { 1, 2, 3, 4, 8, 9, 10, 25, 32 }
@@ -164,6 +179,7 @@ local function bit(i: number): string
 end
 
 local choice = 1
+local big = 0
 local fish = 1
 local on = true
 local plugin_state: string? = nil
@@ -306,6 +322,13 @@ vise.on_tick(function(dt: number)
         choice = (choice - 2) % #CARRIES + 1
         on = true
         apply()
+    elseif pressed("NUMPAD5") then
+        big = big % #BIG + 1
+        for i, c in CARRIES do
+            if c[1] == BIG[big] then choice = i end
+        end
+        on = true
+        apply()
     elseif pressed("NUMPAD6") then
         fish = fish % #FISHES + 1
         say("Fish for Num 9: " .. FISHES[fish][2])
@@ -325,4 +348,4 @@ vise.on_unload(function()
 end)
 
 vise.events.emit(EV_QUERY)
-log("loaded: Num 9 fish, Num 6 next kind of fish, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove")
+log("loaded: Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove")
