@@ -826,188 +826,153 @@ local function review_fit(e: string, f: number)
         tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
     say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if eel then "eel hold" elseif big then "front carry" elseif len < TINY_UNDER then "small hold" else "hand hold"))
 end
--- Bone-name probe and pose test (stiffness research, 2026-12-19). VISE can override single
--- bones of a ped by NAME (vise.anim.pose.set), which would let the script sway a carried
--- fish itself. The fish's bone names are not known, so the first time a fish is carried
--- after a load, likely names are tried a few hundred per tick ("b hit <name> -> index").
--- Then skel_tail0 is bent 60 degrees about each of its axes in turn, with a body snapshot
--- before and during ("b before" / "b during x|y|z"), to see whether an override shows on a
--- carried fish and which axis bends the tail which way.
-local PROBE_PARTS = { "root", "spine", "spine_root", "tail", "head", "neck", "jaw", "body", "pelvis", "fin", "caudal", "dorsal", "pectoral",
-    "pelvic", "anal", "tailfin", "tail_fin", "dorsalfin", "dorsal_fin", "l_fin", "r_fin", "l_pectoral", "r_pectoral", "l_pectoralfin",
-    "r_pectoralfin", "l_pectoral_fin", "r_pectoral_fin", "l_pelvic", "r_pelvic", "l_pelvicfin", "r_pelvicfin", "l_pelvic_fin",
-    "r_pelvic_fin", "gill", "l_gill", "r_gill", "mouth", "l_eye", "r_eye", "eye", "tongue", "belly", "back", "chest", "hips",
-    "l_finger", "r_finger", "l_hand", "r_hand", "l_foot", "r_foot", "l_thigh", "r_thigh", "l_clavicle", "r_clavicle" }
-local PROBE_PRE = { "skel_", "", "phys_", "mh_", "spr_", "ik_", "fish_", "sm_", "fb_" }
-local probe_list: { string }? = nil
-local probe_i = 0
-local probe_hits: { { name: string, index: number } } = {}
-local probe_stage = 0 -- 0 idle, 1 probing names, 2 waiting for the address, 3 bending, 4 done
-local probe_t = 0
-local probe_e: string? = nil
--- Found on the red snapper 2026-12-19 (names -> bone index): skel_root 0, skel_spine_root 1,
--- skel_pelvis 2, skel_l_fin1 4, skel_r_fin1 6, skel_spine0 9, skel_l_pelvicfin1 11,
--- skel_r_pelvicfin1 13, skel_head 14, skel_tail0..2 23..25, skel_tail3..5 30..32.
-local function probe_names(): { string }
-    local out: { string } = {}
-    for _, pre in { "skel_" } do
-        for _, part in { "root", "spine_root", "pelvis", "spine", "head", "neck", "jaw", "tail", "l_fin", "r_fin", "l_pelvicfin", "r_pelvicfin",
-            "dorsalfin", "analfin", "tailfin", "l_tailfin", "r_tailfin", "caudalfin", "fin" } do
-            table.insert(out, pre .. part)
-            for n = 0, 12 do
-                table.insert(out, pre .. part .. n)
-                table.insert(out, pre .. part .. "_" .. n)
-                table.insert(out, string.format("%s%s%02d", pre, part, n))
-                table.insert(out, string.format("%s%s_%02d", pre, part, n))
-            end
-        end
-    end
-    return out
+-- Sway (stiffness research, 2026-12-19). A carried fish is a frozen pose; a carried animal
+-- moves a little as the carrier walks and settles when he stops. The script does that
+-- follow-through itself: two damped springs (side to side, and belly to back) are driven by
+-- the fish's own acceleration and written as small extra turns onto its tail bones through
+-- VISE's pose service, every tick.
+--
+-- Three things that service needs in VISE 0.9.0, each found the hard way:
+--   * the ped as its ADDRESS (fish-carry's "resolve"; a script handle finds nobody),
+--   * the bone as its INDEX in the skeleton (a name is hashed and never matches),
+--   * the turn in the bone's own axes. Measured on the red snapper's skel_tail0: x rolls the
+--     tail about its length, +y swings it toward the fish's left fin, +z curls it toward
+--     the belly side (away from L x A below).
+-- Bone indices differ per species, so each carried fish is asked for its bones by name.
+local SWAY_FREQ = 1.6 -- Hz, the tail's own swing
+local SWAY_DAMP = 0.45 -- damping ratio: under 1 overshoots a little, then settles
+local SWAY_GAIN = 0.07 -- radians of whole-tail bend per m/s2
+local SWAY_MAX = math.rad(32)
+local SWAY_BONES = { "skel_tail0", "skel_tail1", "skel_tail2", "skel_tail3", "skel_tail4", "skel_tail5" }
+local sway_e: string? = nil
+local sway_stage = 0 -- 0 none, 1 waiting for the address, 2 running, 3 given up on this fish
+local sway_ptr: string? = nil
+local sway_hi = ""
+local sway_t = 0
+local sway_tail: { number } = {}
+local sway_ref: { number } = {} -- l fin, r fin, head, tail root
+local sway_p: { number }? = nil
+local sway_v = { 0, 0, 0 }
+local sway_a = { 0, 0, 0 }
+local sway_side, sway_side_v, sway_back, sway_back_v = 0, 0, 0, 0
+local sway_log = 0
+local function bone_index(e: string, name: string): number
+    local okh, h = pcall(vise.anim.hash, name)
+    if not okh or type(h) ~= "number" then return -1 end
+    if h >= 0x80000000 then h -= 0x100000000 end
+    local ok, idx = native("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", e, h)
+    return if ok and type(idx) == "number" then idx else -1
 end
-local function body_line(tag: string, e: string, ped: string)
-    local line, n = "", 0
-    for i = 0, 40 do
-        local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
-        if ok and type(x) == "number" and not (x == 0 and y == 0 and z == 0) then
-            local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
-            if ok2 and type(lx) == "number" then
-                line ..= string.format(" %d:%.3f,%.3f,%.3f", i, lx, ly, lz)
-                n += 1
-                if n % 8 == 0 then
-                    table.insert(out_lines, "b " .. tag .. line)
-                    line = ""
-                end
-            end
-        end
-    end
-    if line ~= "" then table.insert(out_lines, "b " .. tag .. line) end
+local function bone_world(e: string, i: number): { number }?
+    local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
+    if ok and type(x) == "number" and type(y) == "number" and type(z) == "number" then return { x, y, z } end
+    return nil
 end
--- VISE 0.9.0's pose service cannot find a ped from a script handle in this build (it zeroes
--- the handle's high half), but it accepts the character's address. fish-carry 0.0.4 answers
--- "resolve" with that address.
-local probe_ptr: string? = nil
-local probe_me: string? = nil -- the player's address, as a control for the same override
-local probe_fish_hi = ""
-local probe_axis = 0
--- VISE 0.9.0 reads the "bone" of pose.set as the bone's INDEX in the skeleton (it indexes the
--- pose pass's per-bone records with it); a name is hashed to a huge number and never matches,
--- whatever the API comment says. So bones go in by index.
-local probe_bone = 23 -- the fish's skel_tail0, replaced by the probe's own hit
-local probe_head = -1 -- the player's skel_head
-local function u32_at(address: string, offset: number): string
-    local ok, b = pcall(function() return vise.memory.read(address, offset + 4) end)
-    if ok and b then return tostring(buffer.readu32(b, offset)) end
-    return "unreadable"
-end
-vise.events.on(EV_RESOLVED, function(payload: any)
-    if type(payload) ~= "table" then return end
-    local who = if payload.hi == probe_fish_hi then "fish" else "player"
-    local sk = tostring(payload.skeleton)
-    table.insert(out_lines, string.format("b resolved %s ok=%s reason=%s ped=%s skeleton=%s posed=%s groups=%s", who, tostring(payload.ok),
-        tostring(payload.reason), tostring(payload.ped), sk,
-        if payload.ok == true then u32_at(sk, 0x1D8) else "-", if payload.ok == true then u32_at(sk, 0x14) else "-"))
-    if payload.ok == true and type(payload.ped) == "string" then
-        if who == "fish" then probe_ptr = payload.ped else probe_me = payload.ped end
-    end
-end)
 local function halves(h: string): (string, string)
     local hb = buffer.fromstring(h)
     return string.format("0x%08x%08x", buffer.readu32(hb, 4), buffer.readu32(hb, 0)), string.format("0x%08x%08x", buffer.readu32(hb, 12), buffer.readu32(hb, 8))
 end
-local AXES = { { "x", 1, 0, 0 }, { "y", 0, 1, 0 }, { "z", 0, 0, 1 } }
-local function probe_step(dt: number, ped: string, e: string?)
-    if probe_stage == 4 then return end
-    if probe_stage == 0 then
-        if e == nil then return end
-        probe_e, probe_list, probe_i, probe_stage = e, probe_names(), 0, 1
-        probe_hits = {}
-        local ok, avail = pcall(function() return vise.anim.pose.is_available() end)
-        table.insert(out_lines, string.format("b start: %d names, pose service %s", #(probe_list :: { string }), if ok then tostring(avail) else "missing (" .. tostring(avail) .. ")"))
+vise.events.on(EV_RESOLVED, function(payload: any)
+    if type(payload) ~= "table" or payload.hi ~= sway_hi or sway_stage ~= 1 then return end
+    if payload.ok == true and type(payload.ped) == "string" then
+        sway_ptr = payload.ped
+        sway_stage = 2
+        table.insert(out_lines, string.format("sw on: ped %s, %d tail bones (%s), refs %s", tostring(payload.ped), #sway_tail,
+            table.concat(sway_tail, " "), table.concat(sway_ref, " ")))
+    else
+        sway_stage = 3
+        table.insert(out_lines, "sw off: no address (" .. tostring(payload.reason) .. ")")
+    end
+end)
+local function sway_stop()
+    if sway_ptr then
+        local ptr = sway_ptr
+        pcall(function() return vise.anim.pose.clear(ptr) end)
+    end
+    sway_e, sway_ptr, sway_stage, sway_p = nil, nil, 0, nil
+    sway_side, sway_side_v, sway_back, sway_back_v = 0, 0, 0, 0
+end
+local function spring(x: number, v: number, drive: number, dt: number): (number, number)
+    local w = 2 * math.pi * SWAY_FREQ
+    v += (-w * w * x - 2 * SWAY_DAMP * w * v + w * w * drive) * dt
+    x = math.clamp(x + v * dt, -SWAY_MAX, SWAY_MAX)
+    return x, v
+end
+local function sway_step(dt: number, e: string?)
+    if e == nil or not valid(e) then
+        if sway_e then sway_stop() end
         return
     end
-    local pe = probe_e
-    if pe == nil or not valid(pe) or e ~= pe then
-        if probe_ptr then pcall(function() vise.anim.pose.clear(probe_ptr :: string) end) end
-        probe_stage = if probe_stage >= 2 then 4 else 0
+    if e ~= sway_e then
+        sway_stop()
+        sway_e, sway_t = e, 0
+        sway_tail = {}
+        for _, name in SWAY_BONES do
+            local i = bone_index(e, name)
+            if i >= 0 then table.insert(sway_tail, i) end
+        end
+        sway_ref = { bone_index(e, "skel_l_fin1"), bone_index(e, "skel_r_fin1"), bone_index(e, "skel_head"), bone_index(e, "skel_tail0") }
+        local okp, avail = pcall(function() return vise.anim.pose.is_available() end)
+        if #sway_tail < 2 or math.min(sway_ref[1], sway_ref[2], sway_ref[3], sway_ref[4]) < 0 or not (okp and avail) then
+            sway_stage = 3
+            table.insert(out_lines, string.format("sw off: %d tail bones, refs %s, pose service %s", #sway_tail, table.concat(sway_ref, " "), tostring(avail)))
+            return
+        end
+        local lo, hi = halves(e)
+        sway_hi, sway_stage = hi, 1
+        vise.events.emit(EV_RESOLVE, lo .. " " .. hi)
         return
     end
-    if probe_stage == 1 then
-        local list = probe_list :: { string }
-        for _ = 1, 250 do
-            probe_i += 1
-            local name = list[probe_i]
-            if name == nil then break end
-            local okh, h = pcall(vise.anim.hash, name)
-            if okh and type(h) == "number" then
-                if h >= 0x80000000 then h -= 0x100000000 end
-                local ok, idx = native("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", pe, h)
-                if ok and type(idx) == "number" and idx >= 0 and idx < 400 then
-                    table.insert(probe_hits, { name = name, index = idx })
-                    if #out_lines < 180 then table.insert(out_lines, string.format("b hit %s -> %d", name, idx)) end
-                end
-            end
-        end
-        if probe_i >= #list then
-            table.insert(out_lines, string.format("b probe done: %d hits", #probe_hits))
-            if #probe_hits == 0 then probe_stage = 4 return end
-            probe_ptr, probe_me = nil, nil
-            for _, hit in probe_hits do
-                if hit.name == "skel_tail0" then probe_bone = hit.index end
-            end
-            local hh = vise.anim.hash("skel_head")
-            if hh >= 0x80000000 then hh -= 0x100000000 end
-            local okb, hidx = native("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", ped, hh)
-            probe_head = if okb and type(hidx) == "number" then hidx else -1
-            table.insert(out_lines, string.format("b bones by index: fish tail0 %d, player head %d", probe_bone, probe_head))
-            local lo, hi = halves(pe)
-            probe_fish_hi = hi
-            vise.events.emit(EV_RESOLVE, lo .. " " .. hi)
-            local plo, phi = halves(ped)
-            vise.events.emit(EV_RESOLVE, plo .. " " .. phi)
-            probe_stage, probe_t, probe_axis = 2, 0, 0
-        end
-        return
+    if sway_stage ~= 2 then return end
+    local ptr = sway_ptr :: string
+    dt = math.clamp(dt, 0.001, 0.05)
+    local lf, rf, hd, tl = bone_world(e, sway_ref[1]), bone_world(e, sway_ref[2]), bone_world(e, sway_ref[3]), bone_world(e, sway_ref[4])
+    if not (lf and rf and hd and tl) then return end
+    -- The fish's own axes in the world: L toward its left fin, A from head to tail root.
+    local lx, ly, lz = lf[1] - rf[1], lf[2] - rf[2], lf[3] - rf[3]
+    local ll = math.sqrt(lx * lx + ly * ly + lz * lz)
+    local ax, ay, az = tl[1] - hd[1], tl[2] - hd[2], tl[3] - hd[3]
+    local al = math.sqrt(ax * ax + ay * ay + az * az)
+    if ll < 0.001 or al < 0.001 then return end
+    lx, ly, lz, ax, ay, az = lx / ll, ly / ll, lz / ll, ax / al, ay / al, az / al
+    local dx, dy, dz = ly * az - lz * ay, lz * ax - lx * az, lx * ay - ly * ax
+    -- Acceleration of the fish (at its head, which the tail turns leave alone), smoothed twice.
+    local p = sway_p
+    sway_p = hd
+    if p == nil then return end
+    local k1, k2 = math.min(1, dt * 14), math.min(1, dt * 10)
+    local acc = { 0, 0, 0 }
+    for i = 1, 3 do
+        local v = (hd[i] - p[i]) / dt
+        local nv = sway_v[i] + (v - sway_v[i]) * k1
+        acc[i] = math.clamp((nv - sway_v[i]) / dt, -12, 12)
+        sway_v[i] = nv
+        sway_a[i] += (acc[i] - sway_a[i]) * k2
     end
-    probe_t += dt
-    if probe_stage == 2 then
-        if probe_ptr and (probe_me or probe_t > 1) then
-            body_line("before", pe, ped)
-            probe_stage, probe_t, probe_axis = 3, 0, 0
-        elseif probe_t > 3 then
-            table.insert(out_lines, "b no address from the plugin (fish-carry 0.0.4 not loaded?)")
-            probe_stage = 4
-        end
-        return
+    -- The tail lags: pushed toward +L it swings to -L (a -y turn); pushed toward +D (L x A)
+    -- it swings to -D (a +z turn).
+    local a_side = sway_a[1] * lx + sway_a[2] * ly + sway_a[3] * lz
+    local a_back = sway_a[1] * dx + sway_a[2] * dy + sway_a[3] * dz
+    sway_side, sway_side_v = spring(sway_side, sway_side_v, -SWAY_GAIN * a_side, dt)
+    sway_back, sway_back_v = spring(sway_back, sway_back_v, SWAY_GAIN * a_back, dt)
+    -- Spread over the tail bones, more toward the tip.
+    local n = #sway_tail
+    local total = n * (n + 1) / 2
+    for j, bone in sway_tail do
+        local share = j / total
+        local hy, hz = sway_side * share / 2, sway_back * share / 2
+        local sy, cy, sz, cz = math.sin(hy), math.cos(hy), math.sin(hz), math.cos(hz)
+        -- q = turn about y, then about z (both small): (0, sy, 0, cy) * (0, 0, sz, cz)
+        local q = { x = sy * sz, y = sy * cz, z = cy * sz, w = cy * cz }
+        pcall(function() return vise.anim.pose.set(ptr, bone, { rot = q, additive = true, weight = 1, ttl = 500 }) end)
     end
-    -- Stage 3: bend skel_tail0 by 60 degrees about its x, then y, then z axis, 2.5 s each.
-    local ptr = probe_ptr :: string
-    if probe_axis == 0 or probe_t > 2.5 then
-        if probe_axis > 0 then
-            local ok, a2 = pcall(function() return vise.anim.pose.clear(ptr) end)
-            table.insert(out_lines, "b clear: " .. tostring(ok) .. " " .. tostring(a2))
-            if probe_me then pcall(function() return vise.anim.pose.clear(probe_me :: string) end) end
-        end
-        probe_axis += 1
-        probe_t = 0
-        local ax = AXES[probe_axis]
-        if ax == nil then probe_stage = 4 return end
-        local s, c = math.sin(math.rad(30)), math.cos(math.rad(30))
-        local ok, a2, b2 = pcall(function()
-            return vise.anim.pose.set(ptr, probe_bone, { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
-        end)
-        table.insert(out_lines, string.format("b bend fish bone %d about %s: %s %s %s", probe_bone, ax[1], tostring(ok), tostring(a2), tostring(b2)))
-        -- Control: the same turn on the player's head. If the head tilts and the tail does not,
-        -- the override works and the carried fish is what refuses it.
-        if probe_me and probe_head >= 0 then
-            local me = probe_me :: string
-            local ok3, a3, b3 = pcall(function()
-                return vise.anim.pose.set(me, probe_head, { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
-            end)
-            table.insert(out_lines, string.format("b bend player bone %d about %s: %s %s %s", probe_head, ax[1], tostring(ok3), tostring(a3), tostring(b3)))
-        end
-        return
+    sway_t += dt
+    sway_log += dt
+    if sway_log > 1.5 and #out_lines < 8 then
+        sway_log = 0
+        table.insert(out_lines, string.format("sw side %.1f deg back %.1f deg | acc side %.2f back %.2f |v| %.2f", math.deg(sway_side), math.deg(sway_back),
+            a_side, a_back, math.sqrt(sway_v[1] ^ 2 + sway_v[2] ^ 2 + sway_v[3] ^ 2)))
     end
-    if probe_t > 1.5 and probe_t - dt <= 1.5 then body_line("during " .. AXES[probe_axis][1], pe, ped) end
 end
 
 -- Verdicts (Num 1 = this hold is good, Num 0 = looks wrong): one log line with the fish, the
@@ -1106,7 +1071,7 @@ local function watch(dt: number)
         grip_snapshot(ped, held)
     end
     swing(dt, if carrying then held else nil)
-    probe_step(dt, ped, if carrying and carry_t > 3 then held else nil)
+    sway_step(dt, if carrying and carry_t > 1.5 then held else nil)
     if carrying and watch_fish == nil then watch_fish = held end
     if watch_fish == nil then watch_fish = last_fish end
     local f = watch_fish
