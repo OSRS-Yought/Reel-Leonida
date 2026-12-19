@@ -186,6 +186,19 @@ local CARRIES: { { any } } = {
 }
 -- Num 5 steps through these: the shoulder carries, each with its own animations. Long-bodied
 -- animals first, since a big fish is closest to those.
+-- Holds made for small animals, to try on small fish (Num 5 when the fish is small).
+local SMALL: { number } = {
+    0xF0B34B1B, -- green iguana (hang)
+    0xC6B38CC8, -- land crab
+    0xA54D5E73, -- green iguana, second carry
+    0xDE3A201F, -- house mouse
+    0x0962D042, -- leopard frog
+    0xBA2F6C21, -- cane toad
+    0xEEAF25A2, -- box turtle
+    0x9CF069A8, -- gray squirrel
+    0xFDF3060A, -- brown rat
+}
+local small = 1
 local BIG: { number } = {
     0xF2A77870, -- alligator
     0xBCF85291, -- Nile monitor
@@ -694,7 +707,7 @@ local function review_fit(e: string, f: number)
     end
     lengths[f] = len
     local big = len >= BIG_FROM
-    choice = carry_index(if big then 0x5FC9153D else 0xF0B34B1B)
+    choice = carry_index(if big then 0x5FC9153D else SMALL[small]) -- the small hold last picked with Num 5
     local a = ACTION[CARRIES[choice][1]]
     if a then
         local v = { 0, 0, 0, 0, 0, 0 }
@@ -828,9 +841,18 @@ vise.on_tick(function(dt: number)
         on = true
         apply()
     elseif pressed("NUMPAD5") then
-        big = big % #BIG + 1
+        -- A small fish (measured under BIG_FROM) steps through the small-animal holds instead.
+        local len = lengths[fish]
+        local want
+        if len and len < BIG_FROM then
+            small = small % #SMALL + 1
+            want = SMALL[small]
+        else
+            big = big % #BIG + 1
+            want = BIG[big]
+        end
         for i, c in CARRIES do
-            if c[1] == BIG[big] then choice = i end
+            if c[1] == want then choice = i end
         end
         on = true
         apply()
