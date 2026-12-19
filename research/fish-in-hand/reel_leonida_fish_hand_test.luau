@@ -39,11 +39,32 @@ local watch, last_state = 0.0, ""
 
 local function remove_fish()
     local h = fish
-    fish, pending = nil, nil
+    fish, pending, ready = nil, nil, nil
     if h and valid(h) then
         native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h))
         log("fish removed")
     end
+end
+
+local NONE = string.rep("\0", 16)
+local ready: string? = nil       -- fish made carriable, waiting a moment before the hand-over
+local ready_for = 0.0
+
+-- Round 1: the fish was spawned ahead of the player (over the water at a dock edge) and
+-- was handed over without first being made carriable; nothing reached the hand.
+local function make_carriable(h: string)
+    local ped = player()
+    if ped then
+        local _, px, py, pz = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+        local _, fx, fy, fz = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+        if type(px) == "number" and type(fx) == "number" then
+            log(string.format("fish is %.1f m from me (%.1f m lower)", math.sqrt((px - fx) ^ 2 + (py - fy) ^ 2), pz - fz))
+        end
+    end
+    local ok1 = native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
+    local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLES[style], NONE, 0, 0)
+    log(string.format("made carriable: flag_ok=%s carriable_ok=%s", tostring(ok1), tostring(ok2)))
+    ready, ready_for = h, 0.0
 end
 
 local function hand_over(h: string)
@@ -65,7 +86,7 @@ local function spawn()
     if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
     native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLES[style], ped)
     waiting = true
-    local id = director:spawn_async({ model = FISH, x = x + fx * 0.8, y = y + fy * 0.8, z = z, timeout_ms = 8000 },
+    local id = director:spawn_async({ model = FISH, x = x - fx * 0.5, y = y - fy * 0.5, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
         function(h: string?, err: string?)
             waiting = false
             if not h then
@@ -89,6 +110,18 @@ local function pending_tick(dt: number)
     if (ok and loaded == true) or pending_for >= 3.0 then
         log(string.format("config loaded=%s after %.1fs", tostring(loaded), pending_for))
         pending = nil
+        make_carriable(h)
+    end
+end
+
+local function ready_tick(dt: number)
+    local h = ready
+    if not h then return end
+    ready_for += dt
+    if ready_for >= 0.5 then
+        ready = nil
+        local _, is_c = pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", h)
+        log("carriable=" .. tostring(is_c))
         hand_over(h)
     end
 end
@@ -121,6 +154,7 @@ vise.on_tick(function(dt: number)
         remove_fish()
     end
     pending_tick(dt)
+    ready_tick(dt)
     watch_tick(dt)
 end)
 
