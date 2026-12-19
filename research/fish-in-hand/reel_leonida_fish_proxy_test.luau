@@ -170,8 +170,29 @@ local function score(h: any): number
         local len = math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2 + (az - bz) ^ 2)
         return if len > 0.01 then flip * (az - bz) / len else -99
     end
-    local ok, gx, gy, gz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", g, true)
-    if not ok or type(gx) ~= "number" then return -99 end
+    -- The grip's own origin hangs well below the fist (2026-12-19: the fish stood upright
+    -- with its nose 9 mm from the grip and 0.4 m under the hand), so the aim is the hand:
+    -- the player's bone nearest to the grip.
+    local ped = player()
+    if not ped then return -99 end
+    if h.hand == nil then
+        local ok, gx0, gy0, gz0 = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", g, true)
+        if not ok or type(gx0) ~= "number" then return -99 end
+        local near, at = 1e9, nil
+        for i = 0, 399 do
+            local x, y, z = bone_at(ped, i)
+            if x and y and z then
+                local d = (x - gx0) ^ 2 + (y - gy0) ^ 2 + (z - gz0) ^ 2
+                if d < near then near, at = d, i end
+            end
+        end
+        if at == nil then return -99 end
+        h.hand = at
+        log(string.format("HANG hand bone=%d, %.2f m from the grip", at, math.sqrt(near)))
+    end
+    local gx, gy, gz = bone_at(ped, h.hand)
+    if not (gx and gy and gz) then return -99 end
+    gz -= 0.04
     local tx, ty, tz = ax, ay, az
     if bz > az then tx, ty, tz = bx, by, bz end
     return -math.sqrt((tx - gx) ^ 2 + (ty - gy) ^ 2 + (tz - gz) ^ 2)
@@ -375,6 +396,7 @@ local CLIPS = { "idle_dead", "dead", "idle", "fish", "mackerel", "fish_med", "ba
     "animal", "prop", "ped", "player", "male", "a", "fish_idle_dead", "idle_dead_fish", "mackerel_idle_dead",
     "idle_dead_mackerel", "fish_dead", "dead_fish", "dead_idle", "idle_dead_loop", "idle_loop", "dead_loop",
     "unhook", "unhook_idle_dead", "normal", "idle_a", "base_a", "default", "fish_med_mackerel" }
+local pose_mode = 1   -- the next Num 5 gives mode 2
 local probe: { d: number, c: number, wait: number, asked: boolean, loading: number, tried: boolean }? = nil
 local function probe_tick(dt: number)
     local pr, f = probe, fish
@@ -451,9 +473,19 @@ vise.on_tick(function(dt: number)
         still = still % #STILL_NAME + 1
         log(string.format("---- still way %d (%s), for the next Num 8 ----", still, STILL_NAME[still]))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
+        -- The probe found clip 'idle' in the mackerel's idle_dead set (2026-12-19). Played
+        -- as a loop the fish drifts about, so: 1 loop, 2 very slow loop, 3 held on one frame.
         if fish and stage == "handed" then
-            probe = { d = 1, c = 1, wait = 0.0, asked = false, loading = 0.0, tried = false }
-            log("POSE: looking for the dead-fish pose")
+            pose_mode = pose_mode % 3 + 1
+            local opts: any = { loop = true, blend_in = 0, auto_request = true }
+            if pose_mode == 2 then
+                opts.rate = 0.05
+            elseif pose_mode == 3 then
+                opts = { loop = false, hold_last_frame = true, start_phase = 0.5, rate = 0.05, blend_in = 0, auto_request = true }
+            end
+            pcall(vise.anim.stop, fish, DICTS[1], "idle", 0)
+            local ok, r = pcall(vise.anim.play, fish, DICTS[1], "idle", opts)
+            log(string.format("POSE mode %d: %s", pose_mode, if ok and type(r) == "table" then tostring(r.status) else tostring(r)))
         end
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD3")) == true then
         grip = grip % #GRIPS + 1
@@ -493,4 +525,4 @@ vise.on_unload(function()
     remove_all()
 end)
 
-log("loaded v11: Num 8 fish in my hand, Num 5 look for the dead pose, Num 6 how it is kept still, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
+log("loaded v12: Num 8 fish in my hand, Num 5 dead pose (slow, then frozen, then loop), Num 6 how it is kept still, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
