@@ -181,9 +181,35 @@ local function open_list()
     log(if ok then "cooler list open" else "no cooler list: " .. tostring(why))
 end
 
-local HOLD_TO_CARRY = 0.45   -- seconds Y is held before it counts as "carry"
+local HOLD_TO_CARRY = 0.70   -- seconds Y is held before it counts as "carry"
 local y_held: number? = nil  -- seconds since the prompt press while Y stays down
 local carried_for = 0.0
+
+-- Ways to fill the prompt's ring while Y is held (Num 9 walks through them). The game has
+-- two calls a script can use for this; what their extra arguments mean is not known yet.
+local RINGS = { "no ring", "progress", "radial A", "radial B", "radial C" }
+local ring_i = 2
+local ring_err: { [number]: boolean } = {}
+
+local function ring(id: number, frac: number)
+    local ok, why = true, nil :: any
+    if ring_i == 2 then
+        ok, why = pcall(vise.native.call, "PLAYER::_SET_PLAYER_ACTION_PROMPT_PROGRESS", "i32,f32->", id, frac)
+    elseif ring_i == 3 then
+        ok, why = pcall(vise.native.call, "PLAYER::_SET_PLAYER_ACTION_PROMPT_RADIAL_PROGRESS", "i32,b,f32,b,f32->",
+            id, true, frac, false, 0.0)
+    elseif ring_i == 4 then
+        ok, why = pcall(vise.native.call, "PLAYER::_SET_PLAYER_ACTION_PROMPT_RADIAL_PROGRESS", "i32,b,f32,b,f32->",
+            id, true, frac, true, frac)
+    elseif ring_i == 5 then
+        ok, why = pcall(vise.native.call, "PLAYER::_SET_PLAYER_ACTION_PROMPT_RADIAL_PROGRESS", "i32,b,f32,b,f32->",
+            id, false, 0.0, true, frac)
+    end
+    if not ok and not ring_err[ring_i] then
+        ring_err[ring_i] = true
+        log("ring call FAILED (" .. RINGS[ring_i] .. "): " .. tostring(why))
+    end
+end
 
 local function prompt_tick(dt: number)
     local id = prompt
@@ -196,14 +222,17 @@ local function prompt_tick(dt: number)
         local ok_y, down = pcall(vise.input.pad_is_down, "Y")
         if ok_y and down == true then
             y_held += dt
+            ring(id, math.min(y_held / HOLD_TO_CARRY, 1.0))
             if y_held >= HOLD_TO_CARRY then
-                log(string.format("Y HELD %.2fs: carry", y_held))
+                log(string.format("Y HELD %.2fs: carry (ring: %s)", y_held, RINGS[ring_i]))
+                ring(id, 0.0)
                 y_held = nil
                 pick_up()
                 return
             end
         else
             log(string.format("Y TAPPED (%.2fs): look inside", y_held))
+            ring(id, 0.0)
             y_held = nil
             if not carrying and not ListMenu.is_open() then open_list() end
         end
@@ -255,7 +284,7 @@ vise.on_tick(function(dt: number)
     if not vise.native.available() then return end
     if not announced then
         announced = true
-        log("cooler test loaded. Num 8 = set down / pick up / set down, Num 9 = next prompt style")
+        log("cooler test loaded. Num 8 = set down / pick up / set down, Num 9 = next way to fill the ring")
     end
     look_for(dt)
     prompt_tick(dt)
@@ -270,13 +299,9 @@ vise.on_tick(function(dt: number)
         end
     end
     if vise.input.just_pressed("NUMPAD9") then
-        if cooler and not carrying then
-            style_i = style_i % #STYLES + 1
-            make_prompt()
-            hint(string.format("Prompt style %d of %d. Look at the cooler: is there a ring to fill?", style_i, #STYLES))
-        else
-            hint("Set the cooler down first (Num 8), then Num 9 changes the prompt style.")
-        end
+        ring_i = ring_i % #RINGS + 1
+        log("ring way " .. tostring(ring_i) .. ": " .. RINGS[ring_i])
+        hint(string.format("Ring way %d of %d (%s). Hold Y on the cooler and watch the icon.", ring_i, #RINGS, RINGS[ring_i]))
     end
 end)
 
