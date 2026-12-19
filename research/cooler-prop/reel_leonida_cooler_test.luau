@@ -1,0 +1,189 @@
+-- reel_leonida_cooler_test.luau: research test, NOT part of the mod.
+-- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
+--
+-- Yought's idea (2026-12-18): the cooler is a real object. You carry it, set it down, and
+-- press a button on it to see your fish in the game's own list menu (the fridge menu).
+-- This test tries the parts that have never been run:
+--   1. can the game's own fish-cooler prop be put in the world next to the player;
+--   2. does a prompt on it show, and is its press read;
+--   3. does the list menu open from it.
+-- Carrying it by hand is not tried yet: "pick up" here just removes it.
+--
+--   Num 8   set the cooler down in front of you / pick it up again
+--   Num 9   try the next cooler model (three to compare)
+-- Every step is one [reel-cooler] line in vise.log, plus a hint on screen.
+-- The list shows made-up fish. Nothing is kept, sold or saved.
+
+local Prompt = require("prompt_helpers")
+local GameUI = require("game_ui")
+local ListMenu = require("list_menu_helpers")
+
+local MODELS = {
+    "prop_am_con_bag_player_fish_cooler_01a",
+    "prop_am_ice_cooler_01a",
+    "prop_am_icebox_01a",
+}
+local AHEAD = 1.0        -- metres in front of the player
+local FIND_FOR = 10.0    -- seconds to look for the object after asking for it
+local MOCK = { "Atlantic Spanish mackerel  1 lb 4 oz", "Yellowtail snapper  2 lb 1 oz", "Permit  16 lb 1 oz", "Close" }
+
+local function log(s: string) vise.log("[reel-cooler] " .. s) end
+local function hint(body: string) pcall(GameUI.hint, "REEL LEONIDA TEST", body, 5) end
+
+local function native(name: string, sig: string, ...: any): (boolean, any, any, any)
+    local ok, a, b, c = pcall(vise.native.call, name, sig, ...)
+    if not ok then log("call failed: " .. name .. " (" .. tostring(a) .. ")") end
+    return ok, a, b, c
+end
+
+local function valid(h: any): boolean
+    return type(h) == "string" and vise.native.handle_valid(h)
+end
+
+local model_i = 1
+local cooler: string? = nil
+local prompt: number? = nil
+local asked_at: { number }? = nil   -- where the object was asked for
+local asking_for = 0.0
+local find_wait = 0.0
+local raw_done: string? = nil
+local announced = false
+
+local function model_key(): string
+    return vise.mm3_64(MODELS[model_i])
+end
+
+local function remove_cooler(why: string)
+    if prompt then
+        pcall(Prompt.remove, prompt)
+        prompt = nil
+    end
+    if ListMenu.is_open() then ListMenu.close() end
+    if cooler then
+        native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(cooler))
+        log("cooler removed (" .. why .. ")")
+        cooler = nil
+    end
+    asked_at, raw_done = nil, nil
+end
+
+local function place()
+    local ok_p, ped = native("PLAYER::PLAYER_PED_ID", "->h")
+    if not ok_p or not valid(ped) then return end
+    local ok_c, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local ok_f, fx, fy = native("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if not ok_c or type(x) ~= "number" then return end
+    if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
+    local name = MODELS[model_i]
+    local ok_v, is_valid = native("STREAMING::IS_MODEL_VALID", "u64->b", model_key())
+    log(string.format("model %s key=%s valid=%s", name, tostring(model_key()), tostring(ok_v and is_valid)))
+    local px, py, pz = x + fx * AHEAD, y + fy * AHEAD, z - 0.6
+    local ok, queued = native("VISE::_CREATE_OBJECT", "u64,v3,b->i32", model_key(), px, py, pz, true)
+    log(string.format("asked for %s at %.2f, %.2f, %.2f: ok=%s queued=%s", name, px, py, pz, tostring(ok), tostring(queued)))
+    if ok and queued == 1 then
+        asked_at, asking_for, find_wait = { px, py, pz }, 0.0, 0.0
+        hint("Setting the cooler down (" .. name .. ").")
+    else
+        hint("The game did not take the cooler request. See the log.")
+    end
+end
+
+local function look_for(dt: number)
+    local at = asked_at
+    if not at or cooler then return end
+    asking_for += dt
+    find_wait -= dt
+    if find_wait > 0 then return end
+    find_wait = 0.25
+    for _, mission in { true, false } do
+        local ok, h = pcall(vise.native.call, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
+            at[1], at[2], at[3], 3.0, model_key(), 0, mission)
+        if ok and valid(h) then
+            cooler = h
+            local _, cx, cy, cz = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+            log(string.format("cooler FOUND after %.1fs (mission=%s) at %s, %s, %s", asking_for, tostring(mission),
+                tostring(cx), tostring(cy), tostring(cz)))
+            local ok_pr, id, why = pcall(Prompt.on, h, "OPEN COOLER")
+            if ok_pr and type(id) == "number" then
+                prompt = id
+                log("prompt made on the cooler, id " .. tostring(id))
+            else
+                log("prompt NOT made: " .. tostring(if ok_pr then why else id))
+            end
+            hint("Cooler is down. Walk up to it: is there an OPEN COOLER prompt? Press it.")
+            return
+        end
+    end
+    if asking_for >= FIND_FOR then
+        log("cooler NOT found within " .. tostring(FIND_FOR) .. "s of asking")
+        hint("No cooler appeared. See the log.")
+        asked_at = nil
+    end
+end
+
+local function open_list()
+    local rows: { ListMenu.Row } = {}
+    for i, text in MOCK do rows[i] = { text = text, enabled = true } end
+    local ok, why = ListMenu.open(rows, { stay_open = true })
+    log(if ok then "cooler list open" else "no cooler list: " .. tostring(why))
+end
+
+local function prompt_tick()
+    local id = prompt
+    if not id then return end
+    local ok, done = pcall(vise.native.call, "PLAYER::_GET_HAS_INTERACTION_BEEN_COMPLETED", "i32->b", id)
+    local raw = (if ok then tostring(done) else "ERR") .. "/exists=" .. tostring(Prompt.exists(id))
+    if raw ~= raw_done then
+        log("prompt raw: " .. tostring(raw_done) .. " -> " .. raw)
+        raw_done = raw
+    end
+    for _, button in { "A", "B", "X", "Y" } do
+        local ok_b, pressed = pcall(vise.input.pad_just_pressed, button)
+        if ok_b and pressed == true then log("pad " .. button .. " pressed while the prompt is up (raw " .. raw .. ")") end
+    end
+    if Prompt.pressed(id) then
+        log("prompt PRESSED")
+        if not ListMenu.is_open() then open_list() end
+    end
+end
+
+local function list_tick()
+    local event, picked = ListMenu.update()
+    if event == nil then return end
+    log("cooler list: " .. event .. " row " .. tostring(picked))
+    if event == "picked" and picked ~= nil then
+        if picked == #MOCK then
+            ListMenu.close()
+        else
+            hint("Picked: " .. MOCK[picked] .. " (test only).")
+        end
+    end
+end
+
+vise.on_tick(function(dt: number)
+    if not vise.native.available() then return end
+    if not announced then
+        announced = true
+        log("cooler test loaded. Num 8 = set down / pick up, Num 9 = next model")
+    end
+    look_for(dt)
+    prompt_tick()
+    list_tick()
+    if vise.input.just_pressed("NUMPAD8") then
+        if cooler or asked_at then
+            remove_cooler("picked up")
+            hint("Cooler picked up.")
+        else
+            place()
+        end
+    end
+    if vise.input.just_pressed("NUMPAD9") then
+        remove_cooler("next model")
+        model_i = model_i % #MODELS + 1
+        place()
+    end
+end)
+
+vise.on_unload(function()
+    remove_cooler("script unloaded")
+end)
