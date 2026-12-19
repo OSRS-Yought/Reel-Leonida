@@ -14,6 +14,8 @@
 --        PICK UP?) and its flags are logged.
 -- Num 9: a dead mackerel appears at your feet, next way each press:
 --        1 all the iguana's flags, 2 flags 1,3,4,25, 3 flags 1,3,4,32, 4 flags 1,3,4,12.
+-- Round 4: Num 9 always uses way 1 and hands the fish over by itself with the current
+-- style once it is carriable (Num 4 turns that off).
 -- Num 5: hand the last fish to you with a carry style of our choice (round 2: with every
 --        iguana flag the game still shoulders a mackerel like a deer, so the style comes
 --        from the fish's own data; before the flags the carry system refused a fish).
@@ -100,7 +102,8 @@ local function set_flags(e: string, w: number)
 end
 
 local STYLES = { 0x54715E90, 0x0D46CA60, 0x89406FF3 }
-local style = 1
+local style = 3   -- round 3: the fish ended up hanging from the hand after a style 3 hand-over
+local auto = true -- Num 9 fish: handed over by itself once the game calls it carriable
 local last_fish: string? = nil
 
 local function hand_over()
@@ -117,7 +120,7 @@ end
 local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
 local made: { string } = {}
 local way = 0
-type Job = { e: string, what: string, t: number, kill_at: number?, flag_at: number?, said: number }
+type Job = { e: string, what: string, t: number, kill_at: number?, flag_at: number?, said: number, given: boolean? }
 local jobs: { Job } = {}
 
 local function spawn(model: string, what: string, w: number)
@@ -176,6 +179,13 @@ vise.on_tick(function(dt: number)
             kill(j.e)
             report(j.what .. " killed late", j.e)
         end
+        if auto and j.what == "fish" and not j.given and j.t > 1.5
+            and select(2, pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", j.e)) == true then
+            j.given = true
+            log(string.format("carriable after %.1f s", j.t))
+            last_fish = j.e
+            hand_over()
+        end
         -- Two more looks, in case the game changes something once the animal is dead.
         if (j.said == 0 and j.t >= 3.0) or (j.said == 1 and j.t >= 8.0) then
             j.said += 1
@@ -185,8 +195,10 @@ vise.on_tick(function(dt: number)
     if pressed("NUMPAD6") then
         spawn(IGUANA, "iguana", 1)
     elseif pressed("NUMPAD9") then
-        way = way % #WAY_NAME + 1
-        spawn(FISH, "fish", way)
+        spawn(FISH, "fish", 1)
+    elseif pressed("NUMPAD4") then
+        auto = not auto
+        log("auto hand-over " .. tostring(auto))
     elseif pressed("NUMPAD5") then
         hand_over()
     elseif pressed("NUMPAD3") then
