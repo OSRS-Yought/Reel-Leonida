@@ -1,0 +1,20 @@
+# Build output
+build/
+out/
+*.asi
+*.dll
+*.obj
+*.o
+*.lib
+*.pdb
+
+# Logs and local game data (never commit captures from a real install)
+*.log
+*.jsonl
+.data/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
