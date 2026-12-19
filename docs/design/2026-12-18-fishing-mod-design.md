@@ -1,6 +1,6 @@
 # Reel Leonida: Design
 
-*Reel Leonida: fishing overhaul for GTA VI. Drafted 2026-12-18. Status: awaiting approval.*
+*Reel Leonida: fishing overhaul for GTA VI. Drafted 2026-12-18. Status: **approved by Jeff, 2026-12-18.***
 
 ## 1. What this is and why
 
