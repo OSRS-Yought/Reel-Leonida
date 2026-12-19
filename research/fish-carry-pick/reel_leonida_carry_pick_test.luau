@@ -468,7 +468,7 @@ end
 
 -- Auto-fit for a two-arm carry, from one measurement: moves the fish so that the middle
 -- between the two hands sits under the stiff part of its body (a fifth of the way from its
--- origin to its nose), with the spine 5 cm above and 5 cm ahead of the hands
+-- origin to its nose), 5 cm ahead of the hands
 -- (Yought's hand-tuned cobia: closer to the body the hands pass through the fish). The hands are the two dense
 -- groups of finger bones (indices read from the player's skeleton on 2026-12-19; they are
 -- this player model's). Applies from the next pick-up.
@@ -509,10 +509,25 @@ local function autofit(ped: string, f: string)
         if v and math.abs(v[3] - o[3]) < 0.15 and dist(v, o) > far then nose, far = v, dist(v, o) end
     end
     local grip = { o[1] + (nose[1] - o[1]) * 0.2, o[2] + (nose[2] - o[2]) * 0.2, o[3] + (nose[3] - o[3]) * 0.2 }
-    local d = { (r[1] + l[1]) / 2 - grip[1], (r[2] + l[2]) / 2 + 0.05 - grip[2], (r[3] + l[3]) / 2 + 0.05 - grip[3] }
+    -- Height and tilt, one hand at a time. The body is thick in the middle and thin under the
+    -- chin: the spine should pass 9% of the fish's length above the tail-side hand and 5%
+    -- above the head-side hand (cobia, 2026-12-19: with one height for both, one hand sat
+    -- inside the body and the other hung under the chin). The fish turns about its origin;
+    -- turn Y is the tilt, positive = nose down (calibration, 2026-12-19).
+    local length = far / 0.37
+    local head_hand, tail_hand = r, l
+    if dist(l, nose) < dist(r, nose) then head_hand, tail_hand = l, r end
+    local want_head, want_tail = head_hand[3] + 0.05 * length, tail_hand[3] + 0.09 * length
+    local span = math.sqrt((head_hand[1] - tail_hand[1]) ^ 2 + (head_hand[2] - tail_hand[2]) ^ 2)
+    local flat = math.sqrt((nose[1] - o[1]) ^ 2 + (nose[2] - o[2]) ^ 2)
+    local tilt_now = math.atan2(nose[3] - o[3], flat)
+    local tilt_want = math.atan2(want_head - want_tail, span)
+    local origin_z = (want_head + want_tail) / 2 - 0.2 * far * math.sin(tilt_want)
+    local d = { (r[1] + l[1]) / 2 - grip[1], (r[2] + l[2]) / 2 + 0.05 - grip[2], origin_z - o[3] }
     local v = poses[a] or { 0, 0, 0, 0, 0, 0 }
     poses[a] = v
     for k = 1, 3 do v[k] = math.clamp(math.round((v[k] + d[k]) * 100) / 100, -2, 2) end
+    v[5] = math.clamp(math.round(v[5] + math.deg(tilt_now - tilt_want)), -360, 360)
     for slot = 0, SLOTS - 1 do
         vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
             v[1], v[2], v[3], v[4], v[5], v[6]))
