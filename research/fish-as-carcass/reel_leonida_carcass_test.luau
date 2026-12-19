@@ -14,6 +14,10 @@
 --        PICK UP?) and its flags are logged.
 -- Num 9: a dead mackerel appears at your feet, next way each press:
 --        1 all the iguana's flags, 2 flags 1,3,4,25, 3 flags 1,3,4,32, 4 flags 1,3,4,12.
+-- Num 5: hand the last fish to you with a carry style of our choice (round 2: with every
+--        iguana flag the game still shoulders a mackerel like a deer, so the style comes
+--        from the fish's own data; before the flags the carry system refused a fish).
+-- Num 3: next style for Num 5 (1 one hand at the side, 2 two hands in front, 3 beer hold).
 -- Num 8: log the flags of what you carry, or else of what you face.
 -- Num 7: remove what this test made.
 -- Draws nothing on screen. Log lines start with [reel-carcass].
@@ -85,6 +89,21 @@ local function set_flags(e: string, w: number)
     end
 end
 
+local STYLES = { 0x54715E90, 0x0D46CA60, 0x89406FF3 }
+local style = 1
+local last_fish: string? = nil
+
+local function hand_over()
+    local ped, f = player(), last_fish
+    if not ped or not f or not valid(f) then log("no fish to hand over") return end
+    local cfg = STYLES[style]
+    native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", cfg, ped)
+    local _, loaded = native("TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", cfg, ped)
+    native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", f, bit(17), true)
+    local ok = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", f, cfg, ped, 0, 0)
+    log(string.format("hand over style %d (0x%08X): loaded=%s call=%s", style, cfg, tostring(loaded), tostring(ok)))
+end
+
 local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
 local made: { string } = {}
 local way = 0
@@ -103,6 +122,7 @@ local function spawn(model: string, what: string, w: number)
         function(h: string?, err: string?)
             if not h then log(what .. " did NOT appear: " .. tostring(err)) return end
             table.insert(made, h)
+            if what == "fish" then last_fish = h end
             report(what .. " new", h)
             local job: Job = { e = h, what = what, t = 0.0, kill_at = nil, flag_at = nil, said = 0 }
             if what == "fish" then set_flags(h, w) end
@@ -157,6 +177,13 @@ vise.on_tick(function(dt: number)
     elseif pressed("NUMPAD9") then
         way = way % #WAY_NAME + 1
         spawn(FISH, "fish", way)
+    elseif pressed("NUMPAD5") then
+        hand_over()
+    elseif pressed("NUMPAD3") then
+        style = style % #STYLES + 1
+        log("style " .. style)
+        local ped = player()
+        if ped then native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLES[style], ped) end
     elseif pressed("NUMPAD8") then
         report_target()
     elseif pressed("NUMPAD7") then
