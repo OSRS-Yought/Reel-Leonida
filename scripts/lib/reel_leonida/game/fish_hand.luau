@@ -29,6 +29,7 @@ local FISH_SETTLE = 0.5                -- seconds a new fish is left alone befor
 local HAND_AFTER = 0.5                 -- seconds between "carriable" and the hand-over
 local CARRY_SETTLE = 1.5               -- seconds after a hand-over before "not carrying" counts
 local REPIN_EVERY = 0.5
+local SHOW_AFTER = 0.4                 -- seconds after the hand-over before the fish is shown
 
 local call = Guard.call
 
@@ -41,6 +42,7 @@ local stage = "none"                   -- none, coming, ready, hand, ground
 local stage_for = 0.0
 local fish_for = 0.0
 local repin = 0.0
+local shown = false                    -- the fish is hidden until it is in the hand
 local serial = 0                       -- a fish that turns up for an older request is removed
 
 local function valid(h: any): boolean
@@ -111,7 +113,9 @@ function M.give(ped: string, model: string): boolean
                     delete(h)
                     return
                 end
-                fish, fish_for = h, 0.0
+                fish, fish_for, shown = h, 0.0, false
+                -- not seen lying behind the player while it waits for the hand (2026-12-18)
+                call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false)
             end)
     end)
     if not ok then
@@ -180,6 +184,10 @@ function M.tick(dt: number, ped: string?): string?
     end
 
     -- hand or ground: keep the fish on the grip, and watch who carries the grip
+    if not shown and fish and stage_for >= SHOW_AFTER then
+        shown = true
+        call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", fish, true)
+    end
     repin -= dt
     if repin <= 0 and fish then
         repin = REPIN_EVERY

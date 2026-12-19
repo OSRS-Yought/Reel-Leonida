@@ -46,6 +46,7 @@ local view: any = nil         -- what the catch card shows; nil for nothing
 local keep_prompt: number? = nil
 local keep_prompt_fish: string? = nil
 local keep_prompt_text: string? = nil
+local keep_wait = false       -- KEEP is due once the fish has been held long enough
 local day, hour = 0, 12
 local in_mission = true
 local ped: string? = nil
@@ -164,8 +165,11 @@ local function show_view()
     log("card: " .. body)
     -- KEEP comes with the weight, about when the game's catch card opens. Made the moment
     -- the fish was in hand it showed before the card did (2026-12-18).
+    keep_wait = false
     if prompt == nil then
         drop_keep_prompt()
+    elseif flow.held_for < Tuning.KEEP_AFTER and not keep_prompt then
+        keep_wait = true   -- the tick asks again
     elseif keep_prompt and keep_prompt_fish == flow.held and keep_prompt_text == prompt then
         return
     else
@@ -437,6 +441,7 @@ vise.on_tick(function(dt: number)
         poll(step)
     end
 
+    if keep_wait and flow.held ~= nil and flow.held_for >= Tuning.KEEP_AFTER then show_view() end
     local v = view
     -- The prompt's own press is asked every tick (it is true for one update only); the
     -- button is also read directly, which is what worked in Round 1.
