@@ -150,13 +150,13 @@ Seven things 0.1 depends on have never been tried in the game. Find out before b
 | (auto, while a fish is held) | **P2 Prompt while holding** | `require("prompt_helpers").on(fish, "KEEP")`, then `vise.gameui.prompt("KEEP")` 3 s later; log `pressed` for each | Which prompt the Keep button uses |
 | F6 | **P3 Wallet** | `vise.native.resolve("VISE::_ADD_CASH")`; read with delta 0; add 1; read (`"u32,i64->i64"`, wallet `0x96F2DE61`) | Whether sales can pay |
 | F7 | **P4 Story save blob** | `vise.gameui.save_get("Reel Leonida Probe")`, then `save_set` with a counter | Which save backend 0.1 uses |
-| F8 | **P5 Blip** at the player | `require("game_ui").map.blip(coords, { text = "Fish Stand (probe)" })`, then again with no text | Blips and whether free-text names work |
-| F10 | **P6 Screens** | `require("ui_kit")` opens a `UI.pause` page with three info rows; also `vise.gameui.pause.row_add("Reel Leonida")` and log what selecting it does | How the cooler screen opens |
+| F3 | **P5 Blip** at the player | `require("game_ui").map.blip(coords, { text = "Fish Stand (probe)" })`, then again with no text | Blips and whether free-text names work |
+| F1 | **P6 Screens** | `require("ui_kit")` opens a `UI.pause` page with three info rows; also `vise.gameui.pause.row_add("Reel Leonida")` and log what selecting it does | How the cooler screen opens |
 | F11 | **P7 Mission flag and clock** | `vise.story.is_mission_active()`; `CLOCK::GET_CLOCK_HOURS`, `GET_CLOCK_DAY_OF_MONTH`, `GET_CLOCK_MONTH`, `GET_CLOCK_YEAR` (`"->i32"`) | Mission gate and day counting |
 
 - [ ] **Step 2: Validate.** Run: `python3 <VISE checkout>/scripts/validate-luau-scripts.py scripts --strict --check`. Expected: 0 errors, 0 warnings.
 
-- [ ] **Step 3: Round 1 with Yought.** Steps for the player, in order: back up your save. Catch a fish and watch for a KEEP prompt; press it if one shows. Catch another and press F5 while holding it, then walk and cast again. Press F6, F7, F8 (then open the map), F10 (then open the pause menu and select "Reel Leonida"), F11. Start any mission and press F11 again. Sell points are no longer marked in this round: buyers are found by facing them (Task 11). Before the probe is written, ask Yought which F-keys are free: F9 is also the FPS overlay key on that PC, so the keys in the table above are a first guess.
+- [ ] **Step 3: Round 1 with Yought.** Steps for the player, in order: back up your save. Catch a fish and watch for a KEEP prompt; press it if one shows. Catch another and press F5 while holding it, then walk and cast again. Press F6, F7, F3 (then open the map), F1 (then open the pause menu and select "Reel Leonida"), F11. Start any mission and press F11 again. Sell points are no longer marked in this round: buyers are found by facing them (Task 11). Keys taken on that PC, so not used here: F2 (VISE mouse look), F4 and Insert (VISE menu), F8 (VODKA follow camera), F9 (FPS overlay), F10 (VODKA graphics menu).
 
 - [ ] **Step 4: Write `research/0.1-probe/README.md`** with a yes or no and the log evidence for P1 to P7. Where an answer is no, write the fallback from the table below into the task that depends on it before starting that task.
 
