@@ -93,6 +93,10 @@ local function show_view()
     -- and Yought does not want extra lines of text on screen (2026-12-18).
     local _ = title
     log("card: " .. body)
+    -- The game's catch card only takes in a prompt that exists when the card opens (seen
+    -- in game: one made a second later, after weighing, never drew). So a known fish gets
+    -- its KEEP at once; a press before the weight is in is simply refused.
+    if prompt == nil and v.known then prompt = "KEEP" end
     if prompt == nil then
         drop_keep_prompt()
     elseif keep_prompt and keep_prompt_fish == flow.held then
@@ -115,7 +119,7 @@ local function make_flow(snapshot: any?)
         on_change = function(v)
             view = v
             if v == nil then
-                log("released")
+                log("no fish in hand")
             elseif v.weight then
                 log(string.format("weighed %s %s source=%s", v.species_name, Fish.oz_text(v.weight.weight_oz), v.weight.source))
             else
@@ -335,7 +339,7 @@ vise.on_tick(function(dt: number)
     end
 
     local v = view
-    if v and v.can_keep and loaded and Ui.keep_pressed() then
+    if v and v.known and v.reason ~= "full" and loaded and Ui.keep_pressed() then
         local ok, why = flow:keep()
         if not ok then log("keep refused: " .. tostring(why)) end
     end
