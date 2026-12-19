@@ -59,6 +59,25 @@ function M.prompt_at(x: number, y: number, z: number, text: string): number?
     return id
 end
 
+-- A prompt in the game's own button list at the bottom right of the screen (where the
+-- catch card has THROW BACK). This is the one that draws on the catch card: found
+-- 2026-12-18 by running the Round 1 probe beside the mod. A prompt put on the fish with
+-- prompt_on is created but never drawn there.
+function M.hud_prompt(text: string): number?
+    local ok, id = pcall(vise.gameui.prompt, text)
+    if ok and type(id) == "number" then return id end
+    return nil
+end
+
+function M.hud_prompt_pressed(id: number): boolean
+    local ok, pressed = pcall(vise.gameui.prompt_pressed, id)
+    return ok and pressed == true
+end
+
+function M.hud_prompt_hide(id: number)
+    pcall(vise.gameui.prompt_hide, id)
+end
+
 function M.prompt_pressed(id: number): boolean
     return Guard.try("ui.prompt_pressed", Prompt.pressed, id) == true
 end

@@ -73,7 +73,7 @@ end
 -- ---------------------------------------------------------------- catch card
 
 local function drop_keep_prompt()
-    if keep_prompt then Ui.prompt_remove(keep_prompt) end
+    if keep_prompt then Ui.hud_prompt_hide(keep_prompt) end
     keep_prompt, keep_prompt_fish, keep_prompt_text = nil, nil, nil
 end
 
@@ -93,23 +93,17 @@ local function show_view()
     -- and Yought does not want extra lines of text on screen (2026-12-18).
     local _ = title
     log("card: " .. body)
-    -- The game's catch card only takes in a prompt that exists when the card opens (seen
-    -- in game: one made a second later, after weighing, never drew). So a known fish gets
-    -- its KEEP at once; a press before the weight is in is simply refused.
+    -- A known fish gets its KEEP at once; a press before the weight is in is refused.
     if prompt == nil and v.known then prompt = "KEEP" end
     if prompt == nil then
         drop_keep_prompt()
-    elseif keep_prompt and keep_prompt_fish == flow.held then
-        if keep_prompt_text ~= prompt then
-            Ui.prompt_text(keep_prompt, prompt)
-            keep_prompt_text = prompt
-        end
+    elseif keep_prompt and keep_prompt_fish == flow.held and keep_prompt_text == prompt then
+        return
     else
         drop_keep_prompt()
-        keep_prompt = Ui.prompt_on(flow.held, prompt)
+        keep_prompt = Ui.hud_prompt(prompt)
         keep_prompt_fish, keep_prompt_text = flow.held, prompt
-        log(string.format("keep prompt id=%s alive=%s", tostring(keep_prompt),
-            tostring(keep_prompt ~= nil and Ui.prompt_alive(keep_prompt))))
+        log(string.format("keep prompt id=%s text=%s", tostring(keep_prompt), prompt))
     end
 end
 
@@ -376,11 +370,10 @@ vise.on_tick(function(dt: number)
     end
 
     local v = view
-    -- The game only draws a prompt on the catch card while a script keeps asking whether
-    -- it was pressed (the Round 1 probe asked every tick and its KEEP drew; this script did
-    -- not ask and its KEEP never drew, 2026-12-18). The answer itself is never true here.
-    if keep_prompt then Ui.prompt_pressed(keep_prompt) end
-    if v and v.known and v.reason ~= "full" and loaded and Ui.keep_pressed() then
+    -- The prompt's own press is asked every tick (it is true for one update only); the
+    -- button is also read directly, which is what worked in Round 1.
+    local prompt_hit = keep_prompt ~= nil and Ui.hud_prompt_pressed(keep_prompt)
+    if v and v.known and v.reason ~= "full" and loaded and (Ui.keep_pressed() or prompt_hit) then
         local ok, why = flow:keep()
         if not ok then log("keep refused: " .. tostring(why)) end
     end
