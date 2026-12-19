@@ -75,7 +75,7 @@ local STILL_NAME = { "alive", "no ragdoll + dead", "dead and limp", "alive, move
 local still_done = false
 local repin = 0.0
 local quiet_pin = false
-local hang: { wait: number, n: number, step: number, best: number, improved: boolean, trying: boolean, axis: number, keep: number }? = nil
+local hang: any = nil
 local to_body = false             -- Num 5: pin the fish to the player instead of the prop
 
 local function remove_all()
@@ -132,22 +132,69 @@ local function pin()
     if not quiet_pin then log("fish pinned to " .. (if to_body then "the player" else "the prop") .. ": " .. tostring(ok_a)) end
 end
 
--- Num 2: stand still. Tries small turns of each of the three angles and keeps a turn
--- when the fish's nose points higher, with smaller and smaller steps.
-local function nose_up(): number
-    local f = fish
-    if not f then return -2 end
-    local ok, _, _, fz = pcall(vise.native.call, "ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", f)
-    return if ok and type(fz) == "number" then fz else -2
+-- Num 2: stand still. Measures the fish by its BONES (a clip moves the skeleton inside the
+-- entity, so the entity's own direction says nothing once the dead pose plays): the two
+-- bones farthest apart are its nose and tail. First the three angles are turned, in
+-- smaller and smaller steps, until that line stands upright; then x, y, z are moved until
+-- the upper end sits at the grip (the hand). Num . does it again with the other end up.
+local flip = 1.0
+local function bone_at(h: string, i: number): (number?, number?, number?)
+    local ok, x, y, z = pcall(vise.native.call, "ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE", "h,i32->v3", h, i)
+    if not ok or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then return nil, nil, nil end
+    if x == 0 and y == 0 and z == 0 then return nil, nil, nil end
+    return x, y, z
+end
+local function ends(f: string): (number?, number?)
+    local pts: { { number } } = {}
+    for i = 0, 79 do
+        local x, y, z = bone_at(f, i)
+        if x and y and z then table.insert(pts, { i, x, y, z }) end
+    end
+    local best, a, b = 0.0, nil, nil
+    for m = 1, #pts do
+        for n = m + 1, #pts do
+            local d = (pts[m][2] - pts[n][2]) ^ 2 + (pts[m][3] - pts[n][3]) ^ 2 + (pts[m][4] - pts[n][4]) ^ 2
+            if d > best then best, a, b = d, pts[m][1], pts[n][1] end
+        end
+    end
+    log(string.format("HANG bones read=%d ends=%s,%s length=%.2f", #pts, tostring(a), tostring(b), math.sqrt(best)))
+    return a, b
+end
+local function score(h: any): number
+    local f, g = fish, prop
+    if not f or not g then return -99 end
+    local ax, ay, az = bone_at(f, h.a)
+    local bx, by, bz = bone_at(f, h.b)
+    if not (ax and ay and az and bx and by and bz) then return -99 end
+    if h.phase == 1 then
+        local len = math.sqrt((ax - bx) ^ 2 + (ay - by) ^ 2 + (az - bz) ^ 2)
+        return if len > 0.01 then flip * (az - bz) / len else -99
+    end
+    local ok, gx, gy, gz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", g, true)
+    if not ok or type(gx) ~= "number" then return -99 end
+    local tx, ty, tz = ax, ay, az
+    if bz > az then tx, ty, tz = bx, by, bz end
+    return -math.sqrt((tx - gx) ^ 2 + (ty - gy) ^ 2 + (tz - gz) ^ 2)
 end
 local function hang_tick(dt: number)
     local h = hang
     if not h then return end
     h.wait -= dt
     if h.wait > 0 then return end
-    h.wait = 0.1
+    h.wait = 0.15
+    if h.a == nil then
+        local f = fish
+        if not f then hang = nil return end
+        h.a, h.b = ends(f)
+        if h.a == nil or h.b == nil then
+            log("HANG: the fish's bones cannot be read")
+            quiet_pin = false
+            hang = nil
+            return
+        end
+    end
     if h.trying then
-        local got = nose_up()
+        local got = score(h)
         if got > h.best + 0.001 then
             h.best, h.improved = got, true
         else
@@ -159,18 +206,23 @@ local function hang_tick(dt: number)
             h.n = 1
             if not h.improved then h.step /= 2 end
             h.improved = false
-            if h.step < 3 or h.best > 0.995 then
-                quiet_pin = false
-                pin()
-                log(string.format("HANG done: nose_up=%.3f OFFSET x=%.2f y=%.2f z=%.2f pitch=%.0f roll=%.0f yaw=%.0f",
-                    h.best, OFF[1], OFF[2], OFF[3], OFF[4], OFF[5], OFF[6]))
-                hang = nil
-                return
+            local small = if h.phase == 1 then 3 else 0.01
+            if h.step < small then
+                log(string.format("HANG phase %d done: score=%.3f OFFSET x=%.2f y=%.2f z=%.2f pitch=%.0f roll=%.0f yaw=%.0f",
+                    h.phase, h.best, OFF[1], OFF[2], OFF[3], OFF[4], OFF[5], OFF[6]))
+                if h.phase == 1 then
+                    h.phase, h.step, h.best = 2, 0.16, -99.0
+                else
+                    quiet_pin = false
+                    pin()
+                    hang = nil
+                    return
+                end
             end
         end
     end
-    if h.best < -1.5 then h.best = nose_up() end
-    h.axis = 4 + (h.n - 1) // 2
+    if h.best < -98 then h.best = score(h) end
+    h.axis = (if h.phase == 1 then 4 else 1) + (h.n - 1) // 2
     h.keep = OFF[h.axis]
     OFF[h.axis] = h.keep + (if h.n % 2 == 1 then h.step else -h.step)
     h.trying = true
@@ -409,8 +461,15 @@ vise.on_tick(function(dt: number)
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD2")) == true then
         if stage == "handed" and fish then
             quiet_pin = true
-            hang = { wait = 0.0, n = 1, step = 40.0, best = -2.0, improved = false, trying = false, axis = 4, keep = 0.0 }
-            log("HANG: looking for nose up, stand still")
+            hang = { wait = 0.0, n = 1, step = 40.0, best = -99.0, improved = false, trying = false, axis = 4, keep = 0.0, phase = 1 }
+            log("HANG: standing the fish upright by its bones, stand still")
+        end
+    elseif select(2, pcall(vise.input.just_pressed, "DECIMAL")) == true then
+        if stage == "handed" and fish then
+            flip = -flip
+            quiet_pin = true
+            hang = { wait = 0.0, n = 1, step = 40.0, best = -99.0, improved = false, trying = false, axis = 4, keep = 0.0, phase = 1 }
+            log("HANG: other end up")
         end
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD0")) == true then
         off_i = off_i % #OFF + 1
@@ -434,4 +493,4 @@ vise.on_unload(function()
     remove_all()
 end)
 
-log("loaded v10: Num 8 fish in my hand, Num 5 look for the dead pose, Num 6 how it is kept still, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
+log("loaded v11: Num 8 fish in my hand, Num 5 look for the dead pose, Num 6 how it is kept still, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
