@@ -466,6 +466,27 @@ local function spawn_fish()
         end)
 end
 
+-- Num 1: a real animal (green iguana), killed the same way as the fish, to compare how a
+-- carried animal's body moves with how a carried fish's does. No flags, no carry change:
+-- the game treats it as it treats any dead iguana.
+local function spawn_animal()
+    local ped = player()
+    if not ped then return end
+    local ok_c, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local ok_f, fx, fy = native("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if not ok_c or type(x) ~= "number" then return end
+    if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
+    local iguana = "0xF5AFAB9D3DC3D199" -- vise-validate: model-hash
+    director:spawn_async({ model = iguana, x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
+        function(h: string?, err: string?)
+            if not h then log("animal did NOT appear: " .. tostring(err)) return end
+            table.insert(made, h)
+            table.insert(jobs, { e = h, t = 0.0, killed = false, said = true, f = fish })
+            log("animal made")
+            say("Iguana: pick it up once it is dead and walk a few steps")
+        end)
+end
+
 local measure: (ped: string, f: string, label: string) -> ()
 local function ask_game()
     local f = last_fish
@@ -1029,7 +1050,7 @@ vise.on_tick(function(dt: number)
     elseif pressed("NUMPAD0") then
         review_wrong()
     elseif pressed("NUMPAD1") then
-        calib_start()
+        spawn_animal()
     elseif pressed("NUMPAD8") then
         ask_game()
     elseif pressed("NUMPAD7") then
