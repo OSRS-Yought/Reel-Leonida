@@ -28,7 +28,6 @@ local TapHold = require("reel_leonida/ui/tap_hold")
 
 local VERSION = "0.1.0-dev"
 local PLUGIN_WAIT = 20.0    -- seconds to wait for fish-tap before saying it is missing
-local CARRY_GRACE = 1.0     -- seconds after a pick-up before SET DOWN counts
 
 local function log(s: string) vise.log("[reel] " .. s) end
 
@@ -56,7 +55,6 @@ local plugin_told: string? = nil
 
 local cooler_prompt: number? = nil
 local tap_hold = TapHold.new(Tuning.HOLD_TO_CARRY)
-local carried_for = 0.0
 local list_mode: string? = nil     -- "inside", "release" or "confirm" while the list is open
 local list_rows: { any } = {}
 local list_page = 1
@@ -152,6 +150,7 @@ local function close_list()
 end
 
 local open_list: (mode: string) -> ()
+local carry_cooler: (p: string) -> ()
 
 local function on_pick(row: number)
     local r = list_rows[row]
@@ -165,11 +164,7 @@ local function on_pick(row: number)
     elseif r.kind == "carry" then
         close_list()
         local p = ped
-        if p and CoolerProp.pick_up(p) then
-            carried_for = 0.0
-            if cooler_prompt then Ui.prompt_text(cooler_prompt, "SET DOWN") end
-            log("cooler picked up (list)")
-        end
+        if p then carry_cooler(p) end
     elseif r.kind == "fish" and list_mode == "release" then
         confirm_index = r.index
         open_list("confirm")
@@ -211,19 +206,32 @@ local function drop_cooler_prompt()
     tap_hold:reset()
 end
 
-local function set_cooler_down(p: string, side: boolean)
+-- The game does the carry, and its own PUT DOWN and THROW prompts end it.
+carry_cooler = function(p: string)
     close_list()
+    if CoolerProp.pick_up(p) then
+        drop_cooler_prompt()
+        log("cooler picked up")
+    else
+        log("cooler could not be picked up")
+    end
+end
+
+local function prompt_cooler()
     drop_cooler_prompt()
-    if not CoolerProp.place(p, 1.0, side) then log("the game did not take the cooler request") end
+    local h = CoolerProp.entity()
+    if h then cooler_prompt = Ui.prompt_on(h, "OPEN COOLER") end
 end
 
 local function cooler_tick(dt: number)
     local p = ped
-    local event = CoolerProp.tick(dt)
+    local event = CoolerProp.tick(dt, p)
     if event == "found" then
-        local h = CoolerProp.entity()
-        if h then cooler_prompt = Ui.prompt_on(h, "OPEN COOLER") end
+        prompt_cooler()
         log("cooler is down")
+    elseif event == "put_down" then
+        prompt_cooler()
+        log("cooler put down")
     elseif event == "lost" then
         drop_cooler_prompt()
         close_list()
@@ -242,19 +250,15 @@ local function cooler_tick(dt: number)
                 far = (cx - px) ^ 2 + (cy - py) ^ 2 > Tuning.COOLER_FAR ^ 2
             end
         end
-        if far then set_cooler_down(p, true) end
+        if far then
+            close_list()
+            drop_cooler_prompt()
+            if not CoolerProp.place(p, 1.0, true) then log("the game did not take the cooler request") end
+        end
     end
 
     local id = cooler_prompt
-    if not id then return end
-    if state == "carried" then
-        carried_for += dt
-        if Ui.prompt_pressed(id) and carried_for >= CARRY_GRACE then
-            log("cooler set down")
-            set_cooler_down(p, false)
-        end
-        return
-    end
+    if not id or state ~= "down" then return end
     local what = tap_hold:step(dt, Ui.prompt_pressed(id), Ui.prompt_button_down())
     if what == "tap" then
         if not list_mode then
@@ -263,12 +267,7 @@ local function cooler_tick(dt: number)
             open_list("inside")
         end
     elseif what == "hold" then
-        close_list()
-        if CoolerProp.pick_up(p) then
-            carried_for = 0.0
-            Ui.prompt_text(id, "SET DOWN")
-            log("cooler picked up")
-        end
+        carry_cooler(p)
     end
 end
 
