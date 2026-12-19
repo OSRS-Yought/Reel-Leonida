@@ -1,0 +1,93 @@
+# Builds the optional fish-tap plugin from the source in this repo.
+#
+# Every push and pull request: run the tests and build fish-tap.asi, and keep the file
+# and its SHA-256 as a downloadable build artifact.
+# A version tag (v*): the same build, attached to that tag's GitHub release.
+#
+# The build needs nothing secret. It downloads two things, both pinned:
+#   - VISE source headers at the revision in plugins/fish-tap/VISE_PIN
+#   - the Luau command-line program, checked against a SHA-256, to run the script tests
+name: fish-tap
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "plugins/fish-tap/**"
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/fish-tap.yml"
+  pull_request:
+    paths:
+      - "plugins/fish-tap/**"
+      - "scripts/**"
+      - "tests/**"
+      - ".github/workflows/fish-tap.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  LUAU_VERSION: "0.751"
+  LUAU_SHA256: "5078ded062b0fbc9a9250974b4bcaa6cd10886c24ca4cefa75ef6ab6bd4af1e9"
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake g++ g++-mingw-w64-x86-64-posix
+
+      - name: Run the plugin tests and build fish-tap.asi
+        run: plugins/fish-tap/build.sh
+
+      - name: Check the file is self-contained
+        run: |
+          x86_64-w64-mingw32-objdump -p plugins/fish-tap/build/win64/fish-tap.asi \
+            | grep "DLL Name" | tee imports.txt
+          # Only Windows' own libraries. No compiler runtime DLLs to ship beside it.
+          ! grep -v -i -E "KERNEL32\.dll|msvcrt\.dll" imports.txt
+
+      - name: Run the Luau script tests
+        run: |
+          curl -sSL -o luau.zip \
+            "https://github.com/luau-lang/luau/releases/download/${LUAU_VERSION}/luau-ubuntu.zip"
+          echo "${LUAU_SHA256}  luau.zip" | sha256sum -c -
+          unzip -q luau.zip -d luau-bin
+          python3 tests/luau/run.py "$PWD/luau-bin/luau"
+
+      - name: Show the SHA-256
+        run: cat plugins/fish-tap/build/win64/fish-tap.asi.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fish-tap
+          if-no-files-found: error
+          path: |
+            plugins/fish-tap/build/win64/fish-tap.asi
+            plugins/fish-tap/build/win64/fish-tap.asi.sha256
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fish-tap
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
+            || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG" --generate-notes --draft
+          gh release upload "$TAG" fish-tap.asi fish-tap.asi.sha256 --repo "$GITHUB_REPOSITORY" --clobber

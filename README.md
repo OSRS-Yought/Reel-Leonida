@@ -4,7 +4,7 @@
 
 Keep, sell and cook your catch. Carry a cooler to the lake, store fish on your boat, work a fish market whose prices shift with what you sell, and buy forecasts that tell you where the fish will be. You start on the shore and work your way up to offshore big-game fishing by fishing, not by spending heist money.
 
-> **Status: design stage, not playable yet.** There's nothing to install. The design is in [`docs/design`](docs/design/2026-12-18-fishing-mod-design.md) and early research is in [`research/`](research/).
+> **Status: design stage, not playable yet.** There's nothing to install. The design is in [`docs/design`](docs/design/2026-12-18-fishing-mod-design.md) and early research is in [`research/`](research/). The first piece of code, the optional [`fish-tap`](plugins/fish-tap/README.md) weight plugin, is in the repo but has not been tested in the game yet.
 
 ## What it will and won't do
 

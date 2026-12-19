@@ -7,6 +7,7 @@ Reel Leonida's own work is licensed under the [MIT license](LICENSE). Third-part
 - Source: https://github.com/MrCloudy2/leonida-fishing-club by MrCloudy2 and contributors
 - License: MIT (most of the repository). Its `phone/` component is **GPL-3.0-only** and is **not used** here.
 - Used: published research and findings (fish weight formula, species hotspots, hotspot species override, native Store prompt, lure-size spawning) as references for our own VISE implementation.
+- `scripts/lib/reel_leonida/catch/weight.luau` implements the published weight formula (range slice by hotspot and time of day) in our own code. No code or data tables were copied.
 - Not used: the `phone/` component, its modified ViceHook build, and its species and guide data tables (that repository grants no license for the underlying data).
 - Code copied or adapted from it in the future will be listed here with the upstream file, revision and our changes, and its full MIT notice will be included below.
 
@@ -14,7 +15,7 @@ Reel Leonida's own work is licensed under the [MIT license](LICENSE). Third-part
 
 - Source: https://github.com/letilav0/VISE by letilav0 and contributors
 - License: MIT
-- Used: the runtime, Luau API and libraries, native tracer, and SDK headers (for the optional plugin, once added).
+- Used: the runtime, Luau API and libraries, and native tracer. The optional `fish-tap` plugin is compiled against VISE's SDK and tracer headers (`sdk/include`, `core/include/vise/native_tracer.hpp`) at the revision in `plugins/fish-tap/VISE_PIN`. The headers are fetched at build time and are not copied into this repository.
 
 ## GTA VI data dumps
 
