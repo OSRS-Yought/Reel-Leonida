@@ -7,9 +7,13 @@
 --   1. can the game's own fish-cooler prop be put in the world next to the player;
 --   2. does a prompt on it show, and is its press read;
 --   3. does the list menu open from it.
--- Carrying it by hand is not tried yet: "pick up" here just removes it.
+--   4. can it be carried: pinned beside the player's right hand, then set down again.
+-- First run (2026-12-18): 1 to 3 all work. The prompt shows on Y, its press is read, and
+-- the list opens. The cooler hung about 0.4 m in the air, so it is now asked for lower.
 --
---   Num 8   set the cooler down in front of you / pick it up again
+-- Open the cooler (Y) and pick PICK UP COOLER to carry it. While carrying, the prompt
+-- reads SET DOWN.
+--   Num 8   set the cooler down in front of you / pick it up / set it down again
 --   Num 9   try the next cooler model (three to compare)
 -- Every step is one [reel-cooler] line in vise.log, plus a hint on screen.
 -- The list shows made-up fish. Nothing is kept, sold or saved.
@@ -25,7 +29,14 @@ local MODELS = {
 }
 local AHEAD = 1.0        -- metres in front of the player
 local FIND_FOR = 10.0    -- seconds to look for the object after asking for it
-local MOCK = { "Atlantic Spanish mackerel  1 lb 4 oz", "Yellowtail snapper  2 lb 1 oz", "Permit  16 lb 1 oz", "Close" }
+local MOCK = { "Atlantic Spanish mackerel  1 lb 4 oz", "Yellowtail snapper  2 lb 1 oz", "Permit  16 lb 1 oz",
+    "Pick up cooler", "Close" }
+local PICK_UP_ROW = 4
+-- The player's position is about a metre above the ground they stand on.
+local FEET = 1.0
+-- Where the carried cooler sits, in the player's own frame: metres right, forward, up.
+local CARRY = { 0.33, 0.05, -0.62 }
+local ATTACH_SIG = "h,h,i32,v3,v3,b,b,b,b,i32->"   -- as VISE's body_prop pins a prop
 
 local function log(s: string) vise.log("[reel-cooler] " .. s) end
 local function hint(body: string) pcall(GameUI.hint, "REEL LEONIDA TEST", body, 5) end
@@ -48,6 +59,7 @@ local asking_for = 0.0
 local find_wait = 0.0
 local raw_done: string? = nil
 local announced = false
+local carrying = false
 
 local function model_key(): string
     return vise.mm3_64(MODELS[model_i])
@@ -64,7 +76,7 @@ local function remove_cooler(why: string)
         log("cooler removed (" .. why .. ")")
         cooler = nil
     end
-    asked_at, raw_done = nil, nil
+    asked_at, raw_done, carrying = nil, nil, false
 end
 
 local function place()
@@ -77,7 +89,7 @@ local function place()
     local name = MODELS[model_i]
     local ok_v, is_valid = native("STREAMING::IS_MODEL_VALID", "u64->b", model_key())
     log(string.format("model %s key=%s valid=%s", name, tostring(model_key()), tostring(ok_v and is_valid)))
-    local px, py, pz = x + fx * AHEAD, y + fy * AHEAD, z - 0.6
+    local px, py, pz = x + fx * AHEAD, y + fy * AHEAD, z - FEET
     local ok, queued = native("VISE::_CREATE_OBJECT", "u64,v3,b->i32", model_key(), px, py, pz, true)
     log(string.format("asked for %s at %.2f, %.2f, %.2f: ok=%s queued=%s", name, px, py, pz, tostring(ok), tostring(queued)))
     if ok and queued == 1 then
@@ -121,6 +133,31 @@ local function look_for(dt: number)
     end
 end
 
+-- Pins the cooler beside the player's right hand. No carry animation yet.
+local function pick_up()
+    local h = cooler
+    if not h or carrying then return end
+    local ok_p, ped = native("PLAYER::PLAYER_PED_ID", "->h")
+    if not ok_p or not valid(ped) then return end
+    if ListMenu.is_open() then ListMenu.close() end
+    native("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", h, false, false, false)
+    local ok = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, h, ped, -1,
+        CARRY[1], CARRY[2], CARRY[3], 0, 0, 0, false, false, false, false, 2)
+    carrying = ok
+    log("pick up: attach call ok=" .. tostring(ok))
+    if ok and prompt then
+        local set, why = Prompt.set_text(prompt, "SET DOWN")
+        log("prompt text SET DOWN: " .. tostring(set) .. " " .. tostring(why or ""))
+    end
+    hint(if ok then "Carrying the cooler. Walk around. Press Y on SET DOWN, or Num 8, to set it down."
+        else "Could not pick the cooler up. See the log.")
+end
+
+local function set_down()
+    remove_cooler("set down: the carried one is replaced by a new one on the ground")
+    place()
+end
+
 local function open_list()
     local rows: { ListMenu.Row } = {}
     for i, text in MOCK do rows[i] = { text = text, enabled = true } end
@@ -142,8 +179,12 @@ local function prompt_tick()
         if ok_b and pressed == true then log("pad " .. button .. " pressed while the prompt is up (raw " .. raw .. ")") end
     end
     if Prompt.pressed(id) then
-        log("prompt PRESSED")
-        if not ListMenu.is_open() then open_list() end
+        log("prompt PRESSED" .. (if carrying then " while carrying" else ""))
+        if carrying then
+            set_down()
+        elseif not ListMenu.is_open() then
+            open_list()
+        end
     end
 end
 
@@ -152,7 +193,9 @@ local function list_tick()
     if event == nil then return end
     log("cooler list: " .. event .. " row " .. tostring(picked))
     if event == "picked" and picked ~= nil then
-        if picked == #MOCK then
+        if picked == PICK_UP_ROW then
+            pick_up()
+        elseif picked == #MOCK then
             ListMenu.close()
         else
             hint("Picked: " .. MOCK[picked] .. " (test only).")
@@ -164,16 +207,17 @@ vise.on_tick(function(dt: number)
     if not vise.native.available() then return end
     if not announced then
         announced = true
-        log("cooler test loaded. Num 8 = set down / pick up, Num 9 = next model")
+        log("cooler test loaded. Num 8 = set down / pick up / set down, Num 9 = next model")
     end
     look_for(dt)
     prompt_tick()
     list_tick()
     if vise.input.just_pressed("NUMPAD8") then
-        if cooler or asked_at then
-            remove_cooler("picked up")
-            hint("Cooler picked up.")
-        else
+        if carrying then
+            set_down()
+        elseif cooler then
+            pick_up()
+        elseif not asked_at then
             place()
         end
     end
