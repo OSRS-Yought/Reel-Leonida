@@ -889,6 +889,11 @@ local probe_ptr: string? = nil
 local probe_me: string? = nil -- the player's address, as a control for the same override
 local probe_fish_hi = ""
 local probe_axis = 0
+-- VISE 0.9.0 reads the "bone" of pose.set as the bone's INDEX in the skeleton (it indexes the
+-- pose pass's per-bone records with it); a name is hashed to a huge number and never matches,
+-- whatever the API comment says. So bones go in by index.
+local probe_bone = 23 -- the fish's skel_tail0, replaced by the probe's own hit
+local probe_head = -1 -- the player's skel_head
 local function u32_at(address: string, offset: number): string
     local ok, b = pcall(function() return vise.memory.read(address, offset + 4) end)
     if ok and b then return tostring(buffer.readu32(b, offset)) end
@@ -946,6 +951,14 @@ local function probe_step(dt: number, ped: string, e: string?)
             table.insert(out_lines, string.format("b probe done: %d hits", #probe_hits))
             if #probe_hits == 0 then probe_stage = 4 return end
             probe_ptr, probe_me = nil, nil
+            for _, hit in probe_hits do
+                if hit.name == "skel_tail0" then probe_bone = hit.index end
+            end
+            local hh = vise.anim.hash("skel_head")
+            if hh >= 0x80000000 then hh -= 0x100000000 end
+            local okb, hidx = native("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", ped, hh)
+            probe_head = if okb and type(hidx) == "number" then hidx else -1
+            table.insert(out_lines, string.format("b bones by index: fish tail0 %d, player head %d", probe_bone, probe_head))
             local lo, hi = halves(pe)
             probe_fish_hi = hi
             vise.events.emit(EV_RESOLVE, lo .. " " .. hi)
@@ -980,17 +993,17 @@ local function probe_step(dt: number, ped: string, e: string?)
         if ax == nil then probe_stage = 4 return end
         local s, c = math.sin(math.rad(30)), math.cos(math.rad(30))
         local ok, a2, b2 = pcall(function()
-            return vise.anim.pose.set(ptr, "skel_tail0", { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
+            return vise.anim.pose.set(ptr, probe_bone, { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
         end)
-        table.insert(out_lines, string.format("b bend skel_tail0 about %s: %s %s %s", ax[1], tostring(ok), tostring(a2), tostring(b2)))
+        table.insert(out_lines, string.format("b bend fish bone %d about %s: %s %s %s", probe_bone, ax[1], tostring(ok), tostring(a2), tostring(b2)))
         -- Control: the same turn on the player's head. If the head tilts and the tail does not,
         -- the override works and the carried fish is what refuses it.
-        if probe_me then
+        if probe_me and probe_head >= 0 then
             local me = probe_me :: string
             local ok3, a3, b3 = pcall(function()
-                return vise.anim.pose.set(me, "skel_head", { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
+                return vise.anim.pose.set(me, probe_head, { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
             end)
-            table.insert(out_lines, string.format("b bend player skel_head about %s: %s %s %s", ax[1], tostring(ok3), tostring(a3), tostring(b3)))
+            table.insert(out_lines, string.format("b bend player bone %d about %s: %s %s %s", probe_head, ax[1], tostring(ok3), tostring(a3), tostring(b3)))
         end
         return
     end
