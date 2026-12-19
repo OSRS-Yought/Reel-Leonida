@@ -677,9 +677,9 @@ local TINY_UNDER = 0.3
 -- plain turns about the carrier's right (X), forward (Y) and up (Z) axes through the fish
 -- origin, and they combine as Z after Y after X (probe 40 30 -60 matched that order only).
 -- The left hand follows a grip spot that turns with the fish, about 0.37 m tailward of the
--- origin. These values put the origin on the LEFT shoulder with the head half pointing back
--- and the grip spot in front of the left chest (computed, not yet judged in game).
-local BIG_EEL = { -0.31, -0.08, 0, -65, 20, -105 }
+-- origin. These values put the origin just behind the neck with the head half lying over the
+-- right shoulder and the grip spot on top of the left shoulder (computed, not yet judged).
+local BIG_EEL = { -0.09, -0.09, 0.03, -20, 40, 0 } -- across the back of the neck (third try; the left-shoulder pose -0.31 -0.08 0 / -65 20 -105 was "pretty bad", Yought)
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
 local EELS: { [string]: boolean } = {
