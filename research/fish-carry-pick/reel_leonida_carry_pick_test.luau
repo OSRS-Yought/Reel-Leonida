@@ -662,8 +662,11 @@ local SLOT_ADD: { [number]: { [number]: { number } } } = {
         -- Second pass (measured after the turn): the neck lay on the first finger joints;
         -- the hollow between fingers and thumb is 3.5 cm nearer the palm, and the fist's
         -- middle 2.5 cm further along the knuckles. Together about 4 cm straight back.
-        [0] = { 0.10, 0.0, 0, 0, 0, 45 },
-        [1] = { -0.11, 0.0, 0, 0, 0, -45 },
+        -- Third pass: the front of the gar climbs 30 degrees toward the head, the hollow
+        -- is level, so the head came out through the base of the thumb. Turn X -30 (applied
+        -- before the Z turn) levels it; x/y/z keep the neck in place.
+        [0] = { 0.11, -0.01, 0.07, -30, 0, 45 },
+        [1] = { -0.12, -0.01, 0.07, -30, 0, -45 },
     },
 }
 local function send_pose(a: number, v: { number })
