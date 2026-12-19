@@ -167,6 +167,17 @@ local function p2_state(dt: number)
         tostring(if ok_b then b_pressed else "n/a"), tostring(b_why or "")))
 end
 
+-- Every change of the raw "completed" value, tick by tick.
+local raw_a: string? = nil
+local raw_b: string? = nil
+local function p2_edges()
+    local a = if prompt_a then p2_raw(prompt_a) else nil
+    local b = if prompt_b then p2_raw(prompt_b) else nil
+    if a ~= raw_a then log("P2 raw A: " .. tostring(raw_a) .. " -> " .. tostring(a)) end
+    if b ~= raw_b then log("P2 raw B: " .. tostring(raw_b) .. " -> " .. tostring(b)) end
+    raw_a, raw_b = a, b
+end
+
 local function p2_presses()
     if prompt_a and Prompt.pressed(prompt_a) then
         log("P2 prompt A PRESSED")
@@ -425,14 +436,18 @@ vise.on_tick(function(dt: number)
 
     local ped = Game.player_ped()
 
+    -- Presses are read before the carry check, every tick, so a press that also ends the
+    -- carry (the card closing) is not lost when the prompts are cleared.
+    p2_edges()
+    p2_state(dt)
+    p2_presses()
+
     wait -= dt
     if wait <= 0 and ped then
         wait = POLL_EVERY
         poll(ped)
     end
 
-    p2_state(dt)
-    p2_presses()
     p1_tick(dt, ped)
 
     if vise.input.just_pressed("NUMPAD1") then p1_start() end
