@@ -729,6 +729,11 @@ local SPECIES_HOLD: { [string]: number } = {
 local SPECIES_POSE: { [string]: { number } } = {
     -- Left-hand values. Gar on the rat hold: accepted by Yought 2026-12-19 ("THAT is good").
     ["0xB6E532E2CA5A44DB"] = { -0.05, -0.14, -0.08, -15, 0, -19 }, -- Florida gar; vise-validate: model-hash
+    -- Red snapper on the rat hold, no pose (measured): head forward and a little up, tail
+    -- hanging down, the fist in the middle of the body ("not sure this hold could work").
+    -- TEST, a gill grip: the gill area (around bones 9 to 13) to the ring and the fish's
+    -- flank against the palm instead of the fist inside the body.
+    ["0x150551C453EA7AF1"] = { 0.04, -0.07, -0.04, 0, 0, 0 }, -- Northern red snapper; vise-validate: model-hash
     -- Red snapper: a shift on the iguana hold did nothing (sent -0.03, 0.02, 0.04; the fish
     -- moved 0.5 cm, measured). The hang-family holds do not obey the pose values.
 }
