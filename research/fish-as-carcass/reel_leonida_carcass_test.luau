@@ -15,11 +15,14 @@
 -- Num 9: a dead mackerel appears at your feet, next way each press:
 --        1 all the iguana's flags, 2 flags 1,3,4,25, 3 flags 1,3,4,32, 4 flags 1,3,4,12.
 -- Round 4: Num 9 always uses way 1 and hands the fish over by itself with the current
--- style once it is carriable (Num 4 turns that off).
+-- style once it is carriable.
 -- Num 5: hand the last fish to you with a carry style of our choice (round 2: with every
 --        iguana flag the game still shoulders a mackerel like a deer, so the style comes
 --        from the fish's own data; before the flags the carry system refused a fish).
 -- Num 3: next style for Num 5 (1 one hand at the side, 2 two hands in front, 3 beer hold, 4 the iguana's).
+-- Num 2: Yought's idea (2026-12-19): a dead iguana the game carries its own small-animal
+--        way, with a posed mackerel pinned to it. Num 4 hides / shows the iguana.
+--        Num 0: next bone of the iguana the fish is pinned to.
 -- Num 8: log the flags of what you carry, or else of what you face.
 -- Num 7: remove what this test made.
 -- Draws nothing on screen. Log lines start with [reel-carcass].
@@ -105,7 +108,7 @@ end
 -- 2026-12-19); for the shouldered mackerel it answers 0xC51A6018.
 local STYLES = { 0x54715E90, 0x0D46CA60, 0x89406FF3, 0xF0B34B1B }
 local style = 3   -- round 3: the fish ended up hanging from the hand after a style 3 hand-over
-local auto = false -- Num 9 fish: handed over by itself once the game calls it carriable
+local auto = false -- (round 4; no key any more) -- Num 9 fish: handed over by itself once the game calls it carriable
 local last_fish: string? = nil
 
 local function style_loaded(): boolean
@@ -153,7 +156,61 @@ local function spawn(model: string, what: string, w: number)
         end)
 end
 
+-- Fish on an iguana.
+local POSE_DICT = "gameplay@sports@fishing@shore@unhook@fish_med@mackerel@idle_dead"
+local ATTACH_SIG = "h,h,i32,v3,v3,b,b,b,b,i32->"
+local BONES = { -1, 0, 1, 2, 4, 8, 12 }
+local bone_i = 1
+local carrier: string? = nil
+local rider: string? = nil
+local hidden = false
+local repin = 0.0
+
+local function pin_rider(quiet: boolean?)
+    local c, r = carrier, rider
+    if not c or not r or not valid(c) or not valid(r) then return end
+    native("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", r, false, false, false)
+    local ok = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, r, c, BONES[bone_i], 0, 0, 0, 0, 0, 0, false, false, false, false, 2)
+    if not quiet then log("fish pinned to the iguana, bone " .. BONES[bone_i] .. ": " .. tostring(ok)) end
+end
+
+local function pose_rider()
+    local r = rider
+    if not r or not valid(r) then return end
+    if select(2, pcall(vise.anim.is_playing, r, POSE_DICT, "idle")) == true then return end
+    pcall(vise.anim.play, r, POSE_DICT, "idle", { loop = false, hold_last_frame = true, start_phase = 0.5, rate = 0.05, blend_in = 0, auto_request = true })
+end
+
+local function fish_on_iguana()
+    local ped = player()
+    if not ped then return end
+    local ok_c, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local ok_f, fx, fy = native("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if not ok_c or type(x) ~= "number" then return end
+    if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
+    carrier, rider = nil, nil
+    log("fish on an iguana asked for")
+    director:spawn_async({ model = IGUANA, x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
+        function(h: string?, err: string?)
+            if not h then log("iguana did NOT appear: " .. tostring(err)) return end
+            table.insert(made, h)
+            carrier = h
+            kill(h)
+            if hidden then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false) end
+            pin_rider()
+        end)
+    director:spawn_async({ model = FISH, x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
+        function(h: string?, err: string?)
+            if not h then log("fish did NOT appear: " .. tostring(err)) return end
+            table.insert(made, h)
+            rider = h
+            pin_rider()
+            pose_rider()
+        end)
+end
+
 local function remove_all()
+    carrier, rider = nil, nil
     for _, h in made do
         if valid(h) then native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h)) end
     end
@@ -206,13 +263,25 @@ vise.on_tick(function(dt: number)
             report(j.what .. " at " .. math.floor(j.t) .. " s", j.e)
         end
     end
-    if pressed("NUMPAD6") then
+    repin += dt
+    if repin >= 0.5 and carrier and rider and valid(carrier) and valid(rider) then
+        repin = 0.0
+        if select(2, pcall(vise.native.call, "ENTITY::IS_ENTITY_ATTACHED", "h->b", rider)) ~= true then pin_rider(true) end
+        pose_rider()
+    end
+    if pressed("NUMPAD2") then
+        fish_on_iguana()
+    elseif pressed("NUMPAD0") then
+        bone_i = bone_i % #BONES + 1
+        pin_rider()
+    elseif pressed("NUMPAD6") then
         spawn(IGUANA, "iguana", 1)
     elseif pressed("NUMPAD9") then
         spawn(FISH, "fish", 1)
     elseif pressed("NUMPAD4") then
-        auto = not auto
-        log("auto hand-over " .. tostring(auto))
+        hidden = not hidden
+        log("iguana hidden " .. tostring(hidden))
+        if carrier and valid(carrier) then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", carrier, not hidden) end
     elseif pressed("NUMPAD5") then
         hand_over()
     elseif pressed("NUMPAD3") then
