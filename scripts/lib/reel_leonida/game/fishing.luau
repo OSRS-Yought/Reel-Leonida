@@ -36,8 +36,10 @@ function M.rod_out(ped: string): boolean
     return valid(call("OBJECT::_GET_FISHING_TACKLE_ENTITY", "h->h", rod))
 end
 
--- The landed fish the player is holding (fish are peds), and its model ID as "0x..." text.
-function M.held_fish(ped: string): (string?, string?)
+-- The ped the player is carrying, and its model ID as "0x..." text. A landed fish is a
+-- carried ped, but so are other things the game lets you carry (seen in testing), so the
+-- caller must check the model or the plugin's catch record before treating it as a fish.
+function M.carried_ped(ped: string): (string?, string?)
     local carried = call("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
     if not valid(carried) then return nil, nil end
     if call("ENTITY::IS_ENTITY_A_PED", "h->b", carried) ~= true then return nil, nil end

@@ -9,6 +9,7 @@
 local Game = require("reel_leonida/game/fishing")
 local FishTap = require("reel_leonida/catch/fish_tap")
 local Weight = require("reel_leonida/catch/weight")
+local Species = require("reel_leonida/data/species")
 
 local function log(s: string) vise.log("[reel-tap] " .. s) end
 
@@ -45,7 +46,9 @@ local uptime = 0.0
 
 vise.on_tick(function(dt: number)
     uptime += dt
-    FishTap.update(dt, rod_out or held ~= nil)
+    -- Weights are wanted while a rod is out or a known fish is in hand. Carrying something
+    -- else does not switch the plugin on.
+    FishTap.update(dt, rod_out or (held_model ~= nil and Species.by_id[held_model] ~= nil))
 
     if not announced_absent and uptime > 15 and not FishTap.present() then
         announced_absent = true
@@ -64,10 +67,13 @@ vise.on_tick(function(dt: number)
         log("rod " .. (if rod_out then "out" else "away") .. "; plugin state " .. FishTap.state())
     end
 
-    local fish, model = Game.held_fish(ped)
+    local fish, model = Game.carried_ped(ped)
     if fish ~= held then
         held, held_model, held_for, resolved = fish, model, 0.0, false
-        if fish then log("holding fish model=" .. tostring(model)) end
+        if fish then
+            local species = model and Species.by_id[model]
+            log("carrying " .. (if species then species.name else "unknown model") .. " model=" .. tostring(model))
+        end
     elseif fish and not resolved then
         held_for += POLL_EVERY
         if held_for >= RESOLVE_AFTER then
@@ -77,7 +83,7 @@ vise.on_tick(function(dt: number)
                 log(string.format("RECORD %s source=%s (%.4f lb) hour=%s", lb_oz(w.weight_oz), w.source,
                     w.weight_lb, tostring(Game.clock_hour())))
             else
-                log("RECORD none: unknown species and no plugin weight")
+                log("RECORD none: not a caught fish (no catch from the plugin, model not a known species)")
             end
         end
     end

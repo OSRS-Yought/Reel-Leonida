@@ -27,7 +27,11 @@ Atlantic tarpon is `crf_tarpon_atlantic_m_00` (MurmurHash3 x64-128, low 64 bits,
 
 Fired once, when a hooked fish escaped, with no `CAUGHT` call: `u32_0 = 0x15E797B3`, cell 1 = `0x145128D1` (the same size-class hash), `f32_2 = 16.584` lb. So the game knows a fish's weight while it is still on the line. One sample only.
 
+## A carried ped is not always a fish
+
+Early in the session, before any fishing, the scripts saw the player carrying a ped (model `0x6711F5ABD530E273`, physics mass 97, 41 bones) with no hook-up and no catch call. The player had not caught or held a fish. The model is not a `crf_*` fish and matches no name in the public ped list. So "the player is carrying a ped" does not mean "the player is holding a fish". A keep prompt must check for a catch record from the plugin, or a known fish model, first.
+
 ## Open
 
-- An unidentified fish (model `0x6711F5ABD530E273`) was held early in the session while the plugin was off, so it got no weight. How it came to be held is not yet known.
-- Long-session stability.
+- What that carried ped was.
+- Long-session stability. No stutters or crashes in this session.
