@@ -904,6 +904,30 @@ local function swing(dt: number, e: any)
     swing_t, swing_lo, swing_hi = 0, {}, {}
 end
 
+-- Num 0 (TEST, was "looks wrong"): ask the game to make the carried body limp, to see
+-- whether a carried fish can hang by physics. PED::_REQUEST_RAGDOLL_FOR_PED takes the ped
+-- and a pointer to a 0x80-byte request (VISE sdk vise_game.hpp RagdollParams: +0 type hash,
+-- +4 min ms, +8 max ms, +0xC mode). Each press tries the next request type.
+local LIMP_TYPES = { { 0xE7A8CDF1, "script" }, { 0x4349E22B, "relax" } }
+local limp_i = 0
+local function limp_test()
+    local ped = player()
+    if not ped then return end
+    local ok, held = native("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
+    if not ok or not valid(held) then say("Carry a fish first") return end
+    limp_i = limp_i % #LIMP_TYPES + 1
+    local t = LIMP_TYPES[limp_i]
+    local req = buffer.create(0x80)
+    buffer.writeu32(req, 0, t[1])
+    buffer.writei32(req, 4, 3000)
+    buffer.writei32(req, 8, 60000)
+    buffer.writei32(req, 12, 0)
+    local before = q("PED::IS_PED_RAGDOLL", "h->b", held)
+    local okc, r = pcall(vise.native.call, "PED::_REQUEST_RAGDOLL_FOR_PED", "h,buf->b", held, req)
+    log(string.format("limp test: type %s -> ok=%s result=%s; ragdoll before=%s", t[2], tostring(okc), tostring(r), before))
+    say("Limp request sent (" .. t[2] .. "): walk a few steps")
+end
+
 local function watch(dt: number)
     watch_t += dt
     local ped = player()
@@ -1048,7 +1072,7 @@ vise.on_tick(function(dt: number)
         vise.events.emit(EV_POSE_RESET)
         say("Shift and turn: back to the game's own values")
     elseif pressed("NUMPAD0") then
-        review_wrong()
+        limp_test()
     elseif pressed("NUMPAD1") then
         spawn_animal()
     elseif pressed("NUMPAD8") then
