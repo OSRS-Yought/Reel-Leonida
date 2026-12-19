@@ -865,6 +865,9 @@ local sway_s = { 0, 0, 0 } -- the lag, in the fish's model space (radians, as a 
 local sway_sv = { 0, 0, 0 }
 local sway_log = 0
 local sway_grip_t = 99
+local sway_rest: buffer? = nil -- the carried pose's model-space bone block, read once
+local sway_seen = ""
+local sway_pos: { { number } } = {}
 local function bone_index(e: string, name: string): number
     local okh, h = pcall(vise.anim.hash, name)
     if not okh or type(h) ~= "number" then return -1 end
@@ -929,6 +932,7 @@ local function sway_stop()
     sway_e, sway_ptr, sway_stage, sway_p = nil, nil, 0, nil
     sway_s, sway_sv = { 0, 0, 0 }, { 0, 0, 0 }
     sway_grip_t = 99
+    sway_rest, sway_seen = nil, ""
 end
 -- Where the hands hold: the ring of thumb and index finger of each hand, in the fish's model
 -- space. A chain is held at the last of its bones that a ring is near.
@@ -989,16 +993,47 @@ local function sway_step(dt: number, ped: string, e: string?)
     if sway_stage ~= 2 then return end
     local ptr = sway_ptr :: string
     dt = math.clamp(dt, 0.001, 0.05)
-    -- Every bone's model-space turn and position, in one read.
-    local okr, block = pcall(function() return vise.memory.read(sway_array + (sway_posed + 1) * 0x30, (sway_bones + 1) * 0x30) end)
-    if not okr or not block then return end
-    local pos: { { number } } = {}
-    for _, c in sway_chains do
-        for _, bone in c.bones do
-            local o = bone * 0x30
-            pos[bone] = { buffer.readf32(block, o + 16), buffer.readf32(block, o + 20), buffer.readf32(block, o + 24) }
+    -- Every bone's model-space turn and position, in one read. The carried pose is frozen, so
+    -- it is read ONCE, before any turn of ours is in it: the pose pass runs on other threads,
+    -- and a read every tick sometimes caught it half-written (the fish thrashed). Two reads a
+    -- tick apart must agree before the pose is trusted.
+    if sway_rest == nil then
+        local okr, block = pcall(function() return vise.memory.read(sway_array + (sway_posed + 1) * 0x30, (sway_bones + 1) * 0x30) end)
+        if not okr or not block then return end
+        local text = buffer.tostring(block)
+        if text ~= sway_seen then
+            sway_seen = text
+            return
+        end
+        sway_rest = block
+        sway_pos = {}
+        for _, c in sway_chains do
+            for j, bone in c.bones do
+                local o = bone * 0x30
+                sway_pos[bone] = { buffer.readf32(block, o + 16), buffer.readf32(block, o + 20), buffer.readf32(block, o + 24) }
+            end
+        end
+        -- For the record: each bone's own x axis against the direction to the next bone, by
+        -- both ways of reading the stored turn (a = q v q*, b = q* v q).
+        for _, c in sway_chains do
+            local line = "sw axes"
+            for j = 1, #c.bones - 1 do
+                local o = c.bones[j] * 0x30
+                local qx, qy, qz, qw = buffer.readf32(block, o), buffer.readf32(block, o + 4), buffer.readf32(block, o + 8), buffer.readf32(block, o + 12)
+                local h, t = sway_pos[c.bones[j]], sway_pos[c.bones[j + 1]]
+                local ux, uy, uz = t[1] - h[1], t[2] - h[2], t[3] - h[3]
+                local ul = math.max(0.0001, math.sqrt(ux * ux + uy * uy + uz * uz))
+                -- q rotates (1,0,0) to this column; q* rotates it to this row.
+                local ax, ay, az = 1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy + qw * qz), 2 * (qx * qz - qw * qy)
+                local bx, by, bz = 1 - 2 * (qy * qy + qz * qz), 2 * (qx * qy - qw * qz), 2 * (qx * qz + qw * qy)
+                line ..= string.format(" %d:a%.2f b%.2f n%.2f", c.bones[j], (ax * ux + ay * uy + az * uz) / ul, (bx * ux + by * uy + bz * uz) / ul,
+                    math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw))
+            end
+            table.insert(out_lines, line)
         end
     end
+    local block = sway_rest :: buffer
+    local pos = sway_pos
     -- Acceleration of the fish's root in the world, smoothed twice, then in model space.
     local root = bone_world(e, 0)
     if not root then return end
