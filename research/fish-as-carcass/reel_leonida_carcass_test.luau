@@ -105,7 +105,7 @@ end
 -- 2026-12-19); for the shouldered mackerel it answers 0xC51A6018.
 local STYLES = { 0x54715E90, 0x0D46CA60, 0x89406FF3, 0xF0B34B1B }
 local style = 4   -- round 3: the fish ended up hanging from the hand after a style 3 hand-over
-local auto = true -- Num 9 fish: handed over by itself once the game calls it carriable
+local auto = false -- Num 9 fish: handed over by itself once the game calls it carriable
 local last_fish: string? = nil
 
 local function style_loaded(): boolean
