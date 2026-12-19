@@ -1,0 +1,245 @@
+// fish-carry.asi: the VISE plugin wrapper around carry.hpp.
+//
+// Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
+// RESEARCH BUILD. See README.md.
+//
+// Everything here is glue: check the host and the game build, pass three Luau events and
+// ticks to the Carry, and hold the hook function. It opens no files, starts no threads,
+// makes no network calls and calls no game natives. It writes nothing into the game
+// itself: the one change to the game is the hook VISE installs when a script first asks,
+// and VISE takes it out again when the plugin stops.
+#include "carry.hpp"
+
+#include <vise.h>
+
+#include <cstddef>
+#include <cstdio>
+#include <string>
+
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#endif
+
+namespace {
+
+// The newest host function this plugin calls is register_hook, added in ABI 1.6.
+constexpr uint16_t kRequiredAbiMinor = 6;
+
+vise_str_view_t view(std::string_view s) noexcept { return {s.data(), s.size()}; }
+
+// The game's function, as the game declares it (Windows x64 has one calling convention).
+using LookupFn = bool(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt);
+LookupFn* g_original = nullptr;
+bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt);
+
+// Reads the game's memory without ever faulting: a bad address is a false, not a crash.
+bool read_game(uint64_t address, void* out, std::size_t size) noexcept
+{
+#ifdef _WIN32
+    SIZE_T got = 0;
+    return address != 0 &&
+           ::ReadProcessMemory(::GetCurrentProcess(), reinterpret_cast<LPCVOID>(address), out, size,
+                               &got) != 0 &&
+           got == size;
+#else
+    (void)address; (void)out; (void)size;
+    return false;
+#endif
+}
+
+class HostGame final : public fishcarry::Game {
+public:
+    void bind(const vise_host_api_v1* host) noexcept { host_ = host; }
+
+    bool build_ok() override
+    {
+        vise_target_image_info_v1 info{};
+        info.size = sizeof info;
+        if (!host_ || host_->target_image(host_->ctx, &info) != VISE_OK)
+            return false;
+        base_ = info.base_address;
+        return info.image_size == fishcarry::kImageSize &&
+               info.coff_timestamp == fishcarry::kCoffTimestamp;
+    }
+
+    fishcarry::HookResult install_hook() override
+    {
+        if (!host_)
+            return fishcarry::HookResult::Refused;
+        int32_t hooks = 0;
+        if (host_->query_capability(host_->ctx, view("hooks"), &hooks) != VISE_OK || hooks == 0) {
+            log(true, "fish-carry: this VISE has no hook support here");
+            return fishcarry::HookResult::Refused;
+        }
+        vise_hook_desc_v1 desc{};
+        desc.size = sizeof desc;
+        desc.target_rva = fishcarry::kLookupRva;
+        desc.detour = reinterpret_cast<void*>(&on_lookup);
+        desc.original = reinterpret_cast<void**>(&g_original);
+        desc.expected = fishcarry::kLookupStart;
+        desc.expected_len = sizeof fishcarry::kLookupStart;
+        const vise_status_t status = host_->register_hook(host_->ctx, &desc, &hook_);
+        if (status == VISE_OK)
+            return fishcarry::HookResult::Ok;
+        log(true, std::string("fish-carry: hook not placed: ") + vise_status_name(status));
+        return status == VISE_ERR_UNAVAILABLE ? fishcarry::HookResult::Later
+                                               : fishcarry::HookResult::Refused;
+    }
+
+    int config_known(uint32_t config) override
+    {
+        uint64_t manager = 0, rows = 0;
+        uint16_t count = 0;
+        if (base_ == 0 || !read_game(base_ + fishcarry::kManagerRva, &manager, sizeof manager) ||
+            !read_game(manager + fishcarry::kConfigMapPtr, &rows, sizeof rows) ||
+            !read_game(manager + fishcarry::kConfigMapCount, &count, sizeof count) || count == 0 ||
+            count > 4096)
+            return -1;
+        for (uint16_t i = 0; i < count; ++i) {
+            uint32_t hash = 0;
+            if (!read_game(rows + 16ull * i, &hash, sizeof hash))
+                return -1;
+            if (hash == config)
+                return 1;
+        }
+        return 0;
+    }
+
+    void emit(std::string_view name, std::string_view json) override
+    {
+        // Deferred: delivered on the next script tick, never from inside our own callback.
+        if (host_)
+            host_->emit_event(host_->ctx, view(name), view(json), VISE_EVENT_EMIT_DEFERRED);
+    }
+
+    void log(bool warning, std::string_view message) override
+    {
+        if (host_)
+            host_->log(host_->ctx, warning ? VISE_LOG_WARN : VISE_LOG_INFO, view(message));
+    }
+
+private:
+    const vise_host_api_v1* host_ = nullptr;
+    uint64_t base_ = 0;
+    vise_handle_t hook_{};
+};
+
+// Never destroyed on purpose: a game thread may still be inside on_lookup when the plugin
+// stops, and VISE keeps a module that has hooked loaded for the life of the process.
+HostGame g_game;
+fishcarry::Carry g_carry{g_game};
+vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{};
+
+// Runs on whichever game thread asks, outside VISE's fault guard: keep it this small.
+bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt)
+{
+    if (out_config && g_carry.lookup(model, kind, out_config))
+        return true;
+    return g_original(manager, out_config, model, kind, alt);
+}
+
+void VISE_CALL on_tick(void*, double dt_seconds) { g_carry.tick(dt_seconds); }
+
+// Payload: text holding two numbers, the model key then the carry config, each as 0x….
+void VISE_CALL on_set(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    uint64_t v[2]{};
+    if (!payload.data || payload.len > 256 ||
+        fishcarry::parse_hex({payload.data, payload.len}, v, 2) != 2 || v[1] > 0xFFFFFFFFull) {
+        g_game.log(true, "fish-carry: set needs \"0x<model> 0x<config>\"");
+        return;
+    }
+    char line[96];
+    const bool ok = g_carry.set(v[0], static_cast<uint32_t>(v[1]));
+    std::snprintf(line, sizeof line, "fish-carry: set 0x%016llX -> 0x%08X %s",
+                  static_cast<unsigned long long>(v[0]), static_cast<unsigned>(v[1]),
+                  ok ? "ok" : "refused");
+    g_game.log(!ok, line);
+}
+
+// Payload: one model key as 0x… to forget that row; anything else forgets every row.
+void VISE_CALL on_clear(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    uint64_t model = 0;
+    if (payload.data && payload.len <= 256 &&
+        fishcarry::parse_hex({payload.data, payload.len}, &model, 1) == 1)
+        g_carry.clear(model);
+    else
+        g_carry.clear_all();
+}
+
+void VISE_CALL on_query(void*, vise_str_view_t, vise_str_view_t) { g_carry.publish_status(); }
+
+bool host_usable(const vise_host_api_v1* host) noexcept
+{
+    const std::size_t needed =
+        offsetof(vise_host_api_v1, register_hook) + sizeof(host->register_hook);
+    return host && host->abi_major == VISE_ABI_MAJOR && host->abi_minor >= kRequiredAbiMinor &&
+           host->size >= needed && host->log && host->register_tick && host->unregister_tick &&
+           host->query_capability && host->target_image && host->subscribe_event &&
+           host->unsubscribe_event && host->emit_event && host->register_hook;
+}
+
+void unsubscribe_all(const vise_host_api_v1* host) noexcept
+{
+    if (vise_handle_valid(g_query)) host->unsubscribe_event(host->ctx, g_query);
+    if (vise_handle_valid(g_clear)) host->unsubscribe_event(host->ctx, g_clear);
+    if (vise_handle_valid(g_set)) host->unsubscribe_event(host->ctx, g_set);
+    if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
+    g_tick = g_set = g_clear = g_query = {};
+}
+
+} // namespace
+
+VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
+{
+    if (!host || !info)
+        return VISE_ERR_INVALID_ARG;
+    if (!host_usable(host))
+        return VISE_ERR_ABI_MISMATCH;
+
+    info->size = sizeof *info;
+    info->abi_major = VISE_ABI_MAJOR;
+    info->abi_minor = kRequiredAbiMinor;
+    info->name = view("fish-carry");
+    info->version = view(fishcarry::kVersion);
+    info->author = view("Reel Leonida (OSRS-Yought, built with Claude)");
+
+    g_game.bind(host);
+
+    vise_status_t status = host->register_tick(host->ctx, &on_tick, nullptr, &g_tick);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view(fishcarry::kEventSet), &on_set, nullptr, &g_set);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view(fishcarry::kEventClear), &on_clear, nullptr,
+                                       &g_clear);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view(fishcarry::kEventQuery), &on_query, nullptr,
+                                       &g_query);
+    if (status != VISE_OK) {
+        unsubscribe_all(host);
+        g_game.bind(nullptr);
+        return status;
+    }
+
+    g_game.log(false, std::string("fish-carry ") + fishcarry::kVersion +
+                          " loaded; does nothing until a script names a fish");
+    g_carry.publish_status();
+    return VISE_OK;
+}
+
+VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
+{
+    // VISE has already taken the hook out. Forget the rows so a call still inside
+    // on_lookup falls through to the game.
+    if (host)
+        unsubscribe_all(host);
+    g_game.bind(nullptr); // nothing below reaches the host any more
+    g_carry.clear_all();
+}
