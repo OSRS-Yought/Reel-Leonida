@@ -659,8 +659,11 @@ local carry_measured = false
 -- where it was. The numbers are for the gar only.
 local SLOT_ADD: { [number]: { [number]: { number } } } = {
     [0x7118F0A1] = {
-        [0] = { 0.02 + 0.09, 0.04, 0, 0, 0, 45 },
-        [1] = { -0.03 - 0.09, 0.04, 0, 0, 0, -45 },
+        -- Second pass (measured after the turn): the neck lay on the first finger joints;
+        -- the hollow between fingers and thumb is 3.5 cm nearer the palm, and the fist's
+        -- middle 2.5 cm further along the knuckles. Together about 4 cm straight back.
+        [0] = { 0.10, 0.0, 0, 0, 0, 45 },
+        [1] = { -0.11, 0.0, 0, 0, 0, -45 },
     },
 }
 local function send_pose(a: number, v: { number })
