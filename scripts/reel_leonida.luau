@@ -89,8 +89,10 @@ local function show_view()
         est = Price.quote({ oz = v.weight.weight_oz }, s, 1.0, market:multiplier(s.model, s.water, day))
     end
     local title, body, prompt = CatchCard.text(v, cooler, est)
-    -- the game's own card already names the fish
-    Ui.card(if v.known then "" else title, body, 6)
+    -- Nothing but the prompt is drawn: the game's own card names the fish and its weight,
+    -- and Yought does not want extra lines of text on screen (2026-12-18).
+    local _ = title
+    log("card: " .. body)
     if prompt == nil then
         drop_keep_prompt()
     elseif keep_prompt and keep_prompt_fish == flow.held then
@@ -122,8 +124,7 @@ local function make_flow(snapshot: any?)
             show_view()
         end,
         on_kept = function(record)
-            local title, body = CatchCard.kept(record, cooler)
-            Ui.card(title, body, 5)
+            local _, body = CatchCard.kept(record, cooler)
             log(string.format("kept %s cooler=%d/%d", body, cooler:count(), cooler.capacity))
             save()
         end,
@@ -264,7 +265,6 @@ local function cooler_tick(dt: number)
     if what == "tap" then
         if not list_mode then
             list_page = 1
-            Ui.card("", CoolerList.title(cooler), 3)
             open_list("inside")
         end
     elseif what == "hold" then
@@ -289,7 +289,6 @@ local function plugin_tick()
         Ui.card("REEL LEONIDA", "The fish-tap plugin is missing, so Reel Leonida is off. Put fish-tap.asi in the plugins folder.", 12)
     elseif told == "busy" then
         log("fish-tap cannot read weights: " .. reason)
-        Ui.card("REEL LEONIDA", "Another mod is using the game's call tracer, so fish weights will be estimates.", 10)
     end
 end
 
