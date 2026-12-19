@@ -108,6 +108,8 @@ local function show_view()
         drop_keep_prompt()
         keep_prompt = Ui.prompt_on(flow.held, prompt)
         keep_prompt_fish, keep_prompt_text = flow.held, prompt
+        log(string.format("keep prompt id=%s alive=%s", tostring(keep_prompt),
+            tostring(keep_prompt ~= nil and Ui.prompt_alive(keep_prompt))))
     end
 end
 
@@ -267,6 +269,17 @@ local function cooler_tick(dt: number)
             drop_cooler_prompt()
             if not CoolerProp.place(p, 1.0, true) then log("the game did not take the cooler request") end
         end
+    end
+
+    -- With a fish in hand the cooler's prompt is taken away: in game the KEEP prompt did
+    -- not draw on the catch card while the cooler's prompt was up near by (2026-12-18;
+    -- whether that is the cause is being tested).
+    local holding = flow ~= nil and flow.held ~= nil
+    if holding and cooler_prompt then
+        close_list()
+        drop_cooler_prompt()
+    elseif not holding and not cooler_prompt and state == "down" then
+        prompt_cooler()
     end
 
     local id = cooler_prompt
