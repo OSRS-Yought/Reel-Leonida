@@ -631,10 +631,15 @@ end
 local calib: { step: number, base: { number }, a: number }? = nil
 local carry_t = 0
 local carry_measured = false
+-- SLOT_PROBE: on the rat's set each of the six slots gets its own height (2 cm lower per
+-- slot), so a measurement with the fish in the left hand and one with it in the right show
+-- which slot serves which hand (a sideways shift has to be mirrored between the hands).
+local SLOT_PROBE = true
 local function send_pose(a: number, v: { number })
     for slot = 0, SLOTS - 1 do
+        local z = if SLOT_PROBE and a == 0x7118F0A1 then v[3] - 0.02 * slot else v[3]
         vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
-            v[1], v[2], v[3], v[4], v[5], v[6]))
+            v[1], v[2], z, v[4], v[5], v[6]))
     end
 end
 local function calib_start()
