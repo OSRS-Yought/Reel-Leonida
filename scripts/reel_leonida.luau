@@ -1,8 +1,8 @@
 -- reel_leonida.luau: Reel Leonida, a fishing overhaul for GTA VI story mode.
 -- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
 --
--- 0.1 "Keep & Sell", first part: keep a caught fish, a cooler you can set down, look
--- into and carry, and saves. Selling comes with the buyers (game/buyers).
+-- 0.1 "Keep & Sell", first part: a kept fish goes into your hand, you store it in a cooler
+-- you can set down, look into and carry, and saves. Selling comes with the buyers (game/buyers).
 --
 -- This file only wires the modules in scripts/lib/reel_leonida together.
 -- Log lines start with [reel].
@@ -13,6 +13,7 @@ local Fishing = require("reel_leonida/game/fishing")
 local World = require("reel_leonida/game/world")
 local Ui = require("reel_leonida/game/ui")
 local CoolerProp = require("reel_leonida/game/cooler_prop")
+local FishHand = require("reel_leonida/game/fish_hand")
 local FishTap = require("reel_leonida/catch/fish_tap")
 local Weight = require("reel_leonida/catch/weight")
 local Flow = require("reel_leonida/catch/flow")
@@ -55,10 +56,29 @@ local plugin_told: string? = nil
 
 local cooler_prompt: number? = nil
 local tap_hold = TapHold.new(Tuning.HOLD_TO_CARRY)
-local list_mode: string? = nil     -- "inside", "release" or "confirm" while the list is open
+local cooler_prompt_text = ""
+local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
 local list_page = 1
-local confirm_index = 0
+
+-- The fish out of the cooler: in the hand, on its way there, or put down near by. It is
+-- not in the save; a reload puts it back into the cooler when there is room.
+local hand_fish: any? = nil
+local hand: any = { capacity = 1 }
+function hand.count(_self: any): number return if hand_fish then 1 else 0 end
+function hand.free(_self: any): number return 1 end
+function hand.add(_self: any, f: any): (boolean, string?)
+    if hand_fish then
+        log("let go " .. Fish.weight_text(hand_fish) .. " (another fish was kept)")
+    end
+    hand_fish = f
+    return true, nil
+end
+function hand.remove(_self: any, _index: number): any?
+    local f = hand_fish
+    hand_fish = nil
+    return f
+end
 
 local function save()
     if not loaded then return end
@@ -68,6 +88,55 @@ local function save()
         market = market:state(),
     })
     if ok then log("saved mode=" .. store:mode()) else log("not saved: " .. tostring(why)) end
+end
+
+-- ---------------------------------------------------------------- the fish in the hand
+
+local function store_fish(why: string): boolean
+    local f = hand_fish
+    if not f then return false end
+    if not cooler:add(f) then return false end
+    hand_fish = nil
+    FishHand.remove()
+    log(string.format("stored %s cooler=%d/%d (%s)", Fish.weight_text(f), cooler:count(), cooler.capacity, why))
+    save()
+    return true
+end
+
+-- Puts `hand_fish` into the player's hand. When the game will not do it, the fish goes
+-- into the cooler instead, as before.
+local function give_hand()
+    local f, p = hand_fish, ped
+    if not f then return end
+    local s = Species.by_model[f.species]
+    if p and s and FishHand.give(p, s.id) then return end
+    log("the fish could not be put in the hand")
+    if not store_fish("no hand") then
+        hand_fish = nil
+        log("and the cooler is full: fish let go")
+    end
+end
+
+local function hand_tick(dt: number)
+    local event = FishHand.tick(dt, ped)
+    if event == "in_hand" then
+        log("fish in hand")
+    elseif event == "let_go" then
+        log("fish put down or thrown")
+    elseif event == "lost" and hand_fish then
+        log("the fish in the hand is gone from the world")
+        if not store_fish("lost") then hand_fish = nil end
+    end
+    local p = ped
+    if hand_fish and p and FishHand.state() == "ground" then
+        local fx, fy = FishHand.pos()
+        local px, py = World.player_pos(p)
+        if fx and fy and px and py and (fx - px) ^ 2 + (fy - py) ^ 2 > Tuning.FISH_LEFT ^ 2 then
+            log("let go " .. Fish.weight_text(hand_fish) .. " (left behind)")
+            hand_fish = nil
+            FishHand.remove()
+        end
+    end
 end
 
 -- ---------------------------------------------------------------- catch card
@@ -109,7 +178,7 @@ end
 
 local function make_flow(snapshot: any?)
     flow = Flow.new({
-        cooler = cooler,
+        cooler = hand,   -- a kept fish goes to the hand; the cooler is filled from there
         resolve = Weight.resolve,
         remove_fish = Fishing.remove_fish,
         on_change = function(v)
@@ -124,9 +193,8 @@ local function make_flow(snapshot: any?)
             show_view()
         end,
         on_kept = function(record)
-            local _, body = CatchCard.kept(record, cooler)
-            log(string.format("kept %s cooler=%d/%d", body, cooler:count(), cooler.capacity))
-            save()
+            log("kept " .. Fish.weight_text(record) .. " " .. tostring(record.species))
+            give_hand()
         end,
     }, snapshot)
 end
@@ -156,59 +224,41 @@ local carry_cooler: (p: string) -> ()
 
 local function on_pick(row: number)
     local r = list_rows[row]
-    log(string.format("list pick row=%d kind=%s mode=%s", row, tostring(r and r.kind), tostring(list_mode)))
-    local mode = list_mode or "inside"
+    log(string.format("list pick row=%d kind=%s", row, tostring(r and r.kind)))
     list_mode = nil   -- a pick closes the list; it is opened again below where it should stay
-    if not r or r.enabled == false or (r.kind == "fish" and mode == "inside") then
-        return open_list(mode)
-    end
+    if not r or r.enabled == false then return open_list("inside") end
     if r.kind == "more" then
         list_page += 1
-        open_list(mode)
-    elseif r.kind == "release" then
-        list_page = 1
-        open_list("release")
+        open_list("inside")
     elseif r.kind == "carry" then
         close_list()
         local p = ped
         if p then carry_cooler(p) end
-    elseif r.kind == "fish" and mode == "release" then
-        confirm_index = r.index
-        open_list("confirm")
-    elseif r.kind == "yes" then
-        local gone = cooler:remove(confirm_index)
-        if gone then
-            log(string.format("let go %s cooler=%d/%d", Fish.weight_text(gone), cooler:count(), cooler.capacity))
-            save()
-        end
-        list_page = 1
-        open_list("inside")
-    elseif r.kind == "no" then
-        open_list("release")
+    elseif r.kind == "fish" then
+        -- taking a fish out: it goes to the hand, like a beer from one of the game's coolers
+        if hand_fish or FishHand.state() ~= "none" then return open_list("inside") end
+        local f = cooler:remove(r.index)
+        if not f then return open_list("inside") end
+        hand_fish = f
+        log(string.format("took out %s cooler=%d/%d", Fish.weight_text(f), cooler:count(), cooler.capacity))
+        save()
+        close_list()
+        give_hand()
     end
 end
 
 open_list = function(mode: string)
     Ui.list_close()
-    if mode == "release" and cooler:count() == 0 then mode = "inside" end
-    if mode == "inside" then
-        list_rows = CoolerList.rows(cooler, market, day, list_page)
-    elseif mode == "release" then
-        list_rows = CoolerList.release_rows(cooler, list_page)
-    else
-        local f = cooler:list()[confirm_index]
-        if not f then return open_list("inside") end
-        list_rows = CoolerList.confirm_rows(f)
-    end
+    list_rows = CoolerList.rows(cooler, market, day, list_page)
     if Ui.list_open(list_rows, on_pick, function()
         list_mode = nil
         log("list closed")
     end) then
         list_mode = mode
-        log(string.format("list open mode=%s rows=%d", mode, #list_rows))
+        log(string.format("list open rows=%d", #list_rows))
     else
         list_mode = nil
-        log("list did not open mode=" .. mode)
+        log("list did not open")
     end
 end
 
@@ -232,7 +282,10 @@ end
 local function prompt_cooler()
     drop_cooler_prompt()
     local h = CoolerProp.entity()
-    if h then cooler_prompt = Ui.prompt_on(h, "OPEN COOLER") end
+    if h then
+        cooler_prompt = Ui.prompt_on(h, "OPEN COOLER")
+        cooler_prompt_text = "OPEN COOLER"
+    end
 end
 
 -- TEMPORARY research switch (Num 1): no cooler at all, to see whether the cooler being
@@ -296,6 +349,21 @@ local function cooler_tick(dt: number)
 
     local id = cooler_prompt
     if not id or state ~= "down" then return end
+    -- With a fish in the hand the cooler takes it: one press, no tap or hold.
+    local storing = hand_fish ~= nil and FishHand.state() == "hand" and cooler:free() > 0
+    local text = if storing then "STORE FISH" else "OPEN COOLER"
+    if text ~= cooler_prompt_text then
+        Ui.prompt_text(id, text)
+        cooler_prompt_text = text
+        tap_hold:reset()
+    end
+    if storing then
+        if Ui.prompt_pressed(id) then
+            close_list()
+            store_fish("stored by hand")
+        end
+        return
+    end
     local what = tap_hold:step(dt, Ui.prompt_pressed(id), Ui.prompt_button_down())
     if what == "tap" then
         if not list_mode then
@@ -378,11 +446,15 @@ vise.on_tick(function(dt: number)
         if not ok then log("keep refused: " .. tostring(why)) end
     end
 
+    hand_tick(dt)
     cooler_tick(dt)
 end)
 
 vise.on_unload(function()
     Ui.close_all()
+    -- the fish in the hand is not in the save: back into the cooler when there is room
+    if hand_fish then pcall(store_fish, "reload") end
+    FishHand.remove()
     CoolerProp.remove()
 end)
 

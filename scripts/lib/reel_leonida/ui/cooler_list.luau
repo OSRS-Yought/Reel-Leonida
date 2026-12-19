@@ -16,7 +16,7 @@ local M = {}
 export type Row = {
     text: string,
     enabled: boolean?,       -- false for a row that cannot be picked
-    kind: string,            -- "title", "empty", "fish", "more", "release", "carry", "yes", "no"
+    kind: string,            -- "empty", "fish", "more", "carry"
     index: number?,          -- the fish's place in the cooler, for "fish" rows
 }
 
@@ -25,7 +25,7 @@ local function name_of(f: any): string
     return if s then s.name else "Fish"
 end
 
-M.PAGE = 9   -- fish per page; the game's list takes 12 rows, three are ours
+M.PAGE = 9   -- fish per page; the game's list takes 12 rows, two are ours
 
 function M.title(cooler: any): string
     return string.format("COOLER %d/%d", cooler:count(), cooler.capacity)
@@ -46,7 +46,8 @@ local function fish_rows(rows: { Row }, fish: { any }, page: number, text_of: (a
     if total > 1 then table.insert(rows, { text = "MORE FISH", kind = "more" }) end
 end
 
--- Looking inside: every fish with what the fish market pays for it today.
+-- Looking inside: every fish with what the fish market pays for it today. Picking a fish
+-- takes it out, into the hand (the entry script does that).
 function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
     local fish = cooler:list()
     if #fish == 0 then
@@ -64,28 +65,9 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
         local arrow = if trend > 0 then " ▲" elseif trend < 0 then " ▼" else ""
         return string.format("%s · %s · $%d%s", name_of(f), Fish.weight_text(f), price, arrow)
     end)
-    table.insert(rows, { text = "RELEASE A FISH", kind = "release" })
     -- for the keyboard, where the prompt cannot tell a tap from a hold
     table.insert(rows, { text = "PICK UP COOLER", kind = "carry" })
     return rows
-end
-
--- Choosing which fish to let go.
-function M.release_rows(cooler: any, page: number?): { Row }
-    local rows: { Row } = {}
-    fish_rows(rows, cooler:list(), page or 1, function(f)
-        return "RELEASE " .. name_of(f) .. " · " .. Fish.weight_text(f)
-    end)
-    return rows
-end
-
--- The yes or no step before a fish is let go.
-function M.confirm_rows(f: any): { Row }
-    return {
-        { text = string.format("RELEASE %s, %s?", name_of(f), Fish.weight_text(f)), enabled = false, kind = "title" },
-        { text = "YES", kind = "yes" },
-        { text = "NO", kind = "no" },
-    }
 end
 
 return M

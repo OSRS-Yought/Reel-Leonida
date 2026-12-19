@@ -41,27 +41,19 @@ check(#rows == 2 and rows[1].text == "Empty. Catch something." and rows[1].enabl
 
 market:sold("salt")
 rows = CoolerList.rows(Cooler.new(12, { fish(257) }), market, day)
-check(#rows == 3 and rows[1].kind == "fish" and rows[1].index == 1 and rows[1].text == "Permit · 16 lb 1 oz · $228 ▼",
+check(#rows == 2 and rows[1].kind == "fish" and rows[1].index == 1 and rows[1].text == "Permit · 16 lb 1 oz · $228 ▼",
     "a fish row with a down arrow: " .. rows[1].text)
-check(rows[2].kind == "release" and rows[2].text == "RELEASE A FISH" and rows[2].enabled ~= false, "release row")
-check(rows[3].kind == "carry" and rows[3].text == "PICK UP COOLER", "carry row")
+check(rows[1].enabled ~= false, "a fish row can be picked: the fish goes to the hand")
+check(rows[2].kind == "carry" and rows[2].text == "PICK UP COOLER", "carry row")
 
--- the game's list takes 12 rows: nine fish, MORE FISH, RELEASE A FISH, PICK UP COOLER
+-- nine fish to a page, then MORE FISH and PICK UP COOLER
 local even = Market.new({ last_day = day, mult = {} }, POOL)
 rows = CoolerList.rows(filled(12), even, day)
-check(#rows == 12 and rows[9].index == 9 and rows[9].text == "Permit · 16 lb 1 oz · $233"
-    and rows[10].kind == "more" and rows[11].kind == "release", "a full cooler shows nine fish and MORE FISH")
+check(#rows == 11 and rows[9].index == 9 and rows[9].text == "Permit · 16 lb 1 oz · $233"
+    and rows[10].kind == "more" and rows[11].kind == "carry", "a full cooler shows nine fish and MORE FISH")
 rows = CoolerList.rows(filled(12), even, day, 2)
-check(#rows == 6 and rows[1].index == 10 and rows[3].index == 12 and rows[4].kind == "more", "page two has the last three")
+check(#rows == 5 and rows[1].index == 10 and rows[3].index == 12 and rows[4].kind == "more", "page two has the last three")
 rows = CoolerList.rows(filled(12), even, day, 3)
 check(rows[1].index == 1, "the page after the last is the first")
 rows = CoolerList.rows(filled(9), even, day)
-check(#rows == 11 and rows[10].kind == "release", "nine fish fit one page")
-
-rows = CoolerList.release_rows(Cooler.new(12, { fish(257), fish(100, "estimated") }))
-check(#rows == 2 and rows[1].index == 1 and rows[2].text == "RELEASE Permit · ≈ 6 lb 4 oz",
-    "release list names each fish: " .. rows[2].text)
-check(#CoolerList.release_rows(filled(12)) == 10, "release list pages too")
-rows = CoolerList.confirm_rows(fish(257))
-check(#rows == 3 and rows[1].text == "RELEASE Permit, 16 lb 1 oz?" and rows[1].enabled == false and rows[2].kind == "yes"
-    and rows[2].text == "YES" and rows[3].kind == "no" and rows[3].text == "NO", "release asks yes or no")
+check(#rows == 10 and rows[10].kind == "carry", "nine fish fit one page")
