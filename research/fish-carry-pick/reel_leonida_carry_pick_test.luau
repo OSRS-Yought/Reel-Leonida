@@ -554,12 +554,67 @@ local function q(name: string, sig: string, ...: any): string
     if type(v) == "boolean" then return if v then "1" else "0" end
     return tostring(v)
 end
+-- Calibration (Num 1): finds out what each turn value does without any nudging. It measures
+-- the fish as carried, then turns it 30 degrees on one axis at a time; each turn shows from
+-- the next pick-up, so the player only drops the fish and picks it up again three times.
+-- Every measurement goes to the log ("calib ..." lines) for working out the axes.
+local calib: { step: number, base: { number }, a: number }? = nil
+local carry_t = 0
+local carry_measured = false
+local function send_pose(a: number, v: { number })
+    for slot = 0, SLOTS - 1 do
+        vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
+            v[1], v[2], v[3], v[4], v[5], v[6]))
+    end
+end
+local function calib_start()
+    local a = ACTION[CARRIES[choice][1]]
+    if not a then say("No animation set known for this carry") return end
+    local v = poses[a] or { 0, 0, 0, 0, 0, 0 }
+    poses[a] = v
+    calib = { step = 0, base = table.clone(v), a = a }
+    carry_measured = false
+    say("Calibration started: hold the fish and stand still for 2 seconds")
+end
+local function calib_measure(ped: string, f: string)
+    local c = calib
+    if not c then return end
+    local v = poses[c.a]
+    local r, l = middle(ped, ped, HAND_R), middle(ped, ped, HAND_L)
+    table.insert(out_lines, string.format("calib step %d turn %d %d %d shift %.2f %.2f %.2f hands R %s L %s",
+        c.step, v[4], v[5], v[6], v[1], v[2], v[3],
+        if r then string.format("%.3f,%.3f,%.3f", r[1], r[2], r[3]) else "?",
+        if l then string.format("%.3f,%.3f,%.3f", l[1], l[2], l[3]) else "?"))
+    measure_bones("calib" .. tostring(c.step), f, ped)
+    c.step += 1
+    for k = 4, 6 do v[k] = c.base[k] end
+    if c.step <= 3 then
+        v[3 + c.step] = c.base[3 + c.step] + 30
+        send_pose(c.a, v)
+        say(string.format("Calibration %d of 3: drop the fish, pick it up again and stand still for 2 seconds", c.step))
+    else
+        send_pose(c.a, v)
+        calib = nil
+        say("Calibration done. The fish goes back to its fitted place at the next pick-up")
+    end
+end
+
 local function watch(dt: number)
     watch_t += dt
     local ped = player()
     if not ped then return end
     local ok, held = native("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
     local carrying = ok and valid(held)
+    if carrying then
+        carry_t += dt
+        if calib and not carry_measured and carry_t > 2.0 then
+            carry_measured = true
+            calib_measure(ped, held)
+        end
+    else
+        carry_t = 0
+        carry_measured = false
+    end
     if carrying and watch_fish == nil then watch_fish = held end
     if watch_fish == nil then watch_fish = last_fish end
     local f = watch_fish
@@ -689,6 +744,8 @@ vise.on_tick(function(dt: number)
         if all_kinds then
             say("Plugin answers EVERY way the game asks (needs plugin 0.0.3). Pick the fish up again, then sprint")
         end
+    elseif pressed("NUMPAD1") then
+        calib_start()
     elseif pressed("NUMPAD8") then
         ask_game()
     elseif pressed("NUMPAD7") then
