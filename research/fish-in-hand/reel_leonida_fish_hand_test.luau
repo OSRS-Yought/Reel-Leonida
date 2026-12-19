@@ -6,14 +6,14 @@
 -- the game's carry call (see research/carry-native).
 --
 -- Num 8: put a fish in my hand (carry style N).
--- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder).
+-- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder, 4 body).
 -- Num 7: remove the test fish.
 -- Draws nothing on screen. Log lines start with [reel-hand].
 
 local NpcDirector = require("npc_director")
 
 local FISH = "0xC70D3751ADB2F360" -- vise-validate: model-hash; Atlantic Spanish mackerel
-local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C }
+local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C, 0x37698242 }   -- last one: what the game uses for a body
 
 local function log(s: string) vise.log("[reel-hand] " .. s) end
 local function native(name: string, sig: string, ...: any): (boolean, any, any, any)
@@ -143,7 +143,37 @@ local function watch_tick(dt: number)
     end
 end
 
+-- Round 2: the spawned fish became carriable but never reached the hand. So ask the game
+-- what it uses itself: whenever the player carries something (a real catch), log the
+-- game's answers about it. The signature of _GET_CURRENT_OPTIMAL_CARRY_CONFIG is a guess.
+local seen_carry: string? = nil
+local spy = 0.0
+local function spy_tick(dt: number)
+    spy -= dt
+    if spy > 0 then return end
+    spy = 0.25
+    local ped = player()
+    if not ped then return end
+    local ok, e = pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
+    if not ok or not valid(e) then seen_carry = nil return end
+    if e == seen_carry then return end
+    seen_carry = e
+    local function q(name: string, sig: string, ...: any): string
+        local okq, v = pcall(vise.native.call, name, sig, ...)
+        if not okq then return "ERR" end
+        return if type(v) == "number" then string.format("0x%08X", v % 0x100000000) else tostring(v)
+    end
+    log("CARRYING something: carriable=" .. q("TASK::GET_IS_CARRIABLE_ENTITY", "h->b", e)
+        .. " state=" .. q("ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->i32", e)
+        .. " type=" .. q("ENTITY::_GET_CARRIABLE_ENTITY_CARRY_TYPE", "h->i32", e)
+        .. " optimal(thing)=" .. q("ENTITY::_GET_CURRENT_OPTIMAL_CARRY_CONFIG", "h->u32", e)
+        .. " optimal(me)=" .. q("ENTITY::_GET_CURRENT_OPTIMAL_CARRY_CONFIG", "h->u32", ped)
+        .. " flag20000=" .. q("ENTITY::_GET_ENTITY_CARRYING_FLAG", "h,i32->b", e, 0x20000)
+        .. " dead=" .. q("ENTITY::IS_ENTITY_DEAD", "h->b", e))
+end
+
 vise.on_tick(function(dt: number)
+    pcall(spy_tick, dt)
     pcall(function() director:tick(dt) end)
     if select(2, pcall(vise.input.just_pressed, "NUMPAD8")) == true then
         spawn()
@@ -162,4 +192,4 @@ vise.on_unload(function()
     remove_fish()
 end)
 
-log("loaded: Num 8 fish in my hand, Num 9 next style (3), Num 7 remove the fish")
+log("loaded: Num 8 fish in my hand, Num 9 next style (4), Num 7 remove the fish")
