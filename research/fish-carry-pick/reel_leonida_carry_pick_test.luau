@@ -21,20 +21,65 @@
 --   Num .: every changed carry back to the game's own values.
 -- Num 8: asks the game which carry it would use for the last fish right now (shown on the
 --        subtitle line: it should name the current choice).
--- Num 0: plugin answer: animal lookups only / every kind of lookup / off (off = the game's
---        own choice, the shoulder carry).
+-- Num 0: mark the current fish as looking wrong (review pass; goes to the log).
 -- Num 7: remove what this test made.
 -- The choice is shown on the subtitle line. Log lines start with [reel-pick].
 
 local NpcDirector = require("npc_director")
 
--- The fish Num 6 steps through, small to big. Every one gets the current carry choice.
+-- The fish Num 6 steps through: the five tested first, then every species the mod knows
+-- (from scripts/lib/reel_leonida/data/species.luau). Every one gets the current carry choice.
 local FISHES: { { string } } = {
     { "0xC70D3751ADB2F360", "Atlantic Spanish mackerel" }, -- vise-validate: model-hash
-    { "0x4B600D7CC43F914B", "Littlehead porgy (small)" }, -- vise-validate: model-hash
+    { "0x4B600D7CC43F914B", "Littlehead porgy" }, -- vise-validate: model-hash
     { "0x150551C453EA7AF1", "Northern red snapper" }, -- vise-validate: model-hash
-    { "0x14DD6EE78894DBED", "Cobia (big)" }, -- vise-validate: model-hash
-    { "0x00A7CA802D95CF65", "Atlantic tarpon (very big)" }, -- vise-validate: model-hash
+    { "0x14DD6EE78894DBED", "Cobia" }, -- vise-validate: model-hash
+    { "0x00A7CA802D95CF65", "Atlantic tarpon" }, -- vise-validate: model-hash
+    { "0x7F9C9A53448B095E", "Great barracuda" }, -- vise-validate: model-hash
+    { "0x763AEC56FEF02612", "Largemouth bass" }, -- vise-validate: model-hash
+    { "0x394D5729078711DB", "Rock sea bass" }, -- vise-validate: model-hash
+    { "0x31A72D634EE06CFC", "Striped bass" }, -- vise-validate: model-hash
+    { "0x7EFE132328B8A025", "Bluegill" }, -- vise-validate: model-hash
+    { "0x7EB1764F767D6DB6", "Koi carp" }, -- vise-validate: model-hash
+    { "0x7DB8AF74BA896E37", "Channel catfish" }, -- vise-validate: model-hash
+    { "0xF2ECFE4F3DADC788", "Lake chubsucker" }, -- vise-validate: model-hash
+    { "0xF91F69A1FA7E3482", "Yellowtail damselfish" }, -- vise-validate: model-hash
+    { "0x7443A70527844EB4", "Common dolphinfish" }, -- vise-validate: model-hash
+    { "0x590C4FEC573771A1", "Black drum" }, -- vise-validate: model-hash
+    { "0xA6DA38950FE0CD06", "American eel" }, -- vise-validate: model-hash
+    { "0x3483B991545EB8C3", "Green moray eel" }, -- vise-validate: model-hash
+    { "0xE07715A62483A78F", "Spotted moray eel" }, -- vise-validate: model-hash
+    { "0x9C2151090FF80B2A", "Saltwater fish" }, -- vise-validate: model-hash
+    { "0x0B135E2D42816BCB", "Sugar fish" }, -- vise-validate: model-hash
+    { "0x0D8BB09A64DBF5F9", "Frankenfish" }, -- vise-validate: model-hash
+    { "0xB6E532E2CA5A44DB", "Florida gar" }, -- vise-validate: model-hash
+    { "0x6BF3296CA050F086", "Black grouper" }, -- vise-validate: model-hash
+    { "0x5BA85D8A8C5DF8FF", "Atlantic goliath grouper" }, -- vise-validate: model-hash
+    { "0xB6A3DAC55A48CBAF", "Tiger grouper" }, -- vise-validate: model-hash
+    { "0x20A01E0A3DFB74DF", "Bluestriped grunt" }, -- vise-validate: model-hash
+    { "0xD2EB9FFBE65A59E4", "Atlantic thread herring" }, -- vise-validate: model-hash
+    { "0xF9E6D0D00315F95F", "Hogfish" }, -- vise-validate: model-hash
+    { "0x5768F373FBEB1D09", "Greater amberjack" }, -- vise-validate: model-hash
+    { "0x43593B465A4CAEE5", "Red lionfish" }, -- vise-validate: model-hash
+    { "0x55583DCC6F7F4F4D", "Stoplight parrotfish" }, -- vise-validate: model-hash
+    { "0x8D8BB9C60CC63D76", "Permit" }, -- vise-validate: model-hash
+    { "0x04739EA95782A9C9", "Redfin pickerel" }, -- vise-validate: model-hash
+    { "0x69013EA33CA9D767", "Spotted eagle ray" }, -- vise-validate: model-hash
+    { "0x44C11C94F8351E3F", "Giant oceanic manta ray" }, -- vise-validate: model-hash
+    { "0x04018E13211264C8", "Atlantic sailfish" }, -- vise-validate: model-hash
+    { "0x3C01CDE11F3550CE", "Blacktip shark" }, -- vise-validate: model-hash
+    { "0x849096680F879F41", "Bull shark" }, -- vise-validate: model-hash
+    { "0x617DEE7EADF9B4E4", "Great hammerhead shark" }, -- vise-validate: model-hash
+    { "0x4014084A72F4F532", "Nurse shark" }, -- vise-validate: model-hash
+    { "0xCBA36F16F60127AB", "Tiger shark" }, -- vise-validate: model-hash
+    { "0x16F688DD327AB1AF", "Yellowtail snapper" }, -- vise-validate: model-hash
+    { "0x8B19306E7F81E808", "Snook" }, -- vise-validate: model-hash
+    { "0xC141C11066A12B8F", "Atlantic spadefish" }, -- vise-validate: model-hash
+    { "0x16D9C21E0562FBFB", "Atlantic stingray" }, -- vise-validate: model-hash
+    { "0xA7CF530F0F0C474F", "Redbreast sunfish" }, -- vise-validate: model-hash
+    { "0xA81503572F836490", "North Atlantic swordfish" }, -- vise-validate: model-hash
+    { "0x60484B4C8192A3B9", "Atlantic bluefin tuna" }, -- vise-validate: model-hash
+    { "0xE3B9AC6FEE19E020", "Yellowfin tuna" }, -- vise-validate: model-hash
 }
 -- Every carry in the game's animal table, by the animal it belongs to ("+2" = two more
 -- animals share it). The word in front is the family the carry's settings put it in (hang =
@@ -351,17 +396,14 @@ end
 local function apply()
     local c = CARRIES[choice]
     if on then
-        for _, f in FISHES do
-            vise.events.emit(EV_SET, string.format("%s 0x%08X", f[1], c[1]))
-        end
+        -- Only the fish in play: the plugin holds 64 rows and logs each one.
+        vise.events.emit(EV_SET, string.format("%s 0x%08X", FISHES[fish][1], c[1]))
         local ped = player()
         -- Ask the game to load that carry's animations ahead of the pick-up.
         if ped then native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", c[1], ped) end
         say(string.format("Carry %d of %d: %s", choice, #CARRIES, c[2]))
     else
-        for _, f in FISHES do
-            vise.events.emit(EV_CLEAR, f[1])
-        end
+        vise.events.emit(EV_CLEAR, "all")
         say("Plugin answer OFF: the game's own carry")
     end
 end
@@ -409,7 +451,7 @@ local function spawn_fish()
             for _, i in FLAGS do
                 native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", h, bit(i), true)
             end
-            table.insert(jobs, { e = h, t = 0.0, killed = false, said = false })
+            table.insert(jobs, { e = h, t = 0.0, killed = false, said = false, f = fish })
             log("fish made")
         end)
 end
@@ -614,6 +656,69 @@ local function calib_measure(ped: string, f: string)
     end
 end
 
+-- Review pass: when a fish has died on the ground its length is measured from its bones
+-- (the two bones farthest apart), and the carry and its values are picked from the length:
+-- up to BIG_FROM metres the iguana hand hold as it is, above it the turtle front carry with
+-- the cobia's fitted values (2026-12-19) scaled by length. Num 0 marks the fish as looking
+-- wrong; the log then has the list to work on.
+local BIG_FROM = 0.8
+local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
+local lengths: { [number]: number } = {}
+local function carry_index(config: number): number
+    for i, c in CARRIES do
+        if c[1] == config then return i end
+    end
+    return 1
+end
+local function review_fit(e: string, f: number)
+    local ped = player()
+    if not ped then return end
+    local pts: { { number } } = {}
+    local missing = 0
+    for i = 0, 120 do
+        local v = local_bone(e, ped, i)
+        if v then
+            missing = 0
+            table.insert(pts, v)
+        else
+            missing += 1
+            if missing >= 8 then break end
+        end
+    end
+    local len = 0
+    for i = 1, #pts do
+        for k = i + 1, #pts do
+            local p, q2 = pts[i], pts[k]
+            len = math.max(len, math.sqrt((p[1] - q2[1]) ^ 2 + (p[2] - q2[2]) ^ 2 + (p[3] - q2[3]) ^ 2))
+        end
+    end
+    lengths[f] = len
+    local big = len >= BIG_FROM
+    choice = carry_index(if big then 0x5FC9153D else 0xF0B34B1B)
+    local a = ACTION[CARRIES[choice][1]]
+    if a then
+        local v = { 0, 0, 0, 0, 0, 0 }
+        if big then
+            local k = len / COBIA_LEN
+            v = { math.round(COBIA_FIT[1] * k * 100) / 100, math.round(COBIA_FIT[2] * k * 100) / 100,
+                math.round(COBIA_FIT[3] * k * 100) / 100, 0, COBIA_FIT[5], 0 }
+        end
+        poses[a] = v
+        if plugin_version ~= "0.0.1-research" then send_pose(a, v) end
+    end
+    vise.events.emit(EV_SET, string.format("%s 0x%08X", FISHES[f][1], CARRIES[choice][1]))
+    native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", CARRIES[choice][1], ped)
+    log(string.format("review: %s (%d of %d) length %.2f m, %d bones -> %s; %s", FISHES[f][2], f, #FISHES, len, #pts,
+        tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
+    say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if big then "front carry" else "hand hold"))
+end
+local function review_wrong()
+    local a = ACTION[CARRIES[choice][1]]
+    log(string.format("REVIEW WRONG: %s (%s) length %.2f m, %s; %s", FISHES[fish][2], FISHES[fish][1],
+        lengths[fish] or 0, tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
+    say("Marked as looking wrong: " .. FISHES[fish][2])
+end
+
 local function watch(dt: number)
     watch_t += dt
     local ped = player()
@@ -706,6 +811,7 @@ vise.on_tick(function(dt: number)
         if not j.said and j.t >= 2.0
             and select(2, pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", j.e)) == true then
             j.said = true
+            review_fit(j.e, j.f)
             local v = best_carry(j.e)
             log(string.format("fish carriable after %.1f s; game's pick %s", j.t,
                 if v then string.format("%s (0x%08X)", carry_name(v), v) else "?"))
@@ -730,7 +836,7 @@ vise.on_tick(function(dt: number)
         apply()
     elseif pressed("NUMPAD6") then
         fish = fish % #FISHES + 1
-        say("Fish for Num 9: " .. FISHES[fish][2])
+        say(string.format("Fish %d of %d for Num 9: %s", fish, #FISHES, FISHES[fish][2]))
     elseif pressed("NUMPAD4") then
         value = value % #VALUES + 1
         say("Num + / Num - now change: " .. VALUES[value])
@@ -746,19 +852,7 @@ vise.on_tick(function(dt: number)
         vise.events.emit(EV_POSE_RESET)
         say("Shift and turn: back to the game's own values")
     elseif pressed("NUMPAD0") then
-        -- on (animal lookups only) -> on (every kind of lookup) -> off -> on ...
-        if on and not all_kinds then
-            all_kinds = true
-        elseif on then
-            on, all_kinds = false, false
-        else
-            on = true
-        end
-        vise.events.emit(EV_KINDS, if all_kinds then "all" else "animal")
-        apply()
-        if all_kinds then
-            say("Plugin answers EVERY way the game asks (needs plugin 0.0.3). Pick the fish up again, then sprint")
-        end
+        review_wrong()
     elseif pressed("NUMPAD1") then
         calib_start()
     elseif pressed("NUMPAD8") then
