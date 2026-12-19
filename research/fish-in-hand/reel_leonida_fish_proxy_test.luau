@@ -26,7 +26,10 @@ local GRIPS: { any } = {
     "0x9636C37B92D8F2B4", -- vise-validate: model-hash; beer taken from a cooler
 }
 local grip = 1
--- Where the fish sits on the grip: x, y, z in metres, then pitch, roll, yaw in degrees.
+-- Where the fish sits on the grip: x, y, z in metres, then pitch, roll, yaw in degrees
+-- (shown in degrees, SENT IN RADIANS: v7 sent degrees and every 15 step turned the fish
+-- about 139 degrees, so the game reads the turn in radians, like its headings).
+-- Num 2: hang it nose up by itself (tries turns, keeps the one whose nose points highest).
 -- Num 0 picks the value, Num + and Num - change it; the fish moves at once.
 local OFF = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
 local OFF_NAME = { "x", "y", "z", "pitch", "roll", "yaw" }
@@ -52,7 +55,7 @@ local function player(): string?
 end
 
 local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
-local style = 4
+local style = 1
 local prop: string? = nil
 local fish: string? = nil
 local at: { number }? = nil       -- where the prop was asked for
@@ -65,6 +68,8 @@ local watch, last_state = 0.0, ""
 local fish_at = 0.0               -- seconds since the fish appeared
 local kill = false                -- Num 6
 local repin = 0.0
+local quiet_pin = false
+local hang: { wait: number, n: number, step: number, best: number, improved: boolean, trying: boolean, axis: number, keep: number }? = nil
 local to_body = false             -- Num 5: pin the fish to the player instead of the prop
 
 local function remove_all()
@@ -116,9 +121,54 @@ local function pin()
     if to_body and ped then
         ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, ped, -1, 0.25, 0.05, -0.25, 0, 0, 0, false, false, false, false, 2)
     else
-        ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, OFF[1], OFF[2], OFF[3], OFF[4], OFF[5], OFF[6], false, false, false, false, 2)
+        ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, OFF[1], OFF[2], OFF[3], math.rad(OFF[4]), math.rad(OFF[5]), math.rad(OFF[6]), false, false, false, false, 2)
     end
-    log("fish pinned to " .. (if to_body then "the player" else "the prop") .. ": " .. tostring(ok_a))
+    if not quiet_pin then log("fish pinned to " .. (if to_body then "the player" else "the prop") .. ": " .. tostring(ok_a)) end
+end
+
+-- Num 2: stand still. Tries small turns of each of the three angles and keeps a turn
+-- when the fish's nose points higher, with smaller and smaller steps.
+local function nose_up(): number
+    local f = fish
+    if not f then return -2 end
+    local ok, _, _, fz = pcall(vise.native.call, "ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", f)
+    return if ok and type(fz) == "number" then fz else -2
+end
+local function hang_tick(dt: number)
+    local h = hang
+    if not h then return end
+    h.wait -= dt
+    if h.wait > 0 then return end
+    h.wait = 0.1
+    if h.trying then
+        local got = nose_up()
+        if got > h.best + 0.001 then
+            h.best, h.improved = got, true
+        else
+            OFF[h.axis] = h.keep
+        end
+        h.trying = false
+        h.n += 1
+        if h.n > 6 then
+            h.n = 1
+            if not h.improved then h.step /= 2 end
+            h.improved = false
+            if h.step < 3 or h.best > 0.995 then
+                quiet_pin = false
+                pin()
+                log(string.format("HANG done: nose_up=%.3f OFFSET x=%.2f y=%.2f z=%.2f pitch=%.0f roll=%.0f yaw=%.0f",
+                    h.best, OFF[1], OFF[2], OFF[3], OFF[4], OFF[5], OFF[6]))
+                hang = nil
+                return
+            end
+        end
+    end
+    if h.best < -1.5 then h.best = nose_up() end
+    h.axis = 4 + (h.n - 1) // 2
+    h.keep = OFF[h.axis]
+    OFF[h.axis] = h.keep + (if h.n % 2 == 1 then h.step else -h.step)
+    h.trying = true
+    pin()
 end
 
 local function join()
@@ -263,6 +313,12 @@ vise.on_tick(function(dt: number)
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD3")) == true then
         grip = grip % #GRIPS + 1
         log(string.format("---- grip %d (for the next Num 8) ----", grip))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD2")) == true then
+        if stage == "handed" and fish then
+            quiet_pin = true
+            hang = { wait = 0.0, n = 1, step = 40.0, best = -2.0, improved = false, trying = false, axis = 4, keep = 0.0 }
+            log("HANG: looking for nose up, stand still")
+        end
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD0")) == true then
         off_i = off_i % #OFF + 1
         log("tuning " .. OFF_NAME[off_i])
@@ -277,6 +333,7 @@ vise.on_tick(function(dt: number)
         remove_all()
     end
     stage_tick(dt)
+    hang_tick(dt)
     watch_tick(dt)
 end)
 
@@ -284,4 +341,4 @@ vise.on_unload(function()
     remove_all()
 end)
 
-log("loaded v7: Num 8 fish in my hand, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
+log("loaded v8: Num 8 fish in my hand, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
