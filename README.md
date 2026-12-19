@@ -34,7 +34,7 @@ Keep, sell and cook your catch. Carry a cooler to the lake, store fish on your b
 
 ## Credits
 
-Made by **Jeff ([OSRS-Yought](https://github.com/OSRS-Yought))**, built with **Claude by Anthropic**. Claude writes much of the code, research and docs. Commits and notes say where.
+Made by **Yought ([OSRS-Yought](https://github.com/OSRS-Yought))**, built with **Claude by Anthropic**. Claude writes much of the code, research and docs. Commits and notes say where.
 
 Builds on others' open work. See [NOTICE.md](NOTICE.md):
 - [Leonida Fishing Club](https://github.com/MrCloudy2/leonida-fishing-club) by MrCloudy2: public fishing research (weight formula, hotspots, species override, Store prompt)

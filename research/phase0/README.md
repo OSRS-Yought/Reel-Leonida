@@ -1,6 +1,6 @@
 # Phase 0: catch-flow scouting (2026-12-18)
 
-*Research run by Claude with Jeff playing. Game build 1.0.2.1 on VODKA, VISE 0.9.0.*
+*Research run by Claude with Yought playing. Game build 1.0.2.1 on VODKA, VISE 0.9.0.*
 
 `fishing_scout.luau` is a **read-only** VISE script. It changes nothing in the game and writes `[fishscout]` lines to `vise.log` when the state it watches changes. It was hot-reloaded several times during one session of shore fishing from a pier. The final version is the one in this folder.
 
@@ -38,7 +38,7 @@ The fish's model ID is the low 64 bits of MurmurHash3 x64-128 (seed 0) of its lo
 
 ## Weight
 
-Weights shown on the game's catch card (noted by Jeff): porgy 9 oz; parrotfish 1 lb 1 oz; snapper 5 lb 0 oz and 4 lb 5 oz; permit 16 lb 1 oz, 15 lb 12 oz and 14 lb 14 oz; cobia 13 lb 9 oz.
+Weights shown on the game's catch card (noted by Yought): porgy 9 oz; parrotfish 1 lb 1 oz; snapper 5 lb 0 oz and 4 lb 5 oz; permit 16 lb 1 oz, 15 lb 12 oz and 14 lb 14 oz; cobia 13 lb 9 oz.
 
 - **Physics mass is not weight.** `ENTITY::_GET_ENTITY_MASS` is a per-size-class constant: 1.5 for small fish, 10 for cobia, 100 for permit.
 - **Head-to-tail bone span** sorted the three permits correctly (1.091 m, 1.034 m and 0.927 m in hand), but varied far more than weight would explain (18% vs 8%). Most of the variation is pose. A pose-independent bone-segment test was added at the end of the session but has no data yet.
