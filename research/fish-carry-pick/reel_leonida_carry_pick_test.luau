@@ -828,34 +828,43 @@ local function review_fit(e: string, f: number)
 end
 -- Sway (stiffness research, 2026-12-19). A carried fish is a frozen pose; a carried animal
 -- moves a little as the carrier walks and settles when he stops. The script does that
--- follow-through itself: two damped springs (side to side, and belly to back) are driven by
--- the fish's own acceleration and written as small extra turns onto its tail bones through
--- VISE's pose service, every tick.
+-- follow-through itself: a damped spring is driven by the fish's own acceleration, and the
+-- parts of the body that hang free of the hand are turned a little toward where the spring
+-- says they lag, through VISE's pose service, every tick.
 --
 -- Three things that service needs in VISE 0.9.0, each found the hard way:
 --   * the ped as its ADDRESS (fish-carry's "resolve"; a script handle finds nobody),
 --   * the bone as its INDEX in the skeleton (a name is hashed and never matches),
---   * the turn in the bone's own axes. Measured on the red snapper's skel_tail0: x rolls the
---     tail about its length, +y swings it toward the fish's left fin, +z curls it toward
---     the belly side (away from L x A below).
--- Bone indices differ per species, so each carried fish is asked for its bones by name.
-local SWAY_FREQ = 1.6 -- Hz, the tail's own swing
+--   * the turn in the bone's OWN axes (the service multiplies it on after the bone's turn).
+-- So nothing here assumes how a species' bones are laid out: each tick the bones' model-space
+-- positions and turns are read from the skeleton (docs/re-deep/skeleton-pose-1.0.2.1.md:
+-- 0x30 bytes a bone, turn then position, model-space block after the local one), the wanted
+-- turn is worked out in model space and carried into each bone's own axes.
+-- Two chains run out from the root: tail (skel_tail0..) and front (skel_spine0.., head).
+-- A chain is left alone up to the bone the hand holds; beyond it the bones swing, more
+-- toward the free end.
+local SWAY_FREQ = 1.6 -- Hz, the body's own swing
 local SWAY_DAMP = 0.45 -- damping ratio: under 1 overshoots a little, then settles
-local SWAY_GAIN = 0.07 -- radians of whole-tail bend per m/s2
+local SWAY_GAIN = 0.07 -- radians of whole-chain bend per m/s2
 local SWAY_MAX = math.rad(32)
-local SWAY_BONES = { "skel_tail0", "skel_tail1", "skel_tail2", "skel_tail3", "skel_tail4", "skel_tail5" }
+local SWAY_FRONT = 0.6 -- the front of a fish is stiffer than its tail
+local SWAY_GRIP = 0.11 -- m: a hand this near a chain bone holds the chain there
+type Chain = { bones: { number }, first: number, factor: number }
 local sway_e: string? = nil
 local sway_stage = 0 -- 0 none, 1 waiting for the address, 2 running, 3 given up on this fish
 local sway_ptr: string? = nil
 local sway_hi = ""
-local sway_t = 0
-local sway_tail: { number } = {}
-local sway_ref: { number } = {} -- l fin, r fin, head, tail root
+local sway_chains: { Chain } = {}
+local sway_bones = 0 -- highest bone index used, for the size of the read
+local sway_array = 0 -- address of the bone array
+local sway_posed = 0
 local sway_p: { number }? = nil
 local sway_v = { 0, 0, 0 }
 local sway_a = { 0, 0, 0 }
-local sway_side, sway_side_v, sway_back, sway_back_v = 0, 0, 0, 0
+local sway_s = { 0, 0, 0 } -- the lag, in the fish's model space (radians, as a vector)
+local sway_sv = { 0, 0, 0 }
 local sway_log = 0
+local sway_grip_t = 99
 local function bone_index(e: string, name: string): number
     local okh, h = pcall(vise.anim.hash, name)
     if not okh or type(h) ~= "number" then return -1 end
@@ -868,21 +877,49 @@ local function bone_world(e: string, i: number): { number }?
     if ok and type(x) == "number" and type(y) == "number" and type(z) == "number" then return { x, y, z } end
     return nil
 end
+local function to_model(e: string, x: number, y: number, z: number): { number }?
+    local ok, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", e, x, y, z)
+    if ok and type(lx) == "number" and type(ly) == "number" and type(lz) == "number" then return { lx, ly, lz } end
+    return nil
+end
 local function halves(h: string): (string, string)
     local hb = buffer.fromstring(h)
     return string.format("0x%08x%08x", buffer.readu32(hb, 4), buffer.readu32(hb, 0)), string.format("0x%08x%08x", buffer.readu32(hb, 12), buffer.readu32(hb, 8))
 end
+local function named_chain(e: string, names: { string }): { number }
+    local out: { number } = {}
+    for _, name in names do
+        local i = bone_index(e, name)
+        if i >= 0 and i < 80 then
+            table.insert(out, i)
+            sway_bones = math.max(sway_bones, i)
+        end
+    end
+    return out
+end
 vise.events.on(EV_RESOLVED, function(payload: any)
     if type(payload) ~= "table" or payload.hi ~= sway_hi or sway_stage ~= 1 then return end
-    if payload.ok == true and type(payload.ped) == "string" then
-        sway_ptr = payload.ped
-        sway_stage = 2
-        table.insert(out_lines, string.format("sw on: ped %s, %d tail bones (%s), refs %s", tostring(payload.ped), #sway_tail,
-            table.concat(sway_tail, " "), table.concat(sway_ref, " ")))
-    else
-        sway_stage = 3
-        table.insert(out_lines, "sw off: no address (" .. tostring(payload.reason) .. ")")
+    local why = tostring(payload.reason)
+    if payload.ok == true and type(payload.ped) == "string" and type(payload.skeleton) == "string" then
+        local okr, head = pcall(function() return vise.memory.read(payload.skeleton, 0x1DC) end)
+        if okr and head then
+            sway_array = buffer.readu32(head, 0) + buffer.readu32(head, 4) * 4294967296
+            sway_posed = buffer.readu32(head, 0x1D8)
+            if sway_array > 0x10000 and sway_posed > sway_bones and sway_posed < 400 then
+                sway_ptr = payload.ped
+                sway_stage = 2
+                local parts = {}
+                for _, c in sway_chains do table.insert(parts, table.concat(c.bones, " ")) end
+                table.insert(out_lines, string.format("sw on: ped %s, posed %d, chains [%s]", tostring(payload.ped), sway_posed, table.concat(parts, "] [")))
+                return
+            end
+            why = string.format("skeleton layout (array %x, posed %d, bones to %d)", sway_array, sway_posed, sway_bones)
+        else
+            why = "skeleton unreadable"
+        end
     end
+    sway_stage = 3
+    table.insert(out_lines, "sw off: " .. why)
 end)
 local function sway_stop()
     if sway_ptr then
@@ -890,88 +927,166 @@ local function sway_stop()
         pcall(function() return vise.anim.pose.clear(ptr) end)
     end
     sway_e, sway_ptr, sway_stage, sway_p = nil, nil, 0, nil
-    sway_side, sway_side_v, sway_back, sway_back_v = 0, 0, 0, 0
+    sway_s, sway_sv = { 0, 0, 0 }, { 0, 0, 0 }
+    sway_grip_t = 99
 end
-local function spring(x: number, v: number, drive: number, dt: number): (number, number)
-    local w = 2 * math.pi * SWAY_FREQ
-    v += (-w * w * x - 2 * SWAY_DAMP * w * v + w * w * drive) * dt
-    x = math.clamp(x + v * dt, -SWAY_MAX, SWAY_MAX)
-    return x, v
+-- Where the hands hold: the ring of thumb and index finger of each hand, in the fish's model
+-- space. A chain is held at the last of its bones that a ring is near.
+local function sway_grip(e: string, ped: string, pos: { { number } })
+    local rings: { { number } } = {}
+    for _, base in { 120, 328 } do
+        local sx, sy, sz, n = 0, 0, 0, 0
+        for _, i in { 0, 1, 2, 5, 6, 7, 8 } do
+            local w = bone_world(ped, base + i)
+            if w then sx, sy, sz, n = sx + w[1], sy + w[2], sz + w[3], n + 1 end
+        end
+        if n > 0 then
+            local m = to_model(e, sx / n, sy / n, sz / n)
+            if m then table.insert(rings, m) end
+        end
+    end
+    local line = "sw grip:"
+    for _, c in sway_chains do
+        c.first = 1
+        for j, bone in c.bones do
+            local q = pos[bone]
+            for _, r in rings do
+                if q and math.sqrt((q[1] - r[1]) ^ 2 + (q[2] - r[2]) ^ 2 + (q[3] - r[3]) ^ 2) < SWAY_GRIP then c.first = j + 1 end
+            end
+        end
+        line ..= string.format(" free from %d of %d", c.first, #c.bones)
+    end
+    if sway_log < 0 then table.insert(out_lines, line) end
 end
-local function sway_step(dt: number, e: string?)
+local function sway_step(dt: number, ped: string, e: string?)
     if e == nil or not valid(e) then
         if sway_e then sway_stop() end
         return
     end
     if e ~= sway_e then
         sway_stop()
-        sway_e, sway_t = e, 0
-        sway_tail = {}
-        for _, name in SWAY_BONES do
-            local i = bone_index(e, name)
-            if i >= 0 then table.insert(sway_tail, i) end
-        end
-        sway_ref = { bone_index(e, "skel_l_fin1"), bone_index(e, "skel_r_fin1"), bone_index(e, "skel_head"), bone_index(e, "skel_tail0") }
+        sway_e, sway_bones = e, 0
+        local tail, front = {}, {}
+        for n = 0, 15 do table.insert(tail, "skel_tail" .. n) end
+        for n = 0, 15 do table.insert(front, "skel_spine" .. n) end
+        for n = 0, 3 do table.insert(front, "skel_neck" .. n) end
+        table.insert(front, "skel_head")
+        sway_chains = {
+            { bones = named_chain(e, tail), first = 1, factor = 1 },
+            { bones = named_chain(e, front), first = 1, factor = SWAY_FRONT },
+        }
         local okp, avail = pcall(function() return vise.anim.pose.is_available() end)
-        if #sway_tail < 2 or math.min(sway_ref[1], sway_ref[2], sway_ref[3], sway_ref[4]) < 0 or not (okp and avail) then
+        if #sway_chains[1].bones + #sway_chains[2].bones < 2 or not (okp and avail) then
             sway_stage = 3
-            table.insert(out_lines, string.format("sw off: %d tail bones, refs %s, pose service %s", #sway_tail, table.concat(sway_ref, " "), tostring(avail)))
+            table.insert(out_lines, string.format("sw off: %d tail and %d front bones, pose service %s", #sway_chains[1].bones, #sway_chains[2].bones, tostring(avail)))
             return
         end
         local lo, hi = halves(e)
-        sway_hi, sway_stage = hi, 1
+        sway_hi, sway_stage, sway_log = hi, 1, -1
         vise.events.emit(EV_RESOLVE, lo .. " " .. hi)
         return
     end
     if sway_stage ~= 2 then return end
     local ptr = sway_ptr :: string
     dt = math.clamp(dt, 0.001, 0.05)
-    local lf, rf, hd, tl = bone_world(e, sway_ref[1]), bone_world(e, sway_ref[2]), bone_world(e, sway_ref[3]), bone_world(e, sway_ref[4])
-    if not (lf and rf and hd and tl) then return end
-    -- The fish's own axes in the world: L toward its left fin, A from head to tail root.
-    local lx, ly, lz = lf[1] - rf[1], lf[2] - rf[2], lf[3] - rf[3]
-    local ll = math.sqrt(lx * lx + ly * ly + lz * lz)
-    local ax, ay, az = tl[1] - hd[1], tl[2] - hd[2], tl[3] - hd[3]
-    local al = math.sqrt(ax * ax + ay * ay + az * az)
-    if ll < 0.001 or al < 0.001 then return end
-    lx, ly, lz, ax, ay, az = lx / ll, ly / ll, lz / ll, ax / al, ay / al, az / al
-    local dx, dy, dz = ly * az - lz * ay, lz * ax - lx * az, lx * ay - ly * ax
-    -- Acceleration of the fish (at its head, which the tail turns leave alone), smoothed twice.
+    -- Every bone's model-space turn and position, in one read.
+    local okr, block = pcall(function() return vise.memory.read(sway_array + (sway_posed + 1) * 0x30, (sway_bones + 1) * 0x30) end)
+    if not okr or not block then return end
+    local pos: { { number } } = {}
+    for _, c in sway_chains do
+        for _, bone in c.bones do
+            local o = bone * 0x30
+            pos[bone] = { buffer.readf32(block, o + 16), buffer.readf32(block, o + 20), buffer.readf32(block, o + 24) }
+        end
+    end
+    -- Acceleration of the fish's root in the world, smoothed twice, then in model space.
+    local root = bone_world(e, 0)
+    if not root then return end
     local p = sway_p
-    sway_p = hd
+    sway_p = root
     if p == nil then return end
     local k1, k2 = math.min(1, dt * 14), math.min(1, dt * 10)
-    local acc = { 0, 0, 0 }
     for i = 1, 3 do
-        local v = (hd[i] - p[i]) / dt
+        local v = (root[i] - p[i]) / dt
         local nv = sway_v[i] + (v - sway_v[i]) * k1
-        acc[i] = math.clamp((nv - sway_v[i]) / dt, -12, 12)
+        local acc = math.clamp((nv - sway_v[i]) / dt, -12, 12)
         sway_v[i] = nv
-        sway_a[i] += (acc[i] - sway_a[i]) * k2
+        sway_a[i] += (acc - sway_a[i]) * k2
     end
-    -- The tail lags: pushed toward +L it swings to -L (a -y turn); pushed toward +D (L x A)
-    -- it swings to -D (a +z turn).
-    local a_side = sway_a[1] * lx + sway_a[2] * ly + sway_a[3] * lz
-    local a_back = sway_a[1] * dx + sway_a[2] * dy + sway_a[3] * dz
-    sway_side, sway_side_v = spring(sway_side, sway_side_v, -SWAY_GAIN * a_side, dt)
-    sway_back, sway_back_v = spring(sway_back, sway_back_v, SWAY_GAIN * a_back, dt)
-    -- Spread over the tail bones, more toward the tip.
-    local n = #sway_tail
-    local total = n * (n + 1) / 2
-    for j, bone in sway_tail do
-        local share = j / total
-        local hy, hz = sway_side * share / 2, sway_back * share / 2
-        local sy, cy, sz, cz = math.sin(hy), math.cos(hy), math.sin(hz), math.cos(hz)
-        -- q = turn about y, then about z (both small): (0, sy, 0, cy) * (0, 0, sz, cz)
-        local q = { x = sy * sz, y = sy * cz, z = cy * sz, w = cy * cz }
-        pcall(function() return vise.anim.pose.set(ptr, bone, { rot = q, additive = true, weight = 1, ttl = 500 }) end)
+    local m0 = to_model(e, root[1], root[2], root[3])
+    local m1 = to_model(e, root[1] + sway_a[1], root[2] + sway_a[2], root[3] + sway_a[3])
+    if not (m0 and m1) then return end
+    sway_grip_t += dt
+    if sway_grip_t > 1 then
+        sway_grip_t = 0
+        sway_grip(e, ped, pos)
+        if sway_log < 0 then
+            -- Once per fish: does the skeleton's model space agree with the entity's own?
+            local last = sway_chains[1].bones[#sway_chains[1].bones] or sway_chains[2].bones[1]
+            local w = bone_world(e, last)
+            local mm = if w then to_model(e, w[1], w[2], w[3]) else nil
+            local q = pos[last]
+            if mm and q then
+                table.insert(out_lines, string.format("sw check bone %d: skeleton %.3f,%.3f,%.3f entity %.3f,%.3f,%.3f", last, q[1], q[2], q[3], mm[1], mm[2], mm[3]))
+            end
+            sway_log = 0
+        end
     end
-    sway_t += dt
+    -- The lag: a spring toward -gain * acceleration.
+    local w = 2 * math.pi * SWAY_FREQ
+    local len = 0
+    for i = 1, 3 do
+        local drive = -SWAY_GAIN * (m1[i] - m0[i])
+        sway_sv[i] += (-w * w * sway_s[i] - 2 * SWAY_DAMP * w * sway_sv[i] + w * w * drive) * dt
+        sway_s[i] += sway_sv[i] * dt
+        len += sway_s[i] ^ 2
+    end
+    len = math.sqrt(len)
+    if len > SWAY_MAX then
+        for i = 1, 3 do sway_s[i] *= SWAY_MAX / len end
+    end
+    for _, c in sway_chains do
+        local n = #c.bones - c.first + 1
+        if n < 1 then continue end
+        local total = n * (n + 1) / 2
+        for j = c.first, #c.bones do
+            local bone = c.bones[j]
+            local here = pos[bone]
+            -- u: along the chain toward its free end.
+            local to = if j < #c.bones then pos[c.bones[j + 1]] else here
+            local from = if j < #c.bones then here else pos[c.bones[j - 1] or bone]
+            local ux, uy, uz = to[1] - from[1], to[2] - from[2], to[3] - from[3]
+            local ul = math.sqrt(ux * ux + uy * uy + uz * uz)
+            if ul < 0.0005 then continue end
+            ux, uy, uz = ux / ul, uy / ul, uz / ul
+            local share = c.factor * (j - c.first + 1) / total
+            -- Turn about u x s swings u toward s.
+            local wx = (uy * sway_s[3] - uz * sway_s[2]) * share
+            local wy = (uz * sway_s[1] - ux * sway_s[3]) * share
+            local wz = (ux * sway_s[2] - uy * sway_s[1]) * share
+            -- Into the bone's own axes: v' = conj(q) v q.
+            local o = bone * 0x30
+            local qx, qy, qz, qw = buffer.readf32(block, o), buffer.readf32(block, o + 4), buffer.readf32(block, o + 8), buffer.readf32(block, o + 12)
+            local tx, ty, tz = 2 * (wy * qz - wz * qy), 2 * (wz * qx - wx * qz), 2 * (wx * qy - wy * qx)
+            local bx = wx + qw * tx + (ty * qz - tz * qy)
+            local by = wy + qw * ty + (tz * qx - tx * qz)
+            local bz = wz + qw * tz + (tx * qy - ty * qx)
+            local ang = math.sqrt(bx * bx + by * by + bz * bz)
+            local q
+            if ang < 0.00001 then
+                q = { x = 0, y = 0, z = 0, w = 1 }
+            else
+                local sn = math.sin(ang / 2) / ang
+                q = { x = bx * sn, y = by * sn, z = bz * sn, w = math.cos(ang / 2) }
+            end
+            pcall(function() return vise.anim.pose.set(ptr, bone, { rot = q, additive = true, weight = 1, ttl = 500 }) end)
+        end
+    end
     sway_log += dt
     if sway_log > 1.5 and #out_lines < 8 then
         sway_log = 0
-        table.insert(out_lines, string.format("sw side %.1f deg back %.1f deg | acc side %.2f back %.2f |v| %.2f", math.deg(sway_side), math.deg(sway_back),
-            a_side, a_back, math.sqrt(sway_v[1] ^ 2 + sway_v[2] ^ 2 + sway_v[3] ^ 2)))
+        table.insert(out_lines, string.format("sw lag %.1f %.1f %.1f deg | acc %.2f %.2f %.2f", math.deg(sway_s[1]), math.deg(sway_s[2]), math.deg(sway_s[3]),
+            m1[1] - m0[1], m1[2] - m0[2], m1[3] - m0[3]))
     end
 end
 
@@ -1071,7 +1186,7 @@ local function watch(dt: number)
         grip_snapshot(ped, held)
     end
     swing(dt, if carrying then held else nil)
-    sway_step(dt, if carrying and carry_t > 1.5 then held else nil)
+    sway_step(dt, ped, if carrying and carry_t > 1.5 then held else nil)
     if carrying and watch_fish == nil then watch_fish = held end
     if watch_fish == nil then watch_fish = last_fish end
     local f = watch_fish
