@@ -29,7 +29,7 @@ local function player(): string?
     return if ok and valid(ped) then ped else nil
 end
 
-local director = NpcDirector.new()
+local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
 local style = 1
 local fish: string? = nil
 local waiting = false
