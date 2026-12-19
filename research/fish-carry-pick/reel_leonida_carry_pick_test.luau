@@ -648,19 +648,27 @@ local calib: { step: number, base: { number }, a: number }? = nil
 local carry_t = 0
 local carry_measured = false
 -- Which pose slot serves which hand, measured on the rat hold with a gar in each hand:
--- slot 0 = RIGHT hand, slot 1 = LEFT hand (the newest fish is always in the left hand). A
--- sideways move toward the middle of the fist has to be mirrored, so it is given per slot.
--- Rat hold, measured: the fish sits 3 cm toward the body from the left fist's middle and
--- 1 to 2 cm toward the body from the right one's.
-local SLOT_X: { [number]: { [number]: number } } = {
-    [0x7118F0A1] = { [0] = 0.02, [1] = -0.03 },
+-- slot 0 = RIGHT hand, slot 1 = LEFT hand (the newest fish is always in the left hand).
+-- Anything sideways has to be mirrored between the hands, so it is given per slot and
+-- added to the pose: { x, y, z, turn x, turn y, turn z }.
+-- Rat hold, measured on the left hand: the hollow of the fist runs along the knuckles,
+-- level, from front-inside to back-outside (about 45 degrees), centre 5 cm forward and 7 cm
+-- below the wrist bone. A gar pointing straight ahead crosses that hollow at about 50
+-- degrees, so the fingers cut through its neck. TEST: turn the fish 45 degrees inward so
+-- it lies along the hollow; the x/y parts keep the gar's neck (12 cm ahead of its origin)
+-- where it was. The numbers are for the gar only.
+local SLOT_ADD: { [number]: { [number]: { number } } } = {
+    [0x7118F0A1] = {
+        [0] = { 0.02 + 0.09, 0.04, 0, 0, 0, 45 },
+        [1] = { -0.03 - 0.09, 0.04, 0, 0, 0, -45 },
+    },
 }
 local function send_pose(a: number, v: { number })
-    local sx = SLOT_X[a]
+    local add = SLOT_ADD[a]
     for slot = 0, SLOTS - 1 do
-        local x = v[1] + (if sx and sx[slot] then sx[slot] else 0)
+        local d = (if add then add[slot] else nil) or { 0, 0, 0, 0, 0, 0 }
         vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
-            x, v[2], v[3], v[4], v[5], v[6]))
+            v[1] + d[1], v[2] + d[2], v[3] + d[3], v[4] + d[4], v[5] + d[5], v[6] + d[6]))
     end
 end
 local function calib_start()
