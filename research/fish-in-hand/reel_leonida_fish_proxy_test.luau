@@ -6,7 +6,7 @@
 -- to that prop. The game then draws its own THROW / DROP / PUT DOWN for the prop.
 --
 -- Num 8: fish in my hand (through the small prop).
--- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder).
+-- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder, 4 beer).
 -- Num 4: hide or show the small prop (shown at first, to see what happens).
 -- Num 5: pin the fish to the player instead of to the prop (for the next Num 8).
 -- Num 7: remove everything.
@@ -16,7 +16,9 @@ local NpcDirector = require("npc_director")
 
 local FISH = "0xC70D3751ADB2F360" -- vise-validate: model-hash; Atlantic Spanish mackerel
 local PROP = "prop_am_fishing_rod_hook_01a"   -- round 1 used prop_am_baits_frozen_01a: that is a shop freezer
-local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C }
+-- Style 4: what _GET_CURRENT_OPTIMAL_CARRY_CONFIG answered for a beer in the hand
+-- (2026-12-18). Whether that answer is usable as a style here is the question.
+local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C, 0x89406FF3 }
 local NONE = string.rep("\0", 16)
 local ATTACH_SIG = "h,h,i32,v3,v3,b,b,b,b,i32->"
 
@@ -97,6 +99,10 @@ local function join()
         ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, 0, 0, 0, 0, 0, 0, false, false, false, false, 2)
     end
     log("fish pinned to " .. (if to_body then "the player" else "the prop"))
+    if ped then
+        local _, loaded = pcall(vise.native.call, "TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", STYLES[style], ped)
+        log(string.format("style 0x%08X loaded=%s", STYLES[style], tostring(loaded)))
+    end
     local ok1 = native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", p, 0, true)
     local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", p, STYLES[style], NONE, 0, 0)
     log(string.format("fish pinned to the prop: %s; prop made carriable: %s %s", tostring(ok_a), tostring(ok1), tostring(ok2)))
@@ -224,4 +230,4 @@ vise.on_unload(function()
     remove_all()
 end)
 
-log("loaded: Num 8 fish in my hand, Num 9 next style (3), Num 4 hide the prop, Num 7 remove")
+log("loaded: Num 8 fish in my hand, Num 9 next style (4), Num 4 hide the prop, Num 7 remove")
