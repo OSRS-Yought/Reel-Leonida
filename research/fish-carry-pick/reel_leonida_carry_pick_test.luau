@@ -21,7 +21,8 @@
 --   Num .: every changed carry back to the game's own values.
 -- Num 8: asks the game which carry it would use for the last fish right now (shown on the
 --        subtitle line: it should name the current choice).
--- Num 0: plugin answer off / on (off = the game's own choice, the shoulder carry).
+-- Num 0: plugin answer: animal lookups only / every kind of lookup / off (off = the game's
+--        own choice, the shoulder carry).
 -- Num 7: remove what this test made.
 -- The choice is shown on the subtitle line. Log lines start with [reel-pick].
 
@@ -263,6 +264,8 @@ local FLAGS = { 1, 2, 3, 4, 8, 9, 10, 25, 32 }
 
 local EV_SET = "reel_leonida.fish_carry.set"
 local EV_CLEAR = "reel_leonida.fish_carry.clear"
+local EV_KINDS = "reel_leonida.fish_carry.kinds"
+local all_kinds = false
 local EV_QUERY = "reel_leonida.fish_carry.query"
 local EV_STATUS = "reel_leonida.fish_carry.status"
 local EV_POSE = "reel_leonida.fish_carry.pose"
@@ -499,8 +502,19 @@ vise.on_tick(function(dt: number)
         vise.events.emit(EV_POSE_RESET)
         say("Shift and turn: back to the game's own values")
     elseif pressed("NUMPAD0") then
-        on = not on
+        -- on (animal lookups only) -> on (every kind of lookup) -> off -> on ...
+        if on and not all_kinds then
+            all_kinds = true
+        elseif on then
+            on, all_kinds = false, false
+        else
+            on = true
+        end
+        vise.events.emit(EV_KINDS, if all_kinds then "all" else "animal")
         apply()
+        if all_kinds then
+            say("Plugin answers EVERY way the game asks (needs plugin 0.0.3). Pick the fish up again, then sprint")
+        end
     elseif pressed("NUMPAD8") then
         ask_game()
     elseif pressed("NUMPAD7") then
@@ -511,6 +525,7 @@ end)
 vise.on_unload(function()
     remove_all()
     pcall(vise.events.emit, EV_CLEAR, "all")
+    pcall(vise.events.emit, EV_KINDS, "animal")
     pcall(vise.events.emit, EV_POSE_RESET)
 end)
 

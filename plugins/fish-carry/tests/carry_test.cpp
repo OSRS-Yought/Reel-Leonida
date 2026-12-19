@@ -232,6 +232,31 @@ struct FakeMemory final : fishcarry::Memory {
 
 constexpr uint32_t kCaimanSet = 0x66EB7C7Du, kBobcatSet = 0xE4520714u;
 
+void test_kinds_and_asks()
+{
+    FakeGame game;
+    fishcarry::Carry carry{game};
+    CHECK(carry.set(kMackerel, kIguanaCarry));
+    uint32_t out = 0;
+    CHECK(!carry.lookup(kMackerel, 0, &out));          // props kind: the game answers
+    carry.note(kMackerel, 0, false, true, 0x89406FF3u);
+    carry.note(kMackerel, 0, false, true, 0x89406FF3u); // same ask: logged once
+    carry.note(kSnapper, 0, false, true, 0x89406FF3u);  // not a named model: ignored
+    carry.note(kMackerel, 2, true, false, 0);
+    const std::size_t before = game.logs.size();
+    carry.tick(0.016);
+    CHECK(game.logs.size() == before + 2);
+    CHECK(has(game.logs[before], "kind 0 alt 0 about a fish -> found 0x89406FF3"));
+    CHECK(has(game.logs[before + 1], "kind 2 alt 1 about a fish -> not found 0x00000000"));
+    carry.tick(0.016);
+    CHECK(game.logs.size() == before + 2);
+    carry.set_all_kinds(true);
+    CHECK(carry.lookup(kMackerel, 0, &out) && out == kIguanaCarry);
+    CHECK(!carry.lookup(kSnapper, 0, &out));
+    carry.set_all_kinds(false);
+    CHECK(!carry.lookup(kMackerel, 0, &out));
+}
+
 void test_parse_pose()
 {
     fishcarry::PoseRequest r;
@@ -329,6 +354,7 @@ int main()
     test_set_installs_hook_once_and_answers();
     test_refusals();
     test_hook_retry();
+    test_kinds_and_asks();
     test_parse_pose();
     test_pose_writes_and_restores();
     test_pose_refusals();

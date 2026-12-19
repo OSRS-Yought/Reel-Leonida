@@ -29,7 +29,7 @@
 
 namespace fishcarry {
 
-inline constexpr const char* kVersion = "0.0.2-research";
+inline constexpr const char* kVersion = "0.0.3-research";
 
 // The one game build this was read from: GTA VI 1.0.2.1, game_scarlett_master.exe.
 inline constexpr uint64_t kImageSize = 184995840ull;
@@ -53,7 +53,10 @@ inline constexpr const char* kEventClear = "reel_leonida.fish_carry.clear";
 inline constexpr const char* kEventQuery = "reel_leonida.fish_carry.query";
 inline constexpr const char* kEventStatus = "reel_leonida.fish_carry.status";
 
+inline constexpr const char* kEventKinds = "reel_leonida.fish_carry.kinds";
+
 inline constexpr std::size_t kMaxRows = 64;
+inline constexpr std::size_t kMaxAsks = 16;
 inline constexpr double kHookRetrySeconds = 1.0;
 inline constexpr int kHookRetries = 10;
 
@@ -190,12 +193,44 @@ public:
     // Called by the hook, on any thread. True = answered here; false = ask the game.
     [[nodiscard]] bool lookup(uint64_t model, uint32_t kind, uint32_t* out) noexcept
     {
-        if (kind != kKindAnimal || !hooked_.load(std::memory_order_acquire))
+        if (!hooked_.load(std::memory_order_acquire))
+            return false;
+        if (kind != kKindAnimal && !all_kinds_.load(std::memory_order_relaxed))
             return false;
         if (!rows_.find(model, out))
             return false;
         hits_.fetch_add(1, std::memory_order_relaxed);
         return true;
+    }
+
+    // Called by the hook, on any thread, after the GAME answered a lookup. Remembers each
+    // different way the game asked about a model this plugin has a row for (research: a
+    // sprint or a jump makes the game pick another carry). tick() writes them to the log.
+    void note(uint64_t model, uint32_t kind, bool alt, bool found, uint32_t config) noexcept
+    {
+        uint32_t ours = 0;
+        if (!hooked_.load(std::memory_order_acquire) || !rows_.find(model, &ours))
+            return;
+        const uint64_t key = (1ull << 63) | (static_cast<uint64_t>(kind & 0xFFFFu) << 40) |
+                             (alt ? 1ull << 33 : 0) | (found ? 1ull << 32 : 0) | config;
+        for (std::size_t i = 0; i < kMaxAsks; ++i) {
+            uint64_t seen = asks_[i].load(std::memory_order_acquire);
+            if (seen == 0 && asks_[i].compare_exchange_strong(seen, key)) {
+                asked_.fetch_add(1, std::memory_order_release);
+                return;
+            }
+            if (seen == key)
+                return;
+        }
+    }
+
+    // Script thread. True = answer every kind of lookup for a named model, not only the
+    // animal kind (research).
+    void set_all_kinds(bool all) noexcept
+    {
+        all_kinds_.store(all, std::memory_order_relaxed);
+        game_->log(false, all ? "fish-carry: answering every kind of lookup"
+                              : "fish-carry: answering the animal kind only");
     }
 
     // Script thread. Makes the game carry `model` the way `config` says.
@@ -247,6 +282,7 @@ public:
 
     void tick(double dt_seconds) noexcept
     {
+        report_asks();
         if (!waiting_ || off_)
             return;
         retry_wait_ -= (dt_seconds > 0.0 && dt_seconds < 60.0) ? dt_seconds : 0.0;
@@ -276,6 +312,24 @@ public:
     }
 
 private:
+    void report_asks() noexcept
+    {
+        const std::size_t have = asked_.load(std::memory_order_acquire);
+        for (; reported_ < have && reported_ < kMaxAsks; ++reported_) {
+            const uint64_t a = asks_[reported_].load(std::memory_order_acquire);
+            if (a == 0)
+                return; // being written just now: next tick
+            char line[128];
+            std::snprintf(line, sizeof line,
+                          "fish-carry: the game asked kind %u alt %u about a fish -> %s 0x%08X",
+                          static_cast<unsigned>((a >> 40) & 0xFFFFu),
+                          static_cast<unsigned>((a >> 33) & 1u),
+                          ((a >> 32) & 1u) ? "found" : "not found",
+                          static_cast<unsigned>(a & 0xFFFFFFFFu));
+            game_->log(false, line);
+        }
+    }
+
     void try_hook() noexcept
     {
         switch (game_->install_hook()) {
@@ -309,6 +363,10 @@ private:
     Rows rows_;
     std::atomic<bool> hooked_{false};
     std::atomic<uint64_t> hits_{0};
+    std::atomic<bool> all_kinds_{false};
+    std::atomic<uint64_t> asks_[kMaxAsks]{};
+    std::atomic<std::size_t> asked_{0};
+    std::size_t reported_ = 0;
     bool waiting_ = false, off_ = false;
     int retries_ = 0;
     double retry_wait_ = 0.0;

@@ -171,14 +171,16 @@ private:
 HostGame g_game;
 fishcarry::Carry g_carry{g_game};
 fishcarry::Pose g_pose;
-vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{}, g_pose_set{}, g_pose_reset{};
+vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{}, g_pose_set{}, g_pose_reset{}, g_kinds{};
 
 // Runs on whichever game thread asks, outside VISE's fault guard: keep it this small.
 bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt)
 {
     if (out_config && g_carry.lookup(model, kind, out_config))
         return true;
-    return g_original(manager, out_config, model, kind, alt);
+    const bool found = g_original(manager, out_config, model, kind, alt);
+    g_carry.note(model, kind, alt, found, out_config ? *out_config : 0);
+    return found;
 }
 
 void VISE_CALL on_tick(void*, double dt_seconds) { g_carry.tick(dt_seconds); }
@@ -209,6 +211,13 @@ void VISE_CALL on_clear(void*, vise_str_view_t, vise_str_view_t payload)
         g_carry.clear(model);
     else
         g_carry.clear_all();
+}
+
+// Payload containing "all" = answer every kind of lookup; anything else = animals only.
+void VISE_CALL on_kinds(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    const std::string_view text = payload.data ? std::string_view{payload.data, payload.len} : "";
+    g_carry.set_all_kinds(text.find("all") != std::string_view::npos);
 }
 
 void VISE_CALL on_query(void*, vise_str_view_t, vise_str_view_t) { g_carry.publish_status(); }
@@ -265,6 +274,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_kinds)) host->unsubscribe_event(host->ctx, g_kinds);
     if (vise_handle_valid(g_pose_reset)) host->unsubscribe_event(host->ctx, g_pose_reset);
     if (vise_handle_valid(g_pose_set)) host->unsubscribe_event(host->ctx, g_pose_set);
     if (vise_handle_valid(g_query)) host->unsubscribe_event(host->ctx, g_query);
@@ -307,6 +317,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view(fishcarry::kEventPoseReset), &on_pose_reset,
                                        nullptr, &g_pose_reset);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view(fishcarry::kEventKinds), &on_kinds, nullptr,
+                                       &g_kinds);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
