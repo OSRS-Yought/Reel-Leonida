@@ -144,7 +144,7 @@ local function p2_second()
     end
 end
 
--- Raw state once a second while a prompt is up, and every Shift press, so a press the
+-- Raw state once a second while a prompt is up, and every Shift or pad A press, so a press the
 -- game does not report can be told apart from a prompt that is not really there.
 local p2_state_wait = 0.0
 local function p2_raw(id: number?): string
@@ -154,14 +154,16 @@ local function p2_raw(id: number?): string
 end
 local function p2_state(dt: number)
     if not prompt_a and not prompt_b then return end
-    local shift = vise.input.just_pressed("SHIFT")
+    local key = vise.input.just_pressed("SHIFT")
+    local ok_pad, pad = pcall(vise.input.pad_just_pressed, "A")
+    local shift = key or (ok_pad and pad == true)
     p2_state_wait -= dt
     if not shift and p2_state_wait > 0 then return end
     p2_state_wait = 1.0
     local ok_b, b_pressed, b_why = false, nil, nil
     if prompt_b then ok_b, b_pressed, b_why = pcall(vise.gameui.prompt_pressed, prompt_b) end
     log(string.format("P2 state%s: A completed=%s  B raw=%s gameui_pressed=%s %s",
-        if shift then " (SHIFT just pressed)" else "", p2_raw(prompt_a), p2_raw(prompt_b),
+        if shift then (if key then " (SHIFT just pressed)" else " (pad A just pressed)") else "", p2_raw(prompt_a), p2_raw(prompt_b),
         tostring(if ok_b then b_pressed else "n/a"), tostring(b_why or "")))
 end
 
