@@ -57,7 +57,7 @@ scripts/
     inventory/fish.luau                one fish record, weight text                         (Task 3)
     inventory/cooler.luau              container with a capacity                            (Task 3)
     economy/price.luau                 price of one fish                                    (Task 5)
-    economy/market.luau                per-species multiplier, recovery, wanted             (Task 5)
+    economy/market.luau                per-category demand, recovery, wanted fish          (Task 5)
     economy/sell.luau                  quote and commit a sale                              (Task 6)
     persist/save.luau                  text format, version, migration                      (Task 7)
     persist/store.luau                 story-save or vise.storage backend, load detection   (Task 8)
@@ -88,7 +88,7 @@ export type Fish = {
 export type State = {
     version: number,
     cooler: { capacity: number, fish: { Fish } },
-    market: { last_day: number, mult: { [string]: number } },   -- only species whose mult ~= 1
+    market: { last_day: number, mult: { [string]: number } },   -- keys "salt" and "fresh", only when ~= 1
 }
 ```
 
@@ -101,10 +101,11 @@ export type State = {
 | `POLL_EVERY` | 0.1 | seconds between catch polls |
 | `SIZE_BONUS` | 0.5 | extra price per lb at the top of a species' range |
 | `DEFAULT_PRICE_PER_LB` | 8 | species with no price yet |
-| `FLOOD_STEP` | 0.05 | multiplier lost per fish sold |
+| `FLOOD_STEP` | 0.02 | multiplier a category (saltwater or freshwater) loses per fish sold |
 | `RECOVER_PER_DAY` | 0.15 | multiplier regained per in-game day |
 | `MULT_MIN`, `MULT_MAX` | 0.5, 2.0 | clamp (design §7.4) |
 | `WANTED_COUNT`, `WANTED_BONUS` | 2, 1.5 | wanted species per day and their bonus |
+| `DEMAND_HIGH`, `DEMAND_MEDIUM` | 0.9, 0.7 | category multiplier at or above which demand reads `HIGH`, `MEDIUM`; below is `LOW` |
 | `BUYER_NEAR`, `BUYER_FAR` | 60, 120 | metres at which a spawned buyer appears and is removed |
 | `FOCUS_GRACE` | 6.0 | seconds the SELL FISH row stays after the player stops facing a buyer |
 | `MAX_DAY_JUMP` | 30 | most days the market advances in one step |
@@ -120,7 +121,7 @@ Six play sessions, matching the design's 4–6 estimate. For each round Claude c
 | **1. Probe** | 1 | 20 min, steps in Task 1 | Each of the seven unknowns has a yes or no in the log |
 | **2. Keep or release** | 4, 9, 10 | Catch 5 fish. Keep 3, release 2. Do it once with fish-tap installed and once without | 3 records with the right species; with fish-tap the card's weight equals the game's card to the ounce; without it every weight shows `≈`; you can walk, cast and catch again after each keep |
 | **3. Cooler and saves** | 8, 10 | Open the cooler screen. Keep fish until full. Save, quit, start, load. Then load a save from before the session | Screen lists every fish; a full cooler refuses a keep with a clear prompt; fish survive quit and load; the older save shows its own (emptier) cooler |
-| **4. Selling** | 6, 11 | Find the buyer blips on the map. At each, hold the focus button (LT) on the buyer and choose SELL FISH (X). Then focus a passer-by. Note wallet before and after | Blips show with buyer names; buyers have a SELL FISH row beside their own rows and nobody else has one; wallet rises by exactly the quoted total; sold fish leave the cooler; a second same-species fish quotes lower |
+| **4. Selling** | 6, 11 | Find the buyer blips on the map. At each, hold the focus button (LT) on the buyer and choose SELL FISH (X). Then focus a passer-by. Note wallet before and after | Blips show with buyer names; buyers have a SELL FISH row beside their own rows and nobody else has one; wallet rises by exactly the quoted total; sold fish leave the cooler; a second fish of the same water (saltwater or freshwater) quotes lower |
 | **5. Market, missions, long session** | 12 | Sleep two in-game days and recheck prices. Start a mission while holding a rod. Then fish for 60+ minutes with your other mods on | Prices recover toward normal; wanted species show a bonus; nothing of ours appears during the mission; no `[reel]` errors, no FPS drop you can feel |
 | **6. Release candidate** | 13 | Install from the release zip by following the README on a clean `scripts\` copy, play 15 minutes, then uninstall by deleting the listed files | README steps work as written; after uninstall the game runs and loads the same save with no errors |
 
@@ -293,15 +294,16 @@ Behaviour the tests pin:
 
 **Interfaces:**
 - Produces:
-  - `Species.by_id[model_id]` and `Species.by_model[model_name]`, rows `{ name, model, id, min_lb: number?, max_lb: number?, price_per_lb: number? }`.
+  - `Species.by_id[model_id]` and `Species.by_model[model_name]`, rows `{ name, model, id, water: "salt" | "fresh", min_lb: number?, max_lb: number?, price_per_lb: number? }`.
   - `Price.quote(f: Fish, s: Species?, buyer_mod: number, mult: number): number` whole dollars, at least 1.
-  - `Market.new(state: { last_day: number, mult: { [string]: number } }?, wanted_pool: { string }): Market` (`wanted_pool` is the list of models that can be wanted); `market:advance(day: number)`; `market:multiplier(species: string, day: number): number` (wanted bonus included, clamped); `market:sold(species: string)`; `market:trend(species: string): -1 | 0 | 1`; `market:state()`; `Market.wanted(day: number, models: { string }): { string }`.
+  - `Market.new(state: { last_day: number, mult: { [string]: number } }?, wanted_pool: { string }): Market` (`wanted_pool` is the list of models that can be wanted); `market:advance(day: number)`; `market:multiplier(species: string, water: Water, day: number): number` (the category's multiplier, times the wanted bonus when that species is wanted, clamped); `market:sold(water: Water)`; `market:trend(water: Water): -1 | 0 | 1`; `market:demand(water: Water): "HIGH" | "MEDIUM" | "LOW"`; `market:state()`; with `Water = "salt" | "fresh"`; `Market.wanted(day: number, models: { string }): { string }`.
 
 Decisions:
-- **Roster.** `tools/gen_species.py <peds.json>` reads the model names from a local copy of DurtyFree's dump (never committed), keeps `crf_*` fish plus an explicit list of shark, ray and eel models, computes each ID as the low 64 bits of MurmurHash3 x64-128 seed 0 of the lowercased name, and writes `species.luau`. Display names for species not yet caught are derived from the model name and marked `-- name unverified`. Ranges and prices stay hand-kept in a small table inside the tool for the six caught species; the rest have no range and use `DEFAULT_PRICE_PER_LB`.
+- **Demand is per category, not per fish** (Yought, 2026-12-18: with about 50 species a per-fish list is unreadable). Two categories: saltwater and freshwater. Every sale lowers its category; days raise it back. On top of that, two named fish are wanted each day and pay a bonus. Contracts (a buyer asks for a number of one fish at a set price) are the next step after wanted fish and come with restaurant orders, after 0.1. Demand is the same at every buyer in 0.1.
+- **Roster.** `tools/gen_species.py <peds.json>` reads the model names from a local copy of DurtyFree's dump (never committed), keeps `crf_*` fish plus an explicit list of shark, ray and eel models, computes each ID as the low 64 bits of MurmurHash3 x64-128 seed 0 of the lowercased name, and writes `species.luau`. Display names for species not yet caught are derived from the model name and marked `-- name unverified`. Ranges and prices stay hand-kept in a small table inside the tool for the six caught species; the rest have no range and use `DEFAULT_PRICE_PER_LB`. `water` is `"fresh"` for models on a hand-kept freshwater list in the tool (bass, catfish, gar and the like, checked against the dump's names) and `"salt"` for the rest, marked `-- water unverified` until the fish is caught. The six caught species are all saltwater.
 - **Starting prices per lb (placeholders, ours):** porgy 6, parrotfish 8, Spanish mackerel 9, cobia 11, permit 12, red snapper 14.
 - **Price formula.** `lb = oz / 16`; `q` = where `lb` sits in the species range, clamped 0 to 1, or 0 with no range; `price = round(price_per_lb × lb × (1 + SIZE_BONUS × q) × buyer_mod × mult)`, minimum 1.
-- **Market.** `sold` subtracts `FLOOD_STEP` (floor `MULT_MIN`). `advance(day)` moves every stored multiplier toward 1.0 by `RECOVER_PER_DAY × days`, where `days = clamp(day − last_day, 0, MAX_DAY_JUMP)`, drops entries that reach 1.0, and sets `last_day = day` even when `day` is lower. `multiplier` = `clamp(mult × (wanted and WANTED_BONUS or 1), MULT_MIN, MULT_MAX)`.
+- **Market.** `sold(water)` subtracts `FLOOD_STEP` from that category (floor `MULT_MIN`). `demand(water)` reads the category multiplier against `DEMAND_HIGH` and `DEMAND_MEDIUM`. `advance(day)` moves every stored multiplier toward 1.0 by `RECOVER_PER_DAY × days`, where `days = clamp(day − last_day, 0, MAX_DAY_JUMP)`, drops entries that reach 1.0, and sets `last_day = day` even when `day` is lower. `multiplier` = `clamp(mult × (wanted and WANTED_BONUS or 1), MULT_MIN, MULT_MAX)`.
 - **Wanted** is a pure function of the day, so it needs no saved state: `seed = (day × 2654435761) % 2^32`; first pick `seed % n`; second pick `(seed // n) % (n − 1)`, skipping the first. The entry script passes the species that have a range as `wanted_pool` in 0.1.
 
 - [ ] **Step 1: Write the failing test:**
@@ -320,14 +322,16 @@ check(Price.quote({ species = "x", oz = 1, source = "game" }, nil, 0.7, 0.5) == 
 local day = 1000
 while table.find(Market.wanted(day, { P, "a", "b", "c" }), P) do day += 1 end   -- a day permit is not wanted
 local m = Market.new({ last_day = day, mult = {} }, { P, "a", "b", "c" })
-m:sold(P); m:sold(P); m:sold(P)
-check(math.abs(m:multiplier(P, day) - 0.85) < 1e-9 and m:trend(P) == -1, "three sales flood by 0.15")
+check(m:demand("salt") == "HIGH", "a fresh market wants everything")
+m:sold("salt"); m:sold("salt"); m:sold("salt")
+check(math.abs(m:multiplier(P, "salt", day) - 0.94) < 1e-9 and m:trend("salt") == -1, "three saltwater sales flood by 0.06")
+check(m:multiplier("some_bass", "fresh", day) == 1.0 and m:trend("fresh") == 0, "freshwater is untouched")
 m:advance(day + 1)
-check(m:multiplier(P, day) == 1.0 and next(m:state().mult) == nil, "a day recovers it and clears the entry")
-for _ = 1, 40 do m:sold(P) end
-check(m:multiplier(P, day) == 0.5, "the floor holds")
+check(m:multiplier(P, "salt", day) == 1.0 and next(m:state().mult) == nil, "a day recovers it and clears the entry")
+for _ = 1, 40 do m:sold("salt") end
+check(m:multiplier(P, "salt", day) == 0.5 and m:demand("salt") == "LOW", "the floor holds")
 m:advance(day - 5)
-check(m:state().last_day == day - 5 and m:state().mult[P] == 0.5, "a day going backwards changes nothing but the day")
+check(m:state().last_day == day - 5 and m:state().mult.salt == 0.5, "a day going backwards changes nothing but the day")
 local w = Market.wanted(77, { "a", "b", "c", "d" })
 check(#w == 2 and w[1] ~= w[2], "two different wanted species")
 check(Market.wanted(77, { "a", "b", "c", "d" })[1] == w[1], "the same day gives the same answer")
@@ -350,12 +354,12 @@ check(Market.wanted(77, { "a", "b", "c", "d" })[1] == w[1], "the same day gives 
 **Interfaces:**
 - Consumes: `Cooler`, `Market`, `Price.quote`, `Species.by_model`.
 - Produces:
-  - `Sell.quote(cooler: Cooler, market: Market, buyer_mod: number, day: number): { lines: { { index: number, fish: Fish, price: number } }, total: number }`. Fish are priced in cooler order, and each one lowers the multiplier for the next of its species, on a copy of the market. Nothing real changes.
+  - `Sell.quote(cooler: Cooler, market: Market, buyer_mod: number, day: number): { lines: { { index: number, fish: Fish, price: number } }, total: number }`. Fish are priced in cooler order, and each one lowers the multiplier for the next fish of its water (a species the roster doesn't know counts as saltwater), on a copy of the market. Nothing real changes.
   - `Sell.commit(cooler, market, buyer_mod, day, pay: (amount: number) -> number?): (number?, string?)` returns the amount paid, or `nil, "empty"` or `nil, "wallet"`.
 
-Order inside `commit`, which the tests pin: quote, then `pay(total)`. If `pay` returns nil, return `nil, "wallet"` with the cooler and market untouched. Otherwise remove every quoted fish, call `market:sold` once per fish, return the total.
+Order inside `commit`, which the tests pin: quote, then `pay(total)`. If `pay` returns nil, return `nil, "wallet"` with the cooler and market untouched. Otherwise remove every quoted fish, call `market:sold(water)` once per fish, return the total.
 
-- [ ] **Step 1: Write the failing test:** two permits of 257 oz in a cooler on a day permit is not wanted quote `233` then `221` (multiplier 0.95), total `454`; after `quote` the real market multiplier is still 1.0; `commit` with a `pay` that returns nil leaves 2 fish and multiplier 1.0 and returns `nil, "wallet"`; `commit` with a `pay` that records its argument is called once with `454`, leaves 0 fish and multiplier 0.90; `commit` on an empty cooler returns `nil, "empty"` and never calls `pay`.
+- [ ] **Step 1: Write the failing test:** two permits of 257 oz in a cooler on a day permit is not wanted quote `233` then `228` (saltwater multiplier 0.98), total `461`; after `quote` the real saltwater multiplier is still 1.0; `commit` with a `pay` that returns nil leaves 2 fish and multiplier 1.0 and returns `nil, "wallet"`; `commit` with a `pay` that records its argument is called once with `461`, leaves 0 fish and saltwater multiplier 0.96; `commit` on an empty cooler returns `nil, "empty"` and never calls `pay`.
 - [ ] **Step 2: Run.** Expected: fails with `no module reel_leonida/economy/sell`.
 - [ ] **Step 3: Implement `sell.luau`.**
 - [ ] **Step 4: Run.** Expected: pass.
@@ -458,11 +462,12 @@ Thin wrappers, shaped by Round 1. No offline tests beyond the validator, because
   - `Ui.row_pressed(handle): boolean` true once per press: the rising edge of `PLAYER::_GET_HAS_INTERACTION_BEEN_COMPLETED` `"i32->b"` on the row, polled every tick.
   - `Ui.row_remove(handle)` calls `PLAYER::_UNREGISTER_STANDALONE_INTERACTION` on the row, then `PLAYER::_UNREGISTER_INTERACTION_GROUP` on the group (`"i32->"`). Also done for every live row in `Ui.close_all()`.
   - `Ui.screen_open(title: string, rows: { Row }, on_close: (() -> ())?)`, `Ui.screen_update(rows)`, `Ui.screen_close()`, `Ui.screen_is_open(): boolean`, with `Row = { label: string, text: string?, on_select: (() -> ())?, disabled: boolean? }`.
+  - `Ui.list_open(rows: { { text: string, enabled: boolean? } }, on_pick: (row: number) -> (), on_close: (() -> ())?): boolean`, `Ui.list_set_enabled(row: number, on: boolean)`, `Ui.list_close()`, `Ui.list_is_open(): boolean`: the game's own small list menu (the one a fridge opens) through VISE's `list_menu_helpers`, opened with `stay_open = true`; `Ui.tick()` calls `ListMenu.update()` every tick and turns `"picked"` into `on_pick` and `"back"` into `on_close`. Tried in game 2026-12-18 on the Rusty Anchor bartender: opens from the SELL FISH press, shows our words in capitals, about three rows at a time.
   - `Ui.entry(label: string, on_open: () -> ())` registers the way into the cooler screen (per P6).
   - `Ui.close_all()` removes every prompt, blip, card and screen this mod made.
 
 - [ ] **Step 1: Implement `world.luau`** against the P3 and P7 results.
-- [ ] **Step 2: Implement `ui.luau`** against P2, P5 and P6, using VISE's own libraries (`prompt_helpers`, `game_ui`, `ui_kit`). We do not hook native menus (design §7.5).
+- [ ] **Step 2: Implement `ui.luau`** against P2, P5 and P6, using VISE's own libraries (`prompt_helpers`, `game_ui`, `ui_kit`, `list_menu_helpers`). We do not hook native menus (design §7.5).
 - [ ] **Step 3: Validate.** Run: `python3 <VISE checkout>/scripts/validate-luau-scripts.py scripts --strict --check`. Expected: 0 errors, 0 warnings.
 - [ ] **Step 4: Run** `python3 tests/luau/run.py`. Expected: all existing files still pass.
 - [ ] **Step 5: Commit.** `Add world and UI adapters`.
@@ -493,7 +498,7 @@ Exact copy:
 | Unknown species | `UNKNOWN FISH` | `Reel Leonida doesn't know this one yet.` | (none) |
 | Kept | `KEPT` | `Permit, 16 lb 1 oz · Cooler 4/12` | |
 
-"about $" uses the fish market rate (`buyer_mod` 1.0) at today's multiplier. Cooler screen: title `COOLER 4/12`, one row per fish with label = species name and text = `16 lb 1 oz · $233`, a `▲` or `▼` after the price when `market:trend` is not 0, then a `RELEASE A FISH` row that opens the same list with each row releasing that fish after a `RELEASE? YES / NO` step. An empty cooler shows one row: `Empty. Catch something.`
+"about $" uses the fish market rate (`buyer_mod` 1.0) at today's multiplier. Cooler screen: title `COOLER 4/12`, one row per fish with label = species name and text = `16 lb 1 oz · $233`, a `▲` or `▼` after the price when `market:trend` of that fish's water is not 0, then a `RELEASE A FISH` row that opens the same list with each row releasing that fish after a `RELEASE? YES / NO` step. An empty cooler shows one row: `Empty. Catch something.`
 
 - [ ] **Step 1: Write the failing test** `ui_text_test.luau` asserting each row of the table above and the three cooler screen cases (empty, one fish with a down arrow, full).
 - [ ] **Step 2: Run.** Expected: fails with `no module reel_leonida/ui/catch_card`.
@@ -520,20 +525,22 @@ Exact copy:
 - Produces:
   - `SellPoints.list: { { id: string, kind: "bait_shop" | "fish_stand" | "fish_market" | "restaurant", name: string, x: number, y: number, z: number, buyer_mod: number, staff_model: string?, spawn: { model: string, heading: number }? } }`. `x, y, z` is where the buyer stands (blip position). Exactly one of `staff_model` and `spawn` is set.
   - `Buyers.new(points, deps): Buyers`, `buyers:tick(dt, player: string, in_mission: boolean)`, `buyers:point_for(ped: string): Point?`, `buyers:cleanup()`. `deps` carries the spawn and delete functions so the offline test can stand in for the game.
-  - `SellScreen.rows(quote, point, on_sell_all: () -> (), on_sell_one: (index: number) -> ()): { Row }`
+  - `SellScreen.rows(quote): { { text: string, enabled: boolean } }` the list's rows; `SellScreen.pick(row: number, quote): "all" | "leave" | number` what a picked row means (a number is the cooler index to sell).
+  - `SellScreen.header(point, market: Market, wanted: { string }): (string, string)` title and body of the card shown while the list is open.
   - `SellScreen.result(paid: number?, err: string?): (string, string)` title and body for the card.
 
 Decisions:
 - **Buyers are people, and selling is our own row in the game's focus menu** (hold LT on a person): `SELL FISH` on the X button, beside that person's own rows. Tested in game on 2026-12-18. What was tried and dropped: a floating prompt at a door (looks wrong); a second floating prompt on shop staff (loses the button to the counter's own prompt); renaming the GREET row (the rename is game-wide, so people standing near a buyer showed it too, and it vanished whenever the game swapped GREET for another row).
 - **Two kinds of buyer.** A `staff_model` buyer is someone the game already puts there: a focus target whose model matches and who stands within 15 m of the point. A `spawn` buyer is one the mod places with `npc_director` (`invincible`, `block_non_temp_events`, `behavior = "none"`, `snap_ground`) when the player comes within `BUYER_NEAR`, removes beyond `BUYER_FAR`, and puts back if pushed more than 0.5 m off the spot. Spawn models must be fixed-look models from the game's ped list: the `mixed` models change look on every spawn, and the model name VISE's examples use is not in this game.
 - **First buyer:** the lure clerk at Chuck's Tackle & Shot, Key Lento. `kind = "bait_shop"`, `buyer_mod` 0.7, `staff_model = "0X76B312E007E2F9A3"`, at `-2144.89, -5538.42, 5.02` (read in game 2026-12-18). **Second:** The Rusty Anchor, Shoeless Keys, `kind = "restaurant"`, `buyer_mod` 0.9: the bartender as a `staff_model` buyer (`"0X3294430CA07D09DF"` at `-2258.32, -5268.49, 3.90`, read in game 2026-12-18). No separate buyer on the dock: from 0.3, a buyer near a dock also offers the fish in the boat box when the player's boat is moored close by (Yought's idea, 2026-12-18). In 0.1 the cooler is the only stock. **Third:** a fish market at 1.0, place not chosen. All buy every species. Boat buyers and locked buyers come with their releases.
-- **The row.** While `Ui.focus_target` is a buyer, outside missions, the buyer has one row from `Ui.row_add(buyer, "SELL FISH")`. It is removed with `Ui.row_remove` `FOCUS_GRACE` seconds after the player stops facing that buyer, when the buyer changes, on a mission start and on unload. `Ui.row_pressed` opens the sell screen. Nobody else gets a row.
+- **The row.** While `Ui.focus_target` is a buyer, outside missions, the buyer has one row from `Ui.row_add(buyer, "SELL FISH")`. It is removed with `Ui.row_remove` `FOCUS_GRACE` seconds after the player stops facing that buyer, when the buyer changes, on a mission start and on unload. `Ui.row_pressed` opens the sell screen. Nobody else gets a row. The row does not depend on the person's own rows: when the game greys or swaps GREET (for DEFUSE, say) or drops TIP and ORDER, SELL FISH is still there, so a buyer always buys (seen in game 2026-12-18). Known wrinkle: on the bartender, GREET drew grey while our row was up and white without it; cosmetic, cause not found yet.
 - **Blip name** is the row's `name` with the kind, e.g. `Fish Stand (buys fish)`. Blips are made once in play and remade if a save load removes them.
-- **Sell screen:** title = point name; first row `SELL ALL · $454`; then one row per fish (`Permit 16 lb 1 oz · $233`), which sells just that fish; a last info row `Today's wanted: Permit, Cobia`. After a sale the rows refresh; when the cooler is empty the screen closes.
-- **Result copy:** paid → `SOLD`, `$454 for 2 fish`. `"wallet"` → `NO SALE`, `The buyer can't pay right now. Your fish are still in the cooler.` `"empty"` → `NOTHING TO SELL`, `Your cooler is empty.`
+- **Sell screen** is the game's own list menu (`Ui.list_open`), not a pause-style page. Rows: `Sell all  $461`; one row per fish, `Permit 16 lb  $233` (whole pounds, rounded down like the game's card), which sells just that fish and then greys; last row `Leave`. Picking a fish leaves the list open; `Sell all` and `Leave` close it; when the last fish is sold `Sell all` greys. Above it a card (`Ui.card`) from `SellScreen.header`: title = point name, body `Saltwater HIGH · Freshwater MEDIUM · Wanted: Permit, Cobia`. This is the first step toward the look of the game's stolen-goods buyers (demand words per category and a haul total); a map info card like theirs is not something VISE documents, so it is research for later.
+- **Row words are a budget.** VISE keeps every distinct row text until the game closes, 64 KiB in all, and lends at most 12 rows. So fish rows carry whole pounds, the list shows `Sell all`, the first 10 fish and `Leave`, and when `Ui.list_open` returns false the sale falls back to selling everything with the result card.
+- **Result copy:** paid → `SOLD`, `$461 for 2 fish`. `"wallet"` → `NO SALE`, `The buyer can't pay right now. Your fish are still in the cooler.` `"empty"` → `NOTHING TO SELL`, `Your cooler is empty.`
 - Every commit is followed by `store:write` and a log line `[reel] sold n=<n> total=<total> at=<id> balance=<balance>`.
 
-- [ ] **Step 1: Write the failing tests** for `SellScreen.rows` (the three row kinds, with the amounts from Task 6's quote), `SellScreen.result` (the three cases, exact copy), and `Buyers` in `tests/luau/buyers_test.luau`: `point_for` matches a staff model within 15 m and not at 16 m; matches the spawned ped and no other ped of the same model; a spawn buyer is asked for once at 59 m, not at 61 m, and deleted at 121 m; nothing is spawned in a mission; `cleanup` deletes every spawned ped.
+- [ ] **Step 1: Write the failing tests** for `SellScreen.rows` (the three row kinds, with the amounts from Task 6's quote; 12 fish give 12 rows: `Sell all`, the first 10 fish, `Leave`), `SellScreen.pick` (first row `"all"`, last row `"leave"`, a fish row its cooler index), `SellScreen.header` (exact copy above), `SellScreen.result` (the three cases, exact copy), and `Buyers` in `tests/luau/buyers_test.luau`: `point_for` matches a staff model within 15 m and not at 16 m; matches the spawned ped and no other ped of the same model; a spawn buyer is asked for once at 59 m, not at 61 m, and deleted at 121 m; nothing is spawned in a mission; `cleanup` deletes every spawned ped.
 - [ ] **Step 2: Run.** Expected: fails with `no module reel_leonida/ui/sell_screen`.
 - [ ] **Step 3: Implement** `sell_points.luau`, `game/buyers.luau` and `sell_screen.luau`.
 - [ ] **Step 4: Wire into `reel_leonida.luau`:** blips, buyers, the focus row, screen, commit, save.
@@ -593,14 +600,14 @@ Marked so nobody mistakes them for facts.
 
 **Guesses, settled by Round 1:** that a held fish can be deleted cleanly; that a game prompt can show while a fish is held; that VISE's `ui_kit` is in the installed `scripts\lib`; that `vise.gameui.pause.row_add` can open our page (VISE's own library says the native row "has no selection callback", so this one is doubtful); that free-text blip names work; that the mission flag is reliable; that the story-save blob works on this setup.
 
-**Settled in game on 2026-12-18 (buyer tests):** a ped can be spawned; the game's "who is the player facing" call finds shop staff; staff are matched by model and place, and that survives the game swapping the person for another with the same role; our own focus-menu row can be added to a person, named, pressed and removed, without disturbing their own rows. Not yet tried: the row on a spawned buyer; a buyer's pose and animation for places with no staff; how the row shows with keyboard and mouse.
+**Settled in game on 2026-12-18 (buyer tests):** a ped can be spawned; the game's "who is the player facing" call finds shop staff; staff are matched by model and place, and that survives the game swapping the person for another with the same role; our own focus-menu row can be added to a person, named, pressed and removed, without disturbing their own rows. Also settled: the SELL FISH press can open the game's own list menu with our rows. Not yet tried: the row on a spawned buyer; a buyer's pose and animation for places with no staff; how the row shows with keyboard and mouse.
 
 **Guesses, settled by play:** every number in `data/tuning.luau`; the six starting prices; the six species weight ranges (PR #2's placeholders); nearest-ounce rounding.
 
 **Questions for Yought:**
 1. **Estimated weights.** Without fish-tap the mod cannot know the game's weight. This plan keeps the fish anyway and marks its weight `≈` everywhere. The stricter alternative is "no fish-tap, no keeping". Which do you want?
-2. **Sell points.** Settled so far: Chuck's lure clerk and The Rusty Anchor (bar and dock). Still open: which fish market is the third buyer, and who the Rusty Anchor's bartender is (hold LT on him so the log reads his model and spot).
+2. **Sell points.** Settled so far: Chuck's lure clerk and the Rusty Anchor's bartender. Still open: which fish market is the third buyer (face the person for a couple of seconds so the log reads their model and spot).
 3. **Cooler size.** 12 fish in 0.1. Fine?
 4. **Releasing from the cooler** is in (to free a slot). Say if you'd rather fish can only leave by selling.
 
-**Out of scope for 0.1, on purpose:** the Leonida Fishing Club "Store" button on the game's own catch screen (it needs native hooks; revisit in 0.2), the carryable cooler prop and boat box (0.3), freshness, restaurant orders, tiered or locked buyers, the phone market board, a settings file (0.2).
+**Out of scope for 0.1, on purpose:** the Leonida Fishing Club "Store" button on the game's own catch screen (it needs native hooks; revisit in 0.2), the carryable cooler prop and boat box (0.3), freshness, restaurant orders and contracts, per-buyer demand, the buyer map card, tiered or locked buyers, the phone market board, a settings file (0.2).
