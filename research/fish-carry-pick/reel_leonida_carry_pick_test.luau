@@ -466,6 +466,61 @@ local function measure_bones(tag: string, e: string, ped: string): number
     return n
 end
 
+-- Auto-fit for a two-arm carry, from one measurement: moves the fish so that the middle
+-- between the two hands sits under the stiff part of its body (a fifth of the way from its
+-- origin to its nose), with the spine 5 cm above the hands. The hands are the two dense
+-- groups of finger bones (indices read from the player's skeleton on 2026-12-19; they are
+-- this player model's). Applies from the next pick-up.
+local HAND_R, HAND_L = { 327, 389 }, { 119, 181 }
+local function local_bone(e: string, ped: string, i: number): { number }?
+    local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
+    if not ok or type(x) ~= "number" or (x == 0 and y == 0 and z == 0) then return nil end
+    local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
+    if not ok2 or type(lx) ~= "number" then return nil end
+    return { lx, ly, lz }
+end
+local function middle(e: string, ped: string, range: { number }): { number }?
+    local sx, sy, sz, n = 0, 0, 0, 0
+    for i = range[1], range[2] do
+        local v = local_bone(e, ped, i)
+        if v then sx += v[1]; sy += v[2]; sz += v[3]; n += 1 end
+    end
+    if n < 10 then return nil end
+    return { sx / n, sy / n, sz / n }
+end
+local function autofit(ped: string, f: string)
+    local c = CARRIES[choice]
+    local a = ACTION[c[1]]
+    local r, l = middle(ped, ped, HAND_R), middle(ped, ped, HAND_L)
+    local o = local_bone(f, ped, 0)
+    if not a or not r or not l or not o then log("autofit: could not measure") return end
+    local dist = function(p: { number }, q: { number }): number
+        return math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 + (p[3] - q[3]) ^ 2)
+    end
+    if dist(r, o) > 0.6 or dist(l, o) > 0.6 then
+        log(string.format("autofit: not a two-arm carry (hands %.2f and %.2f m from the fish)", dist(r, o), dist(l, o)))
+        return
+    end
+    -- The nose: the bone farthest from the origin that does not hang (within 15 cm of its height).
+    local nose, far = o, 0
+    for i = 1, 60 do
+        local v = local_bone(f, ped, i)
+        if v and math.abs(v[3] - o[3]) < 0.15 and dist(v, o) > far then nose, far = v, dist(v, o) end
+    end
+    local grip = { o[1] + (nose[1] - o[1]) * 0.2, o[2] + (nose[2] - o[2]) * 0.2, o[3] + (nose[3] - o[3]) * 0.2 }
+    local d = { (r[1] + l[1]) / 2 - grip[1], (r[2] + l[2]) / 2 - grip[2], (r[3] + l[3]) / 2 + 0.05 - grip[3] }
+    local v = poses[a] or { 0, 0, 0, 0, 0, 0 }
+    poses[a] = v
+    for k = 1, 3 do v[k] = math.clamp(math.round((v[k] + d[k]) * 100) / 100, -2, 2) end
+    for slot = 0, SLOTS - 1 do
+        vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
+            v[1], v[2], v[3], v[4], v[5], v[6]))
+    end
+    log(string.format("autofit: hands R %.2f %.2f %.2f L %.2f %.2f %.2f, fish origin %.2f %.2f %.2f nose %.2f %.2f %.2f (%.2f m), moved by %.2f %.2f %.2f",
+        r[1], r[2], r[3], l[1], l[2], l[3], o[1], o[2], o[3], nose[1], nose[2], nose[3], far, d[1], d[2], d[3]))
+    say(string.format("Auto-fit: %s. Drop the fish and pick it up again", pose_line(a)))
+end
+
 measure = function(ped: string, f: string, label: string)
     table.insert(out_lines, "measure begin: " .. label)
     local ids = ""
@@ -481,6 +536,7 @@ measure = function(ped: string, f: string, label: string)
             table.insert(out_lines, string.format("m fish_origin %.3f,%.3f,%.3f", lx, ly, lz))
         end
     end
+    autofit(ped, f)
     local np = measure_bones("ped", ped, ped)
     local nf = measure_bones("fish", f, ped)
     table.insert(out_lines, string.format("measure end: %d player bones, %d fish bones", np, nf))
