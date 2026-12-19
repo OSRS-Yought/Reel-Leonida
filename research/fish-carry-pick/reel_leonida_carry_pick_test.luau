@@ -610,6 +610,22 @@ measure = function(ped: string, f: string, label: string)
     autofit(ped, f)
     local np = measure_bones("ped", ped, ped)
     local nf = measure_bones("fish", f, ped)
+    -- Every other fish of this test too (a second fish in the other hand): origin and bone 4.
+    for _, h in made do
+        if h ~= f and valid(h) then
+            local line = "m other"
+            for _, i in { 0, 4 } do
+                local okb, bx, by, bz = native(BONE_AT, "h,i32->v3", h, i)
+                if okb and type(bx) == "number" then
+                    local okl, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, bx, by, bz)
+                    if okl and type(lx) == "number" then
+                        line ..= string.format(" %d:%.3f,%.3f,%.3f", i, lx, ly, lz)
+                    end
+                end
+            end
+            table.insert(out_lines, line)
+        end
+    end
     table.insert(out_lines, string.format("measure end: %d player bones, %d fish bones", np, nf))
 end
 
