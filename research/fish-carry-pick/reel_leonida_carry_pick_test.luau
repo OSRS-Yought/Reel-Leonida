@@ -824,6 +824,107 @@ local function review_fit(e: string, f: number)
         tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
     say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if eel then "eel hold" elseif big then "front carry" elseif len < TINY_UNDER then "small hold" else "hand hold"))
 end
+-- Bone-name probe and pose test (stiffness research, 2026-12-19). VISE can override single
+-- bones of a ped by NAME (vise.anim.pose.set), which would let the script sway a carried
+-- fish itself. The fish's bone names are not known, so the first time a fish is carried
+-- after a load, likely names are tried a few hundred per tick ("b hit <name> -> index").
+-- Then one found bone near the tail is bent 40 degrees for three seconds, with a body
+-- snapshot before and during ("b before" / "b during"), to see whether an override shows
+-- on a carried fish at all.
+local PROBE_PARTS = { "root", "spine", "spine_root", "tail", "head", "neck", "jaw", "body", "pelvis", "fin", "caudal", "dorsal", "pectoral",
+    "pelvic", "anal", "tailfin", "tail_fin", "dorsalfin", "dorsal_fin", "l_fin", "r_fin", "l_pectoral", "r_pectoral", "l_pectoralfin",
+    "r_pectoralfin", "l_pectoral_fin", "r_pectoral_fin", "l_pelvic", "r_pelvic", "l_pelvicfin", "r_pelvicfin", "l_pelvic_fin",
+    "r_pelvic_fin", "gill", "l_gill", "r_gill", "mouth", "l_eye", "r_eye", "eye", "tongue", "belly", "back", "chest", "hips",
+    "l_finger", "r_finger", "l_hand", "r_hand", "l_foot", "r_foot", "l_thigh", "r_thigh", "l_clavicle", "r_clavicle" }
+local PROBE_PRE = { "skel_", "", "phys_", "mh_", "spr_", "ik_", "fish_", "sm_", "fb_" }
+local probe_list: { string }? = nil
+local probe_i = 0
+local probe_hits: { { name: string, index: number } } = {}
+local probe_stage = 0 -- 0 idle, 1 probing, 2 bent, 3 done
+local probe_t = 0
+local probe_e: string? = nil
+local function probe_names(): { string }
+    local out: { string } = {}
+    for _, pre in PROBE_PRE do
+        for _, part in PROBE_PARTS do
+            table.insert(out, pre .. part)
+            for n = 0, 12 do
+                table.insert(out, pre .. part .. n)
+                table.insert(out, pre .. part .. "_" .. n)
+                table.insert(out, string.format("%s%s%02d", pre, part, n))
+                table.insert(out, string.format("%s%s_%02d", pre, part, n))
+            end
+        end
+    end
+    return out
+end
+local function body_line(tag: string, e: string, ped: string)
+    local line = ""
+    for i = 0, 60, 3 do
+        local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
+        if ok and type(x) == "number" and not (x == 0 and y == 0 and z == 0) then
+            local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
+            if ok2 and type(lx) == "number" then line ..= string.format(" %d:%.3f,%.3f,%.3f", i, lx, ly, lz) end
+        end
+    end
+    table.insert(out_lines, "b " .. tag .. line)
+end
+local function probe_step(dt: number, ped: string, e: string?)
+    if probe_stage == 3 then return end
+    if probe_stage == 0 then
+        if e == nil then return end
+        probe_e, probe_list, probe_i, probe_stage = e, probe_names(), 0, 1
+        local ok, avail = pcall(function() return vise.anim.pose.is_available() end)
+        table.insert(out_lines, string.format("b start: %d names, pose service %s", #(probe_list :: { string }), if ok then tostring(avail) else "missing (" .. tostring(avail) .. ")"))
+        return
+    end
+    local pe = probe_e
+    if pe == nil or not valid(pe) or e ~= pe then
+        if probe_stage == 2 then pcall(function() vise.anim.pose.clear(pe :: string) end) end
+        probe_stage = if probe_stage == 2 then 3 else 0
+        return
+    end
+    if probe_stage == 1 then
+        local list = probe_list :: { string }
+        for _ = 1, 250 do
+            probe_i += 1
+            local name = list[probe_i]
+            if name == nil then break end
+            local okh, h = pcall(vise.anim.hash, name)
+            if okh and type(h) == "number" then
+                if h >= 0x80000000 then h -= 0x100000000 end
+                local ok, idx = native("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", pe, h)
+                if ok and type(idx) == "number" and idx >= 0 and idx < 400 then
+                    table.insert(probe_hits, { name = name, index = idx })
+                    if #out_lines < 180 then table.insert(out_lines, string.format("b hit %s -> %d", name, idx)) end
+                end
+            end
+        end
+        if probe_i >= #list then
+            table.insert(out_lines, string.format("b probe done: %d hits", #probe_hits))
+            if #probe_hits == 0 then probe_stage = 3 return end
+            local pick = probe_hits[1]
+            for _, hit in probe_hits do
+                if hit.index > pick.index then pick = hit end
+            end
+            body_line("before", pe, ped)
+            local s = math.sin(math.rad(20))
+            local c = math.cos(math.rad(20))
+            local ok, a, b2 = pcall(function() return vise.anim.pose.set(pe, pick.name, { rot = { x = s, y = 0, z = 0, w = c }, additive = true, weight = 1 }) end)
+            table.insert(out_lines, string.format("b bend %s (index %d): %s %s %s", pick.name, pick.index, tostring(ok), tostring(a), tostring(b2)))
+            probe_stage, probe_t = 2, 0
+        end
+        return
+    end
+    probe_t += dt
+    if probe_t > 1.5 and probe_t - dt <= 1.5 then body_line("during", pe, ped) end
+    if probe_t > 3 then
+        local ok, a = pcall(function() return vise.anim.pose.clear(pe) end)
+        table.insert(out_lines, "b clear: " .. tostring(ok) .. " " .. tostring(a))
+        probe_stage = 3
+    end
+end
+
 -- Verdicts (Num 1 = this hold is good, Num 0 = looks wrong): one log line with the fish, the
 -- carry and the pose, to pair with the grip snapshot of the same pick-up. The pairs are the
 -- examples a hold scorer is fitted to.
@@ -920,6 +1021,7 @@ local function watch(dt: number)
         grip_snapshot(ped, held)
     end
     swing(dt, if carrying then held else nil)
+    probe_step(dt, ped, if carrying and carry_t > 3 then held else nil)
     if carrying and watch_fish == nil then watch_fish = held end
     if watch_fish == nil then watch_fish = last_fish end
     local f = watch_fish
