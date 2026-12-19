@@ -76,6 +76,16 @@ local function report(what: string, e: string)
         .. " state=" .. q("ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->u32", e)
         .. " type=" .. q("ENTITY::_GET_CARRIABLE_ENTITY_CARRY_TYPE", "h->i32", e)
         .. " flags " .. flags(e))
+    local ped = player()
+    local function hex(v: any): string
+        return if type(v) == "number" then string.format("0x%08X", v % 4294967296) else tostring(v)
+    end
+    local function opt(who: string, n: number): string
+        local ok, v = pcall(vise.native.call, "ENTITY::_GET_CURRENT_OPTIMAL_CARRY_CONFIG", "h,i32->i32", who, n)
+        return if ok then hex(v) else "?"
+    end
+    log(what .. ": best carry style, asked of it (0/1/2) " .. opt(e, 0) .. " " .. opt(e, 1) .. " " .. opt(e, 2)
+        .. (if ped then ", asked of you (0/1/2) " .. opt(ped, 0) .. " " .. opt(ped, 1) .. " " .. opt(ped, 2) else ""))
 end
 
 local function kill(e: string)
