@@ -163,10 +163,14 @@ local carry_cooler: (p: string) -> ()
 local function on_pick(row: number)
     local r = list_rows[row]
     log(string.format("list pick row=%d kind=%s mode=%s", row, tostring(r and r.kind), tostring(list_mode)))
-    if not r or r.enabled == false then return end
+    local mode = list_mode or "inside"
+    list_mode = nil   -- a pick closes the list; it is opened again below where it should stay
+    if not r or r.enabled == false or (r.kind == "fish" and mode == "inside") then
+        return open_list(mode)
+    end
     if r.kind == "more" then
         list_page += 1
-        open_list(list_mode or "inside")
+        open_list(mode)
     elseif r.kind == "release" then
         list_page = 1
         open_list("release")
@@ -174,7 +178,7 @@ local function on_pick(row: number)
         close_list()
         local p = ped
         if p then carry_cooler(p) end
-    elseif r.kind == "fish" and list_mode == "release" then
+    elseif r.kind == "fish" and mode == "release" then
         confirm_index = r.index
         open_list("confirm")
     elseif r.kind == "yes" then

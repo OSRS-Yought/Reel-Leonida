@@ -13,7 +13,6 @@
 local Guard = require("reel_leonida/game/guard")
 local Prompt = require("prompt_helpers")
 local GameUI = require("game_ui")
-local ListMenu = require("list_menu_helpers")
 
 local M = {}
 
@@ -28,8 +27,7 @@ local prompts: { [number]: boolean } = {}
 local blips: { [number]: boolean } = {}
 local rows: { [RowHandle]: boolean } = {}
 local row_was_done: { [RowHandle]: boolean } = {}
-local list_on_pick: ((row: number) -> ())? = nil
-local list_on_close: (() -> ())? = nil
+local list_up = false
 
 -- ---------------------------------------------------------------- card
 
@@ -158,7 +156,12 @@ end
 -- ---------------------------------------------------------------- list (the fridge-style menu)
 
 -- At most 12 rows (the game's limit). The highlight starts on the first row that can be
--- picked. `on_pick` gets the row number; the list stays open until list_close or B.
+-- picked. A pick closes the list and calls `on_pick` with the row number (open it again
+-- from there to keep it up); B closes it and calls `on_close`.
+--
+-- The list goes through GameUI.menu, not list_menu_helpers directly: GameUI.update reads
+-- the list's buttons each tick, so a second reader never sees a press (found in game
+-- 2026-12-18: the rows showed and no pick arrived).
 function M.list_open(list: { ListRow }, on_pick: (row: number) -> (), on_close: (() -> ())?): boolean
     if #list == 0 then return false end
     local first = 1
@@ -170,26 +173,29 @@ function M.list_open(list: { ListRow }, on_pick: (row: number) -> (), on_close: 
     end
     local rows = {}
     for i, row in list do rows[i] = { text = row.text, enabled = row.enabled ~= false } end
-    local opened = Guard.try("ui.list", ListMenu.open, rows, { stay_open = true, highlight = first })
-    if opened ~= true then return false end
-    list_on_pick = on_pick
-    list_on_close = on_close
-    return true
-end
-
-function M.list_set_enabled(row: number, on: boolean)
-    Guard.try("ui.list_enable", ListMenu.set_enabled, row, on)
+    local opened = Guard.try("ui.list", GameUI.menu, rows, {
+        highlight = first,
+        on_select = function(row: number)
+            list_up = false
+            on_pick(row)
+        end,
+        on_cancel = function()
+            list_up = false
+            if on_close then on_close() end
+        end,
+    })
+    list_up = opened == true
+    return list_up
 end
 
 function M.list_is_open(): boolean
-    local ok, open = pcall(ListMenu.is_open)
-    return ok and open == true
+    return list_up
 end
 
 function M.list_close()
-    list_on_pick = nil
-    list_on_close = nil
-    pcall(ListMenu.close)
+    if not list_up then return end
+    list_up = false
+    pcall(GameUI.close_menu)
 end
 
 -- ---------------------------------------------------------------- every tick, and the end
@@ -197,19 +203,6 @@ end
 -- Once per tick, before anything else in the UI.
 function M.tick()
     pcall(GameUI.update)
-    -- every tick, open or not: the list reads its buttons here and must see them let go
-    local what, row = Guard.try("ui.list_update", ListMenu.update)
-    if not list_on_pick and not list_on_close then return end
-    if what ~= nil then vise.log("[reel] list event " .. tostring(what) .. " row " .. tostring(row)) end
-    if what == "picked" and type(row) == "number" then
-        local pick = list_on_pick
-        if pick then pick(row) end
-    elseif what == "back" or not M.list_is_open() then
-        local close = list_on_close
-        list_on_pick = nil
-        list_on_close = nil
-        if close then close() end
-    end
 end
 
 -- Removes every prompt, blip, row and list this mod made.
