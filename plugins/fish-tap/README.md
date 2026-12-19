@@ -75,6 +75,5 @@ Still open:
 
 - **Long-session stability.** Not yet run for hours.
 - **`_STAT_FISH_WEIGHED`.** Seen once, when a hooked fish escaped, carrying a weight. One sample; meaning not settled.
-- **One missed fish.** Early in the test a fish was held while the plugin was off. Cause not yet known.
 
 Compatibility: built against VISE v0.9.0 headers. Needs plugin ABI 1.3 or newer and a VISE build that has the native tracer. Game hook availability is VISE's (Windows x64 build 1.0.2.1).
