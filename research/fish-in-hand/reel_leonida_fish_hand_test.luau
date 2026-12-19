@@ -8,6 +8,7 @@
 -- Num 8: put a fish in my hand (carry style N).
 -- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder, 4 body).
 -- Num 7: remove the test fish.
+-- Num 4: switch "kill the fish first" on or off.
 -- Draws nothing on screen. Log lines start with [reel-hand].
 
 local NpcDirector = require("npc_director")
@@ -52,7 +53,17 @@ local NONE = string.rep("\0", 16)
 
 -- Round 1: the fish was spawned ahead of the player (over the water at a dock edge) and
 -- was handed over without first being made carriable; nothing reached the hand.
+-- Round 3: no style puts a LIVE fish in the hand, and a real catch is not in the carry
+-- system at all (carriable=false, no config). Num 4: the next fish is killed first, the way
+-- a body is carried.
+local kill_first = false
+
 local function make_carriable(h: string)
+    if kill_first then
+        local okk = native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", h, 0,
+            "0x0000000000000000", "0x0000000000000000", false, false)
+        log("fish killed first: call ok=" .. tostring(okk))
+    end
     local ped = player()
     if ped then
         local _, px, py, pz = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
@@ -118,7 +129,7 @@ local function ready_tick(dt: number)
     local h = ready
     if not h then return end
     ready_for += dt
-    if ready_for >= 0.5 then
+    if ready_for >= (if kill_first then 1.5 else 0.5) then
         ready = nil
         local _, is_c = pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", h)
         log("carriable=" .. tostring(is_c))
@@ -180,6 +191,9 @@ vise.on_tick(function(dt: number)
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD9")) == true then
         style = style % #STYLES + 1
         log(string.format("---- style %d (0x%08X) ----", style, STYLES[style]))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD4")) == true then
+        kill_first = not kill_first
+        log("kill the fish first: " .. tostring(kill_first))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true then
         remove_fish()
     end
