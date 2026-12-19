@@ -31,7 +31,7 @@ local grip = 1
 -- about 139 degrees, so the game reads the turn in radians, like its headings).
 -- Num 2: hang it nose up by itself (tries turns, keeps the one whose nose points highest).
 -- Num 0 picks the value, Num + and Num - change it; the fish moves at once.
-local OFF = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+local OFF = { 0.0, 0.0, 0.0, 90.0, 60.0, 40.0 }   -- the hang Num 2 found 2026-12-18
 local OFF_NAME = { "x", "y", "z", "pitch", "roll", "yaw" }
 local off_i = 1
 -- Style 4: what _GET_CURRENT_OPTIMAL_CARRY_CONFIG answered for a beer in the hand
@@ -66,7 +66,13 @@ local hidden = false
 local dead: { [string]: boolean } = {}
 local watch, last_state = 0.0, ""
 local fish_at = 0.0               -- seconds since the fish appeared
-local kill = false                -- Num 6
+local kill = false                -- (old) kill at spawn; not on a key any more
+-- Num 6: how the fish is kept from swimming in the hand, applied one second after the
+-- hand-over. 1 nothing (alive, swims). 2 no ragdoll, then killed. 3 killed (limp; pinned
+-- again when it comes loose). 4 alive, move rate 0.
+local still = 2
+local STILL_NAME = { "alive", "no ragdoll + dead", "dead and limp", "alive, move rate 0" }
+local still_done = false
 local repin = 0.0
 local quiet_pin = false
 local hang: { wait: number, n: number, step: number, best: number, improved: boolean, trying: boolean, axis: number, keep: number }? = nil
@@ -193,7 +199,7 @@ local function hand_over()
     local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", p, STYLES[style], ped, 0, 0)
     log(string.format("HAND OVER style %d (0x%08X): prop carriable=%s flag_ok=%s carriable_ok=%s", style, STYLES[style],
         tostring(is_c), tostring(ok1), tostring(ok2)))
-    stage = "handed"
+    stage, stage_for, still_done = "handed", 0.0, false
 end
 
 local function stage_tick(dt: number)
@@ -226,6 +232,18 @@ local function stage_tick(dt: number)
     elseif stage == "ready" and stage_for >= 0.5 then
         hand_over()
     elseif stage == "handed" and fish then
+        if not still_done and stage_for >= 1.5 then
+            still_done = true
+            local f = fish
+            if still == 2 then native("PED::SET_PED_CAN_RAGDOLL", "h,b->", f, false) end
+            if still == 2 or still == 3 then
+                native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", f, 0,
+                    "0x0000000000000000", "0x0000000000000000", false, false)
+            elseif still == 4 then
+                native("PED::SET_PED_MOVE_RATE_OVERRIDE", "h,f32->", f, 0.0)
+            end
+            log(string.format("STILL way %d (%s) applied", still, STILL_NAME[still]))
+        end
         repin -= dt
         if repin <= 0 then
             repin = 0.5
@@ -305,8 +323,8 @@ vise.on_tick(function(dt: number)
         if prop then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", prop, not hidden) end
         log("small prop hidden: " .. tostring(hidden))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD6")) == true then
-        kill = not kill
-        log("kill the fish: " .. tostring(kill))
+        still = still % #STILL_NAME + 1
+        log(string.format("---- still way %d (%s), for the next Num 8 ----", still, STILL_NAME[still]))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
         to_body = not to_body
         log("pin the fish to the player instead of the prop: " .. tostring(to_body))
@@ -341,4 +359,4 @@ vise.on_unload(function()
     remove_all()
 end)
 
-log("loaded v8: Num 8 fish in my hand, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
+log("loaded v9: Num 8 fish in my hand, Num 6 how it is kept still, Num 2 hang it nose up, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
