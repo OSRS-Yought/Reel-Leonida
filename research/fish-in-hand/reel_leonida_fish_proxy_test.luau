@@ -8,6 +8,7 @@
 -- Num 8: fish in my hand (through the small prop).
 -- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder).
 -- Num 4: hide or show the small prop (shown at first, to see what happens).
+-- Num 5: pin the fish to the player instead of to the prop (for the next Num 8).
 -- Num 7: remove everything.
 -- Draws nothing on screen. Log lines start with [reel-proxy].
 
@@ -44,6 +45,8 @@ local find_wait = 0.0
 local hidden = false
 local dead: { [string]: boolean } = {}
 local watch, last_state = 0.0, ""
+local fish_at = 0.0               -- seconds since the fish appeared
+local to_body = false             -- Num 5: pin the fish to the player instead of the prop
 
 local function remove_all()
     local p, f = prop, fish
@@ -73,8 +76,12 @@ local function start()
     director:spawn_async({ model = FISH, x = px, y = py, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
         function(h: string?, err: string?)
             if not h then log("fish did NOT appear: " .. tostring(err)) return end
-            fish = h
-            log("fish appeared")
+            fish, fish_at = h, 0.0
+            -- Round 2: a live fish did not stay on the prop (it lay on the ground while the
+            -- prop was in the hand). Yought: make the fish dead.
+            local okk = native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", h, 0,
+                "0x0000000000000000", "0x0000000000000000", false, false)
+            log("fish appeared; killed: " .. tostring(okk))
         end)
 end
 
@@ -82,7 +89,14 @@ local function join()
     local p, f = prop, fish
     if not p or not f then return end
     native("ENTITY::SET_ENTITY_COLLISION", "h,b,b,b->", f, false, false, false)
-    local ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, 0, 0, 0, 0, 0, 0, false, false, false, false, 2)
+    local ok_a
+    local ped = player()
+    if to_body and ped then
+        ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, ped, -1, 0.25, 0.05, -0.25, 0, 0, 0, false, false, false, false, 2)
+    else
+        ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, 0, 0, 0, 0, 0, 0, false, false, false, false, 2)
+    end
+    log("fish pinned to " .. (if to_body then "the player" else "the prop"))
     local ok1 = native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", p, 0, true)
     local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", p, STYLES[style], NONE, 0, 0)
     log(string.format("fish pinned to the prop: %s; prop made carriable: %s %s", tostring(ok_a), tostring(ok1), tostring(ok2)))
@@ -119,7 +133,8 @@ local function stage_tick(dt: number)
                 end
             end
         end
-        if prop and fish then
+        if fish then fish_at += dt end
+        if prop and fish and fish_at >= 1.0 then
             join()
         elseif stage_for >= 10 then
             log("gave up: prop=" .. tostring(prop ~= nil) .. " fish=" .. tostring(fish ~= nil))
@@ -137,10 +152,16 @@ local function watch_tick(dt: number)
     watch = 0.5
     local ped = player()
     local carrying: any = "?"
-    if ped then _, carrying = pcall(vise.native.call, "ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped) end
+    if ped then
+        local _, c = pcall(vise.native.call, "ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped)
+        carrying = c
+    end
     local _, p_ok = pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", p)
     local f_ok: any = false
-    if fish then _, f_ok = pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", fish) end
+    if fish then
+        local _, e = pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", fish)
+        f_ok = e
+    end
     local state = string.format("prop=%s fish=%s player_carrying=%s", tostring(p_ok), tostring(f_ok), tostring(carrying))
     if state ~= last_state then
         last_state = state
@@ -159,6 +180,9 @@ vise.on_tick(function(dt: number)
         hidden = not hidden
         if prop then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", prop, not hidden) end
         log("small prop hidden: " .. tostring(hidden))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
+        to_body = not to_body
+        log("pin the fish to the player instead of the prop: " .. tostring(to_body))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true then
         remove_all()
     end
