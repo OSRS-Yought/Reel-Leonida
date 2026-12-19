@@ -428,6 +428,61 @@ local function ask_game()
     log("carriable=" .. tostring(select(2, pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", f)))
         .. " state=" .. tostring(select(2, pcall(vise.native.call, "ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->u32", f))))
     vise.events.emit(EV_QUERY)
+    if ped then
+        local c = CARRIES[choice]
+        measure(ped, f, FISHES[fish][2] .. "; " .. tostring(c[2]) .. "; " .. pose_line(ACTION[c[1]] or 0))
+    end
+end
+
+-- Measuring (Num 8 while a fish is carried): where every bone of the player and of the fish
+-- is, as side / forward / up from the player, so the shift values can be worked out from
+-- numbers. The lines go to the log a few per tick (VISE drops more than 16 a tick).
+local out_lines: { string } = {}
+local BONE_AT = "ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE"
+local TO_LOCAL = "ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS"
+
+local function measure_bones(tag: string, e: string, ped: string): number
+    local line, n, on_line, missing = "", 0, 0, 0
+    for i = 0, 399 do
+        local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
+        if not ok or type(x) ~= "number" or (x == 0 and y == 0 and z == 0) then
+            missing += 1
+            if missing >= 8 then break end
+            continue
+        end
+        missing = 0
+        local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
+        if not ok2 or type(lx) ~= "number" then continue end
+        line ..= string.format(" %d:%.3f,%.3f,%.3f", i, lx, ly, lz)
+        n += 1
+        on_line += 1
+        if on_line == 8 then
+            table.insert(out_lines, "m " .. tag .. line)
+            line, on_line = "", 0
+        end
+    end
+    if on_line > 0 then table.insert(out_lines, "m " .. tag .. line) end
+    return n
+end
+
+local function measure(ped: string, f: string, label: string)
+    table.insert(out_lines, "measure begin: " .. label)
+    local ids = ""
+    for _, id in { 57005, 18905, 28422, 60309, 24818, 31086 } do
+        local ok, v = native("PED::GET_PED_BONE_INDEX", "h,i32->i32", ped, id)
+        ids ..= string.format(" %d=%s", id, if ok then tostring(v) else "?")
+    end
+    table.insert(out_lines, "m ids" .. ids)
+    local ok, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", f, true)
+    if ok and type(x) == "number" then
+        local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
+        if ok2 and type(lx) == "number" then
+            table.insert(out_lines, string.format("m fish_origin %.3f,%.3f,%.3f", lx, ly, lz))
+        end
+    end
+    local np = measure_bones("ped", ped, ped)
+    local nf = measure_bones("fish", f, ped)
+    table.insert(out_lines, string.format("measure end: %d player bones, %d fish bones", np, nf))
 end
 
 local function remove_all()
@@ -443,6 +498,9 @@ local function pressed(key: string): boolean
 end
 
 vise.on_tick(function(dt: number)
+    for _ = 1, math.min(8, #out_lines) do
+        log(table.remove(out_lines, 1) :: string)
+    end
     pcall(function() director:tick(dt) end)
     if not plugin_seen and not told_missing then
         waited += dt
