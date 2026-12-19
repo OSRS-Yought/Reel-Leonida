@@ -167,6 +167,7 @@ end
 
 local HOLD_TO_CARRY = 0.45   -- seconds Y is held before it counts as "carry"
 local y_held: number? = nil  -- seconds since the prompt press while Y stays down
+local carried_for = 0.0
 
 local function prompt_tick(dt: number)
     local id = prompt
@@ -174,6 +175,7 @@ local function prompt_tick(dt: number)
         y_held = nil
         return
     end
+    carried_for = if carrying then carried_for + dt else 0.0
     if y_held ~= nil then
         local ok_y, down = pcall(vise.input.pad_is_down, "Y")
         if ok_y and down == true then
@@ -203,7 +205,8 @@ local function prompt_tick(dt: number)
     if Prompt.pressed(id) then
         log("prompt PRESSED" .. (if carrying then " while carrying" else ""))
         if carrying then
-            set_down()
+            -- the same held Y that picked it up must not set it straight down again
+            if carried_for >= 1.0 then set_down() else log("press ignored: just picked up") end
             return
         end
         -- Yought's ask: a tap looks inside, a hold carries. The game reports the press at
