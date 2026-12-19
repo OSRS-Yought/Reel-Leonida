@@ -352,7 +352,7 @@ end
 
 local choice = 1
 local big = 0
-local fish = 18 -- review pass resumes at the green moray eel (2026-12-19); 1 = from the start
+local fish = 23 -- review pass resumes at the Florida gar (2026-12-19); 1 = from the start
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
@@ -680,6 +680,11 @@ local TINY_UNDER = 0.3
 -- origin. These values put the origin just behind the neck with the head half lying over the
 -- right shoulder and the grip spot on top of the left shoulder (computed, not yet judged).
 local BIG_EEL = { -0.09, 0.0, -0.02, -20, 40, 0 } -- across the back of the neck, resting on the shoulders (Yought 2026-12-19: Z +0.03 floated, Z -0.05 "maybe up a tad")
+-- How far along origin-to-nose the head-side hand goes on the front carry (0.8 unless
+-- listed). A gar's long thin snout put that hand out on the snout (2026-12-19).
+local HEAD_HAND: { [string]: number } = {
+    ["0xB6E532E2CA5A44DB"] = 0.4, -- Florida gar; vise-validate: model-hash
+}
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
 local EELS: { [string]: boolean } = {
@@ -751,7 +756,7 @@ local function review_fit(e: string, f: number)
         local v = { 0, 0, 0, 0, 0, 0 }
         if big then
             local k = len / COBIA_LEN
-            v = { math.round((0.21 - 0.8 * nose) * 100) / 100, math.round(COBIA_FIT[2] * k * 100) / 100,
+            v = { math.round((0.21 - (HEAD_HAND[FISHES[f][1]] or 0.8) * nose) * 100) / 100, math.round(COBIA_FIT[2] * k * 100) / 100,
                 math.round(COBIA_FIT[3] * k * 100) / 100, 0, COBIA_FIT[5], 0 }
         end
         if big_eel then v = table.clone(BIG_EEL) end
