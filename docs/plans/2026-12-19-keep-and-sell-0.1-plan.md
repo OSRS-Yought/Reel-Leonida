@@ -614,7 +614,7 @@ Marked so nobody mistakes them for facts.
 **Questions for Yought:**
 1. **Estimated weights.** Answered 2026-12-18: fish-tap is required, so there is no scripts-only mode.
 2. **Sell points.** Settled so far: Chuck's lure clerk and the Rusty Anchor's bartender. Still open: which fish market is the third buyer (face the person for a couple of seconds so the log reads their model and spot).
-3. **Cooler size.** 12 fish in 0.1. Fine?
+3. **Cooler size.** Answered 2026-12-18: 12 slots, any fish. Yought notes twelve 20 lb fish in a hand cooler is a stretch; a size limit that sends big fish to the boat's fish box is an idea for 0.3.
 4. **Releasing from the cooler** is in (to free a slot). Say if you'd rather fish can only leave by selling.
 
 **Out of scope for 0.1, on purpose:** the Leonida Fishing Club "Store" button on the game's own catch screen (it needs native hooks; revisit in 0.2), the carryable cooler prop and boat box (0.3), freshness, restaurant orders and contracts, per-buyer demand, the buyer map card, tiered or locked buyers, the phone market board, a settings file (0.2).
