@@ -36,6 +36,8 @@ local waiting = false
 local pending: string? = nil     -- fish waiting for its carry config
 local pending_for = 0.0
 local watch, last_state = 0.0, ""
+local ready: string? = nil       -- fish made carriable, waiting a moment before the hand-over
+local ready_for = 0.0
 
 local function remove_fish()
     local h = fish
@@ -47,8 +49,6 @@ local function remove_fish()
 end
 
 local NONE = string.rep("\0", 16)
-local ready: string? = nil       -- fish made carriable, waiting a moment before the hand-over
-local ready_for = 0.0
 
 -- Round 1: the fish was spawned ahead of the player (over the water at a dock edge) and
 -- was handed over without first being made carriable; nothing reached the hand.
