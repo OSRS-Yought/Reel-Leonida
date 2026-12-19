@@ -27,6 +27,12 @@ local MODELS = {
     "prop_am_ice_cooler_01a",
     "prop_am_icebox_01a",
 }
+-- Prompt kinds ("definitions") the game itself was seen using for its own prompts
+-- (recorded 2026-12-18 with the interact-tap recorder). The first is VISE's plain press.
+-- Num 9 walks through them to find the one that draws the hold ring.
+local STYLES = { 0x86466347, 0x05FA5BA2, 0x044558E2, 0xB7381440, 0x53B32943, 0x3FD59E76, 0xCA2A4B00,
+    0x2FAE7160, 0xD9EAA05D, 0xD3C3444B, 0xC11A5A52, 0x9C5F276E, 0x98E6E599, 0x7FBDC842, 0x780D2149 }
+local style_i = 1
 local AHEAD = 1.0        -- metres in front of the player
 local FIND_FOR = 10.0    -- seconds to look for the object after asking for it
 local MOCK = { "Atlantic Spanish mackerel  1 lb 4 oz", "Yellowtail snapper  2 lb 1 oz", "Permit  16 lb 1 oz",
@@ -100,6 +106,22 @@ local function place()
     end
 end
 
+local function make_prompt()
+    local h = cooler
+    if not h then return end
+    if prompt then pcall(Prompt.remove, prompt); prompt = nil end
+    Prompt.DEFINITION = STYLES[style_i]
+    local ok_pr, id, why = pcall(Prompt.on, h, "OPEN COOLER")
+    Prompt.DEFINITION = STYLES[1]
+    if ok_pr and type(id) == "number" then
+        prompt = id
+        log(string.format("prompt made on the cooler, id %s, style %d (0x%08X)", tostring(id), style_i, STYLES[style_i]))
+    else
+        log(string.format("prompt NOT made with style %d (0x%08X): %s", style_i, STYLES[style_i],
+            tostring(if ok_pr then why else id)))
+    end
+end
+
 local function look_for(dt: number)
     local at = asked_at
     if not at or cooler then return end
@@ -115,13 +137,7 @@ local function look_for(dt: number)
             local _, cx, cy, cz = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
             log(string.format("cooler FOUND after %.1fs (mission=%s) at %s, %s, %s", asking_for, tostring(mission),
                 tostring(cx), tostring(cy), tostring(cz)))
-            local ok_pr, id, why = pcall(Prompt.on, h, "OPEN COOLER")
-            if ok_pr and type(id) == "number" then
-                prompt = id
-                log("prompt made on the cooler, id " .. tostring(id))
-            else
-                log("prompt NOT made: " .. tostring(if ok_pr then why else id))
-            end
+            make_prompt()
             hint("Cooler is down. Tap Y to look inside, hold Y to carry it.")
             return
         end
@@ -239,7 +255,7 @@ vise.on_tick(function(dt: number)
     if not vise.native.available() then return end
     if not announced then
         announced = true
-        log("cooler test loaded. Num 8 = set down / pick up / set down, Num 9 = next model")
+        log("cooler test loaded. Num 8 = set down / pick up / set down, Num 9 = next prompt style")
     end
     look_for(dt)
     prompt_tick(dt)
@@ -254,9 +270,13 @@ vise.on_tick(function(dt: number)
         end
     end
     if vise.input.just_pressed("NUMPAD9") then
-        remove_cooler("next model")
-        model_i = model_i % #MODELS + 1
-        place()
+        if cooler and not carrying then
+            style_i = style_i % #STYLES + 1
+            make_prompt()
+            hint(string.format("Prompt style %d of %d. Look at the cooler: is there a ring to fill?", style_i, #STYLES))
+        else
+            hint("Set the cooler down first (Num 8), then Num 9 changes the prompt style.")
+        end
     end
 end)
 
