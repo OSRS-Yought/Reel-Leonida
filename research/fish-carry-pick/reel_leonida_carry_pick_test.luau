@@ -352,7 +352,7 @@ end
 
 local choice = 1
 local big = 0
-local fish = 15 -- review pass resumes at the dolphinfish (2026-12-19); 1 = from the start
+local fish = 17 -- review pass resumes at the American eel (2026-12-19); 1 = from the start
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
@@ -675,6 +675,11 @@ local BIG_FROM = 0.8
 local TINY_UNDER = 0.3
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
+local EELS: { [string]: boolean } = {
+    ["0xA6DA38950FE0CD06"] = true, -- American eel; vise-validate: model-hash
+    ["0x3483B991545EB8C3"] = true, -- green moray eel; vise-validate: model-hash
+    ["0xE07715A62483A78F"] = true, -- spotted moray eel; vise-validate: model-hash
+}
 local function carry_index(config: number): number
     for i, c in CARRIES do
         if c[1] == config then return i end
@@ -719,7 +724,12 @@ local function review_fit(e: string, f: number)
     -- Three sizes: tiny fish get the small hold last picked with Num 5 (the frog's by default:
     -- Yought, 2026-12-19: rat fine, frog better, squirrel okay; snake folds the head in, toad
     -- and turtle hold the hand too wide), middle ones the iguana's, big ones the turtle's.
-    choice = carry_index(if big then 0x5FC9153D elseif len < TINY_UNDER then SMALL[small] else 0xF0B34B1B)
+    -- Eels are the exception at any length: the iguana hold folds them, both snake holds
+    -- coil them (coral snake) or loop them into a ring (corn snake); the armadillo's lets
+    -- the body hang from the hand ("kinda works", Yought 2026-12-19).
+    local eel = EELS[FISHES[f][1]] == true
+    if eel then big = false end
+    choice = carry_index(if eel then 0xF816092B elseif big then 0x5FC9153D elseif len < TINY_UNDER then SMALL[small] else 0xF0B34B1B)
     local a = ACTION[CARRIES[choice][1]]
     if a then
         local v = { 0, 0, 0, 0, 0, 0 }
@@ -735,7 +745,7 @@ local function review_fit(e: string, f: number)
     native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", CARRIES[choice][1], ped)
     log(string.format("review: %s (%d of %d) length %.2f m, nose %.2f m, %d bones -> %s; %s", FISHES[f][2], f, #FISHES, len, nose, #pts,
         tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
-    say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if big then "front carry" elseif len < TINY_UNDER then "small hold" else "hand hold"))
+    say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if eel then "eel hold" elseif big then "front carry" elseif len < TINY_UNDER then "small hold" else "hand hold"))
 end
 local function review_wrong()
     local a = ACTION[CARRIES[choice][1]]
