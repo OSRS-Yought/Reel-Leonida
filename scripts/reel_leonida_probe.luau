@@ -7,16 +7,19 @@
 -- fish is held. Every result is one line in vise.log starting with [reel-probe], and a
 -- short hint on screen so you can see the key was read.
 --
---   F5   P1  delete the fish you are holding (only a fish this session's catches or the
---            species list recognise)
---   auto P2  KEEP prompt on a held fish; a second kind of KEEP prompt 3 seconds later
---   F6   P3  read the wallet, add $1, read it again
---   F7   P4  read and write a small counter kept in your story saves
---   F3   P5  two map blips where you stand: one named, one plain
---   F1   P6  open a pause-style page; add a "Reel Leonida" row to the pause menu
---   F11  P7  mission flag and the in-game clock and date
+-- Keys are on the number pad (Num Lock on), because VODKA, VISE and overlays already use
+-- most F keys on Yought's PC (F5 on-foot mode, F6 cursor lock, F7 first person, ...).
+-- The number matches the probe number:
+--   Num 1  P1  delete the fish you are holding (only a fish this session's catches or
+--              the species list recognise)
+--   auto   P2  KEEP prompt on a held fish; a second kind of KEEP prompt 3 seconds later
+--   Num 3  P3  read the wallet, add $1, read it again
+--   Num 4  P4  read and write a small counter kept in your story saves
+--   Num 5  P5  two map blips where you stand: one named, one plain
+--   Num 6  P6  open a pause-style page; add a "Reel Leonida" row to the pause menu
+--   Num 7  P7  mission flag and the in-game clock and date
 --
--- BACK UP YOUR SAVE FIRST: F5 deletes a fish, F6 adds $1, F7 writes into story saves.
+-- BACK UP YOUR SAVE FIRST: Num 1 deletes a fish, Num 3 adds $1, Num 4 writes into story saves.
 -- Temporary: this file is deleted before the 0.1 release.
 
 local Game = require("reel_leonida/game/fishing")
@@ -166,7 +169,7 @@ local function p1_start()
     end
     if not held then
         log("P1 skipped: you are not carrying anything")
-        hint("P1: hold a caught fish first, then press F5.")
+        hint("P1: hold a caught fish first, then press Num 1.")
         return
     end
     local yes, why = is_fish(held, held_model)
@@ -391,7 +394,7 @@ vise.on_tick(function(dt: number)
     if not vise.native.available() then return end
     if not announced then
         announced = true
-        log("probe loaded. Keys: F5 delete held fish, F6 wallet, F7 save, F3 blips, F1 screens, F11 mission and clock")
+        log("probe loaded. Number pad keys: 1 delete held fish, 3 wallet, 4 save, 5 blips, 6 screens, 7 mission and clock")
     end
 
     FishTap.update(dt, rod_out or held_is_fish)
@@ -408,12 +411,12 @@ vise.on_tick(function(dt: number)
     p2_presses()
     p1_tick(dt, ped)
 
-    if vise.input.just_pressed("F5") then p1_start() end
-    if vise.input.just_pressed("F6") then p3_wallet() end
-    if vise.input.just_pressed("F7") then p4_save() end
-    if vise.input.just_pressed("F3") then p5_blips(ped) end
-    if vise.input.just_pressed("F1") then p6_screens() end
-    if vise.input.just_pressed("F11") then p7_mission() end
+    if vise.input.just_pressed("NUMPAD1") then p1_start() end
+    if vise.input.just_pressed("NUMPAD3") then p3_wallet() end
+    if vise.input.just_pressed("NUMPAD4") then p4_save() end
+    if vise.input.just_pressed("NUMPAD5") then p5_blips(ped) end
+    if vise.input.just_pressed("NUMPAD6") then p6_screens() end
+    if vise.input.just_pressed("NUMPAD7") then p7_mission() end
 end)
 
 -- Take our prompts, blips and pause row away when the script is unloaded or reloaded.
