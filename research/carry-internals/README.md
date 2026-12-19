@@ -44,6 +44,33 @@ Model keys are MurmurHash3 x64-128 (low half) of the lower-case model name, so t
 | A plugin that adds rows to the table in memory | Possible (15 spare rows of capacity), but it writes into game-owned data. |
 | **A plugin that hooks the lookup `0xA35100`** | **Chosen.** VISE has an official hook API with a byte check; nothing in the game's data is changed; no row limit. Built as [`plugins/fish-carry`](../../plugins/fish-carry). |
 
+## Families of animal carries
+
+All 307 carry settings objects were read (256 bytes each). Three hashes in a settings object
+(at +0x24, +0x30 and +0x40) sort the 97 animal carries into families
+(`animal-carry-families-1.0.2.1.txt`, made by `tables.py families`):
+
+| Family | +0x24 / +0x30 / +0x40 | Carries | Animals | Look |
+|---|---|---|---|---|
+| hang | `0xB976E1FB` / `0x1310A2B5` / `0x1877DBFB` | 24 | iguana, snakes, ibis, ducks, rabbit, raccoon, cat, small dogs, chicken | One hand, hanging (seen: ibis held by the neck). |
+| small | `0x0F34AB75` / `0x94F5AFBD` / `0xA58028A5` | 23 | frogs, mouse, rat, squirrel, songbirds, crabs, bat, coral snake | In the hand (guess from the animals; not seen). |
+| underarm | `0x5FB3B931` / `0x23E631BE` / `0x8C66FA8B` | 18 | pelicans, herons, eagles, goose, turkey, swan | Under the arm (seen: pelican). |
+| shoulder | +0x2C = `0xC36E78E0` | 24 | deer, big dogs, alligator, panther, coyote, goat | Over the shoulder. The generic answer a fish gets (`0xC51A6018`) has the same hashes as one deer carry. |
+| mix | parts of two families | 8 | macaws, laughing gull, tern, hawk, falcon, cormorant, softshell turtle, gopher tortoise | Not seen. |
+
+The three family names match the three shared animation folders
+`gameplay@interaction_ped@carry@shared@dangle`, `@handheld` and `@underarm`; which hash is
+which was not proven. What the families mean for fish (a plan, untested): small fish get a
+"small" or "hang" carry, big fish an "underarm" one, and only the very biggest stay on the
+shoulder, each by a row the fish-carry plugin answers.
+
+Setting names: the hash of a carry setting is joaat of its lower-case name. 80 names were
+found by guessing (`carry-setting-names-1.0.2.1.txt`): `item_med_box` (`0x0D46CA60`, the
+two-hand box the cooler uses now), `item_med_tacklebox`, `item_med_6_pack_bottle`,
+`duffle_bag_loot`, `item_sml_meat_chunk`, `loco_*` and so on. No animal carry name and not the
+fish cooler's own (`0x2DF6A720`) were found. The fish cooler's own setting shares its +0x30
+hash with the tackle box, so it is probably carried the same way as a tackle box.
+
 ## Test waiting to be run
 
 [`../fish-carry-pick`](../fish-carry-pick): a dead mackerel at your feet, Num 3 / Num 2 step through all 97 animal carries for it, Num 8 asks the game which carry it would use (it should name the current choice at once).
@@ -52,7 +79,7 @@ What to learn from it, in order:
 
 1. Does the game's answer change (Num 8)? If yes the hook works.
 2. Does the pick-up use it, and does it stay (no falling back to the shoulder)?
-3. Which carries look right on a hand-sized fish? (Snake, rat, iguana and the small birds are the first guesses; the pelican's under-arm carry may suit a big fish.)
+3. Which carries look right on a hand-sized fish? The list starts with one of each family (iguana = hang, rat = small, pelican = underarm).
 4. Does the trunk give the fish back now?
 
 ## Tools in this folder

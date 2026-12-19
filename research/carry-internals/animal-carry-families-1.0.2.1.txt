@@ -1,0 +1,97 @@
+0xF0B34B1B  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crr_iguana_green_m_00
+0xFDF3060A  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000202  crm_rat_brown_m_00
+0xFBC1556C  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_pelican_browneastern_m_00, crb_pelican_mutated_m_00
+0x3FBC1CBF  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crb_ibis_glossy_m_00, crb_ibis_whiteamerican_m_00
+0xAAD2B3ED  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crr_snake_corn_m_00, crr_snake_cottonmouthflorida_m_00, crr_snake_kingflorida_m_00, crr_snake_rattlediamondbackeastern_m_00
+0x0962D042  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000202  cra_frog_leopardsouthern_m_00, cra_frog_treegreenamerican_m_00, cra_toad_southern_m_00
+0xF816092B  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_armadillo_ninebanded_m_00
+0x438F4541  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crm_cat_feral_m_00, crm_cat_shorthairamerican_m_00
+0xFBDEF3E9  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crb_chicken_cubalaya_f_00, crb_chicken_cubalaya_m_00, crb_chicken_leghorn_f_00, crb_chicken_leghorn_m_00
+0x8502106A  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crm_dog_bulldogfrench_f_00, crm_dog_bulldogfrench_m_00, crm_dog_bulldogfrenchstray_m_00
+0xB2E23069  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crm_dog_chihuahua_f_00, crm_dog_chihuahua_m_00, crm_dog_chihuahuastray_m_00
+0x615B0536  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crm_dog_maltese_f_00, crm_dog_maltese_m_00
+0x66A10376  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crm_dog_terrieryorkshire_f_00, crm_dog_terrieryorkshire_m_00
+0xE902D8B2  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crb_duck_mottled_m_00
+0x08A1FF62  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crb_duck_mutated_m_00, crb_loon_common_m_00
+0x92759321  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crb_duck_pekinamerican_m_00
+0xB65BEFEC  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_fox_gray_m_00
+0xA32A9CC8  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crb_frigatebird_magnificent_m_00
+0x773EDD3D  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crb_gannet_northern_m_00
+0x4DA19F0D  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000200  crb_gull_herringamerican_m_00, crb_gull_mutated_m_00
+0x2D59FEF2  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_muskrat_roundtailed_m_00
+0xD4F0F170  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_nutria_m_00
+0xB8FCB106  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_opossum_virginia_m_00
+0x39CAF067  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_otter_riveramericannorth_m_00
+0xD882F2B0  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_rabbit_cottontaileastern_m_00
+0xBBEE7284  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_rabbit_marsh_m_00
+0xE08A174F  hang      +24 0xB976E1FB  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crm_raccoon_northern_m_00
+0x4BF58241  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crm_bat_brownbig_m_00
+0x16B70FFE  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_cardinal_northern_m_00, crb_chickadee_carolina_m_00, crb_finch_goldamerican_m_00, crb_finch_house_m_00, crb_oriole_orchard_m_00, crb_sparrow_house_m_00
+0xC6B38CC8  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crc_crab_landcuban_m_00, crc_crab_stoneflorida_m_00
+0xC639EC5E  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_crow_american_m_00
+0x1C4F3C61  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000202  cra_frog_bullamerican_m_00
+0x14D4652D  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_gallinule_purpleamerican_m_00
+0xA54D5E73  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x80000200  crr_iguana_green_m_01
+0x42C055F4  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_jay_blueflorida_m_00, crb_jay_scrubflorida_m_00, crb_mockingbird_northern_m_00, crb_oriole_baltimore_m_00, crb_oriole_breastedspot_m_00, crb_robin_american_m_00
+0x25E20C4C  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_killdeer_generic_m_00, crb_sandpiper_spotted_m_00
+0xDE3A201F  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000202  crm_mouse_house_m_00
+0x44B16C54  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_owl_barnamerican_m_00
+0x4815950F  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_parakeet_monk_m_00
+0x7C533385  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_parrot_amazonredcrowned_m_00
+0xC758F6C8  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_pigeon_rock_m_00
+0x2ACBC2B7  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_sanderling_generic_m_00
+0xF8C0105D  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x80000202  crm_skunk_spottedeastern_m_00
+0x3A4AB651  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x80000200  crr_snake_coraleastern_m_00
+0x9CF069A8  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x80000202  crm_squirrel_grayeastern_m_00
+0xBA2F6C21  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x80000202  cra_toad_cane_m_00
+0xEEAF25A2  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x80000202  crr_turtle_boxflorida_m_00
+0x4C92799A  small     +24 0x0F34AB75  +30 0x94F5AFBD  +40 0xA58028A5  flags 0x00000200  crb_woodpecker_cockadedred_m_00, crb_woodpecker_redbellied_m_00
+0x95FB3C8D  mix       +24 0xB976E1FB  +30 0x94F5AFBD  +40 0x1877DBFB  flags 0x00000200  crb_caracara_crestednorthern_m_00, crb_falcon_peregrineamerican_m_00
+0x16B8676E  mix       +24 0x0F34AB75  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000202  crb_cockatoo_crestedyellow_m_00, crb_parrot_macawblueyellow_m_00, crb_parrot_macawscarlet_m_00
+0xB2D0B7AF  mix       +24 0xB976E1FB  +30 0x94F5AFBD  +40 0x1877DBFB  flags 0x00000200  crb_cormorant_doublecrested_m_00
+0x6671D3CD  mix       +24 0x0F34AB75  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x00000200  crb_gull_laughing_m_00
+0xEB63B037  mix       +24 0x0F34AB75  +30 0x1310A2B5  +40 0xA58028A5  flags 0x00000200  crb_hawk_shoulderedred_m_00
+0x29654FF5  mix       +24 0x0F34AB75  +30 0x94F5AFBD  +40 0x1877DBFB  flags 0x00000200  crb_tern_caspian_m_00
+0x98FCBFD7  mix       +24 0x5FB3B931  +30 0x1310A2B5  +40 0x8C66FA8B  flags 0x00000202  crr_tortoise_gopher_m_00
+0xF5C4C2BD  mix       +24 0x0F34AB75  +30 0x1310A2B5  +40 0x1877DBFB  flags 0x80000202  crr_turtle_softshellflorida_m_00
+0xC7445053  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_anhinga_anhinga_m_00
+0x0F8B6A61  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_crane_whooping_m_00
+0x21EB5712  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_eagle_bald_m_00, crb_eagle_golden_m_00, crb_hawk_tailedredeastern_m_00, crb_osprey_western_m_00
+0x27410E6A  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_egret_great_m_00
+0x52CB9773  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_flamingo_american_m_00
+0x35682464  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x80000202  crb_goose_canada_m_00
+0x1AFF408D  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_heron_bluegreat_m_00
+0xD1AC0160  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_heron_tricolored_m_00
+0xEC93DC6F  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_owl_hornedgreateastern_m_00
+0xD5B6FA97  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_pelican_whiteamerican_m_00
+0x8E5EAE76  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_spoonbill_roseate_m_00
+0x0E74D6D1  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_stork_wood_m_00
+0x394DBA2A  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_swan_trumpeter_m_00
+0xE3C03FAC  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x80000202  crb_turkey_wildflorida_m_00
+0x65CC43C2  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x80000202  crb_turkey_wildflorida_f_00
+0x4CC5B20B  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_vulture_black_m_00
+0x7A708B76  underarm  +24 0x5FB3B931  +30 0x23E631BE  +40 0x8C66FA8B  flags 0x00000202  crb_vulture_turkey_m_00
+0xF2A77870  shoulder  +24 0xB7E1DE6C  +30 0x7583CB07  +40 0x67089F3C  flags 0x80000200  crr_alligator_american_m_01, crr_crocodile_american_m_01
+0xE83F79E9  shoulder  +24 0x231E3705  +30 0xDCB0F5F0  +40 0x35CCB9DE  flags 0x80000200  crm_bobcat_florida_m_00
+0x4EB07709  shoulder  +24 0x1DD9584B  +30 0x2C86AFD3  +40 0xC5F05A44  flags 0x80000200  crr_caiman_spectacled_m_00
+0x13F70153  shoulder  +24 0x7F691AB1  +30 0x8C14F684  +40 0x8CD81E94  flags 0x80000200  crm_coyote_legendary_m_00, crm_coyote_m_00, crm_fox_legendary_m_00, crm_fox_redamerican_m_00
+0x74C5B60D  shoulder  +24 0x1E2BC9FD  +30 0x76F4F27F  +40 0xDF5FC6AC  flags 0x80000200  crm_deer_whitetailed_f_00
+0xB54D8591  shoulder  +24 0x357A7B2E  +30 0x79B2E40F  +40 0x7B996E50  flags 0x80000200  crm_deer_whitetailed_m_00
+0x17CAC286  shoulder  +24 0xC5FB0786  +30 0x62CDBC82  +40 0x2D213DE5  flags 0x00000200  crm_dog_boxer_f_00, crm_dog_boxer_m_00, crm_dog_boxerstray_m_00
+0x3EECDE34  shoulder  +24 0xC5FB0786  +30 0x91CEB06C  +40 0xC5D8E4F4  flags 0x00000200  crm_dog_carolina_m_00, crm_dog_carolinastray_f_00, crm_dog_carolinastray_m_00
+0xA9FF0616  shoulder  +24 0xC5FB0786  +30 0x9ECD3073  +40 0xA65212FF  flags 0x00000200  crm_dog_catahoulacur_f_00, crm_dog_catahoulacur_m_00, crm_dog_catahoulacurstray_m_00
+0x29A561B7  shoulder  +24 0xC5FB0786  +30 0x5E890282  +40 0x845655F8  flags 0x00000200  crm_dog_collieborder_f_00, crm_dog_collieborder_m_00, crm_dog_collieborderstray_m_00
+0x741C871B  shoulder  +24 0xC5FB0786  +30 0x248A40F3  +40 0xCD9289B6  flags 0x00000200  crm_dog_foxhoundamerican_f_00, crm_dog_foxhoundamerican_m_00
+0xA94AD656  shoulder  +24 0xC5FB0786  +30 0x116BDB40  +40 0xE47AB9CC  flags 0x00000200  crm_dog_malinoisbelgian_f_00, crm_dog_malinoisbelgian_m_00
+0xE6B31BA6  shoulder  +24 0xC5FB0786  +30 0xC13BB7DE  +40 0x73224C5F  flags 0x00000200  crm_dog_pinscherdoberman_f_00, crm_dog_pinscherdoberman_m_00
+0x72B36B31  shoulder  +24 0xC5FB0786  +30 0x6113A01E  +40 0xFB6E76A8  flags 0x00000200  crm_dog_poodlestandard_f_00, crm_dog_poodlestandard_m_00
+0xEBC10A7D  shoulder  +24 0xC5FB0786  +30 0xE08EACE9  +40 0xB0F9A136  flags 0x00000200  crm_dog_retrieverlabrador_m_00, crm_dog_retrieverlabradorstray_f_00, crm_dog_retrieverlabradorstray_m_00
+0x47EE0692  shoulder  +24 0xC5FB0786  +30 0xAB10C689  +40 0xBCD19110  flags 0x00000200  crm_dog_rottweiler_f_00, crm_dog_rottweiler_m_00, crm_dog_rottweilerstray_m_00
+0xAE94DED8  shoulder  +24 0xC5FB0786  +30 0x20ED01CD  +40 0x754D8C65  flags 0x00000200  crm_dog_shepherdaustralian_m_00
+0x050F3C3C  shoulder  +24 0xC5FB0786  +30 0xEEDA7A2C  +40 0x6910D212  flags 0x00000200  crm_dog_shepherdgerman_f_00, crm_dog_shepherdgerman_m_00, crm_dog_shepherdgermanstray_m_00
+0x67A75642  shoulder  +24 0xC5FB0786  +30 0x25609C1A  +40 0x489F6EE7  flags 0x00000200  crm_dog_terrierbullpitamerican_f_00, crm_dog_terrierbullpitamerican_m_00, crm_dog_terrierbullpitamericanstray_m_00
+0xBE1DD0AA  shoulder  +24 0xD7DFC53F  +30 0x00F448BB  +40 0xD66A4558  flags 0x00000200  crm_goat_alpine_f_00
+0xBCF85291  shoulder  +24 0x43544FE8  +30 0x0625832F  +40 0xEBAACDC6  flags 0x80000200  crr_monitor_nile_m_00
+0xC4C6E604  shoulder  +24 0xFA5F52E4  +30 0x383B70DA  +40 0x8C82FDF0  flags 0x80000200  crm_panther_black_m_00, crm_panther_florida_m_00
+0x8FAA317B  shoulder  +24 0x6A29612E  +30 0x201AE760  +40 0xC72394E3  flags 0x00000200  crm_sheep_coastgulf_f_00
+0x5FC9153D  shoulder  +24 0x2E4F3E35  +30 0x6D3CA0E7  +40 0x728C6B36  flags 0x80000200  crr_turtle_snappingflorida_m_00
