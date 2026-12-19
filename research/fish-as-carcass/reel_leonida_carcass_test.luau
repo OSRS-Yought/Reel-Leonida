@@ -108,6 +108,13 @@ local style = 4   -- round 3: the fish ended up hanging from the hand after a st
 local auto = true -- Num 9 fish: handed over by itself once the game calls it carriable
 local last_fish: string? = nil
 
+local function style_loaded(): boolean
+    local ped = player()
+    if not ped then return false end
+    pcall(vise.native.call, "TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLES[style], ped)
+    return select(2, pcall(vise.native.call, "TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", STYLES[style], ped)) == true
+end
+
 local function hand_over()
     local ped, f = player(), last_fish
     if not ped or not f or not valid(f) then log("no fish to hand over") return end
@@ -180,7 +187,9 @@ vise.on_tick(function(dt: number)
             kill(j.e)
             report(j.what .. " killed late", j.e)
         end
-        if auto and j.what == "fish" and not j.given and j.t > 1.5
+        -- Round 5: the iguana's style was not loaded yet at the hand-over (loaded=false) and
+        -- the fish went to the shoulder: so ask for it early and wait until it is there.
+        if auto and j.what == "fish" and not j.given and j.t > 1.5 and style_loaded()
             and select(2, pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", j.e)) == true then
             j.given = true
             log(string.format("carriable after %.1f s", j.t))
@@ -188,6 +197,10 @@ vise.on_tick(function(dt: number)
             hand_over()
         end
         -- Two more looks, in case the game changes something once the animal is dead.
+        if j.what == "fish" and not j.given and j.t > 12 and j.said == 2 then
+            j.said = 3
+            log("still waiting: style loaded=" .. tostring(style_loaded()))
+        end
         if (j.said == 0 and j.t >= 3.0) or (j.said == 1 and j.t >= 8.0) then
             j.said += 1
             report(j.what .. " at " .. math.floor(j.t) .. " s", j.e)
