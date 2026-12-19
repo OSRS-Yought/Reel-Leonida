@@ -20,6 +20,9 @@ local M = {}
 local MODEL = "prop_am_con_bag_player_fish_cooler_01a"
 local FEET = 1.0                      -- the player's position is this far above the ground
 local STYLE = 0x0D46CA60              -- the two-hands-in-front carry
+-- The game's carry table (research/carry-internals) gives this prop a carry of its own,
+-- 0x2DF6A720, most likely the "med_fish_cooler" animations. Untried in game.
+M.STYLE_BOX, M.STYLE_OWN = 0x0D46CA60, 0x2DF6A720
 local NO_ONE = string.rep("\0", 16)
 local FIND_EVERY, FIND_FOR = 0.25, 10.0
 local STYLE_WAIT = 3.0                -- seconds to wait for the carry style to load
@@ -86,6 +89,17 @@ function M.place(ped: string, ahead: number, side: boolean?): boolean
     return true
 end
 
+-- Research: carry the cooler with another style from the next pick-up on.
+function M.set_style(style: number)
+    if style == STYLE then return end
+    STYLE = style
+    ready, style_for = false, 0.0   -- load the new style and mark the cooler again
+end
+
+function M.style(): number
+    return STYLE
+end
+
 -- Hands the cooler to the player: the game plays its own pick-up and carry. False when
 -- there is no cooler down, it is not ready yet, or the game refused.
 function M.pick_up(ped: string): boolean
@@ -101,7 +115,7 @@ end
 -- Loads the carry style and marks a cooler that has just turned up as carriable.
 local function make_ready(dt: number, ped: string)
     local h = entity
-    if not h or ready then return end
+    if not h or ready or carried then return end
     if style_for == 0 then call("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLE, ped) end
     style_for += dt
     local loaded = call("TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", STYLE, ped)

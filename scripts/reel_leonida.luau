@@ -293,22 +293,18 @@ local function prompt_cooler()
     end
 end
 
--- TEMPORARY research switch (Num 1): no cooler at all, to see whether the cooler being
--- near is what keeps the KEEP prompt off the catch card. Remove before release.
-local cooler_off = false
+-- TEMPORARY research switch (Num 1): carry the cooler with the carry the game's own
+-- table gives this prop (0x2DF6A720) instead of the two-hand box carry, from the next
+-- pick-up on. Remove before release.
 
 local function cooler_tick(dt: number)
     local p = ped
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
-        cooler_off = not cooler_off
-        log("research switch: cooler " .. (if cooler_off then "OFF" else "on"))
-        if cooler_off then
-            close_list()
-            drop_cooler_prompt()
-            CoolerProp.remove()
-        end
+        local own = CoolerProp.style() ~= CoolerProp.STYLE_OWN
+        CoolerProp.set_style(if own then CoolerProp.STYLE_OWN else CoolerProp.STYLE_BOX)
+        log("research switch: cooler carry " .. (if own then "the game's own for this prop" else "two-hand box"))
+        pcall(vise.subtitle.show, if own then "Cooler carry: the game's own fish-cooler carry" else "Cooler carry: two-hand box", 4000)
     end
-    if cooler_off then return end
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
         prompt_cooler()
