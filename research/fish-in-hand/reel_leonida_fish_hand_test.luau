@@ -1,0 +1,131 @@
+-- reel_leonida_fish_hand_test.luau: RESEARCH TEST, not part of the mod.
+-- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
+--
+-- Question: can a fish taken out of the cooler sit in the player's hand like a beer does,
+-- with the game's own DROP / THROW prompts? Spawns a fish and hands it to the player with
+-- the game's carry call (see research/carry-native).
+--
+-- Num 8: put a fish in my hand (carry style N).
+-- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder).
+-- Num 7: remove the test fish.
+-- Draws nothing on screen. Log lines start with [reel-hand].
+
+local NpcDirector = require("npc_director")
+
+local FISH = "0xC70D3751ADB2F360" -- vise-validate: model-hash; Atlantic Spanish mackerel
+local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C }
+
+local function log(s: string) vise.log("[reel-hand] " .. s) end
+local function native(name: string, sig: string, ...: any): (boolean, any, any, any)
+    local ok, a, b, c = pcall(vise.native.call, name, sig, ...)
+    if not ok then log("call FAILED: " .. name .. " (" .. tostring(a) .. ")") end
+    return ok, a, b, c
+end
+local function valid(h: any): boolean
+    return type(h) == "string" and vise.native.handle_valid(h)
+end
+local function player(): string?
+    local ok, ped = native("PLAYER::PLAYER_PED_ID", "->h")
+    return if ok and valid(ped) then ped else nil
+end
+
+local director = NpcDirector.new()
+local style = 1
+local fish: string? = nil
+local waiting = false
+local pending: string? = nil     -- fish waiting for its carry config
+local pending_for = 0.0
+local watch, last_state = 0.0, ""
+
+local function remove_fish()
+    local h = fish
+    fish, pending = nil, nil
+    if h and valid(h) then
+        native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h))
+        log("fish removed")
+    end
+end
+
+local function hand_over(h: string)
+    local ped = player()
+    if not ped then return end
+    local config = STYLES[style]
+    local ok1 = native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, true)
+    local ok2 = native("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, config, ped, 0, 0)
+    log(string.format("HAND OVER style %d (0x%08X): flag_ok=%s carriable_ok=%s", style, config, tostring(ok1), tostring(ok2)))
+end
+
+local function spawn()
+    local ped = player()
+    if not ped or waiting then return end
+    remove_fish()
+    local ok_c, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local ok_f, fx, fy = native("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if not ok_c or type(x) ~= "number" then return end
+    if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
+    native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLES[style], ped)
+    waiting = true
+    local id = director:spawn_async({ model = FISH, x = x + fx * 0.8, y = y + fy * 0.8, z = z, timeout_ms = 8000 },
+        function(h: string?, err: string?)
+            waiting = false
+            if not h then
+                log("fish did NOT appear: " .. tostring(err))
+                return
+            end
+            fish, pending, pending_for = h, h, 0.0
+            log("fish appeared")
+        end)
+    log(string.format("asked for a fish, style %d: request=%d", style, id))
+    if id == 0 then waiting = false end
+end
+
+local function pending_tick(dt: number)
+    local h = pending
+    if not h then return end
+    pending_for += dt
+    local ped = player()
+    if not ped then return end
+    local ok, loaded = pcall(vise.native.call, "TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", STYLES[style], ped)
+    if (ok and loaded == true) or pending_for >= 3.0 then
+        log(string.format("config loaded=%s after %.1fs", tostring(loaded), pending_for))
+        pending = nil
+        hand_over(h)
+    end
+end
+
+local function watch_tick(dt: number)
+    watch -= dt
+    local h = fish
+    if watch > 0 or not h then return end
+    watch = 0.5
+    local _, exists = pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", h)
+    local _, deadf = pcall(vise.native.call, "ENTITY::IS_ENTITY_DEAD", "h->b", h)
+    local ped = player()
+    local carrying: any = "?"
+    if ped then _, carrying = pcall(vise.native.call, "ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped) end
+    local state = string.format("exists=%s dead=%s player_carrying=%s", tostring(exists), tostring(deadf), tostring(carrying))
+    if state ~= last_state then
+        last_state = state
+        log("state: " .. state)
+    end
+end
+
+vise.on_tick(function(dt: number)
+    pcall(function() director:tick(dt) end)
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD8")) == true then
+        spawn()
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD9")) == true then
+        style = style % #STYLES + 1
+        log(string.format("---- style %d (0x%08X) ----", style, STYLES[style]))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true then
+        remove_fish()
+    end
+    pending_tick(dt)
+    watch_tick(dt)
+end)
+
+vise.on_unload(function()
+    remove_fish()
+end)
+
+log("loaded: Num 8 fish in my hand, Num 9 next style (3), Num 7 remove the fish")
