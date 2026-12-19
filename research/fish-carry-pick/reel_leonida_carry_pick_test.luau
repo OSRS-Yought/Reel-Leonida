@@ -11,6 +11,7 @@
 -- Num 9: a dead mackerel appears at your feet (carriable after about 5 s), carried the way
 --        the current choice says.
 -- Num 3 / Num 2: next / previous animal carry. Drop the fish and pick it up again to see it.
+-- Num 6: next kind of fish for Num 9 (mackerel, porgy, red snapper, cobia, tarpon).
 -- Num 8: asks the game which carry it would use for the last fish right now (shown on the
 --        subtitle line: it should name the current choice).
 -- Num 0: plugin answer off / on (off = the game's own choice, the shoulder carry).
@@ -19,7 +20,14 @@
 
 local NpcDirector = require("npc_director")
 
-local FISH = "0xC70D3751ADB2F360" -- vise-validate: model-hash; Atlantic Spanish mackerel
+-- The fish Num 6 steps through, small to big. Every one gets the current carry choice.
+local FISHES: { { string } } = {
+    { "0xC70D3751ADB2F360", "Atlantic Spanish mackerel" }, -- vise-validate: model-hash
+    { "0x4B600D7CC43F914B", "Littlehead porgy (small)" }, -- vise-validate: model-hash
+    { "0x150551C453EA7AF1", "Northern red snapper" }, -- vise-validate: model-hash
+    { "0x14DD6EE78894DBED", "Cobia (big)" }, -- vise-validate: model-hash
+    { "0x00A7CA802D95CF65", "Atlantic tarpon (very big)" }, -- vise-validate: model-hash
+}
 -- Every carry in the game's animal table, by the animal it belongs to ("+2" = two more
 -- animals share it). The word in front is the family the carry's settings put it in (hang =
 -- one hand, like an ibis by the neck; small = in the hand; underarm = like a pelican; mix =
@@ -156,6 +164,7 @@ local function bit(i: number): string
 end
 
 local choice = 1
+local fish = 1
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
@@ -172,13 +181,17 @@ end
 local function apply()
     local c = CARRIES[choice]
     if on then
-        vise.events.emit(EV_SET, string.format("%s 0x%08X", FISH, c[1]))
+        for _, f in FISHES do
+            vise.events.emit(EV_SET, string.format("%s 0x%08X", f[1], c[1]))
+        end
         local ped = player()
         -- Ask the game to load that carry's animations ahead of the pick-up.
         if ped then native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", c[1], ped) end
         say(string.format("Carry %d of %d: %s", choice, #CARRIES, c[2]))
     else
-        vise.events.emit(EV_CLEAR, FISH)
+        for _, f in FISHES do
+            vise.events.emit(EV_CLEAR, f[1])
+        end
         say("Plugin answer OFF: the game's own carry")
     end
 end
@@ -217,7 +230,7 @@ local function spawn_fish()
     if not ok_c or type(x) ~= "number" then return end
     if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
     apply()
-    director:spawn_async({ model = FISH, x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
+    director:spawn_async({ model = FISHES[fish][1], x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
         function(h: string?, err: string?)
             if not h then log("fish did NOT appear: " .. tostring(err)) return end
             table.insert(made, h)
@@ -293,6 +306,9 @@ vise.on_tick(function(dt: number)
         choice = (choice - 2) % #CARRIES + 1
         on = true
         apply()
+    elseif pressed("NUMPAD6") then
+        fish = fish % #FISHES + 1
+        say("Fish for Num 9: " .. FISHES[fish][2])
     elseif pressed("NUMPAD0") then
         on = not on
         apply()
@@ -309,4 +325,4 @@ vise.on_unload(function()
 end)
 
 vise.events.emit(EV_QUERY)
-log("loaded: Num 9 fish, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove")
+log("loaded: Num 9 fish, Num 6 next kind of fish, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove")
