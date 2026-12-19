@@ -9,13 +9,28 @@
 -- Num 9: next carry style (1 one hand at the side, 2 two hands in front, 3 shoulder, 4 beer).
 -- Num 4: hide or show the small prop (shown at first, to see what happens).
 -- Num 5: pin the fish to the player instead of to the prop (for the next Num 8).
+-- Num 3: next hidden grip (1 fishing hook, 2 bottle, 3 beer) for the next Num 8.
+-- Num 0: pick what to tune (x, y, z, pitch, roll, yaw); Num + / Num -: change it.
 -- Num 7: remove everything.
 -- Draws nothing on screen. Log lines start with [reel-proxy].
 
 local NpcDirector = require("npc_director")
 
 local FISH = "0xC70D3751ADB2F360" -- vise-validate: model-hash; Atlantic Spanish mackerel
-local PROP = "prop_am_fishing_rod_hook_01a"   -- round 1 used prop_am_baits_frozen_01a: that is a shop freezer
+-- The hidden grip the game really carries (Num 3 cycles). Round 1 used
+-- prop_am_baits_frozen_01a: that is a shop freezer. 2 and 3 are the models the game
+-- reported for a bottle / beer in the hand: does the grip's own model bring THROW?
+local GRIPS: { any } = {
+    vise.mm3_64("prop_am_fishing_rod_hook_01a"),
+    "0x9DCC2C36E8914A93", -- vise-validate: model-hash; bottle in the hand
+    "0x9636C37B92D8F2B4", -- vise-validate: model-hash; beer taken from a cooler
+}
+local grip = 1
+-- Where the fish sits on the grip: x, y, z in metres, then pitch, roll, yaw in degrees.
+-- Num 0 picks the value, Num + and Num - change it; the fish moves at once.
+local OFF = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 }
+local OFF_NAME = { "x", "y", "z", "pitch", "roll", "yaw" }
+local off_i = 1
 -- Style 4: what _GET_CURRENT_OPTIMAL_CARRY_CONFIG answered for a beer in the hand
 -- (2026-12-18). Whether that answer is usable as a style here is the question.
 local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C, 0x89406FF3 }
@@ -37,7 +52,7 @@ local function player(): string?
 end
 
 local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
-local style = 1
+local style = 4
 local prop: string? = nil
 local fish: string? = nil
 local at: { number }? = nil       -- where the prop was asked for
@@ -73,8 +88,8 @@ local function start()
     if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
     local px, py, pz = x - fx * 0.6, y - fy * 0.6, z - 1.0
     native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLES[style], ped)
-    local ok, queued = native("VISE::_CREATE_OBJECT", "u64,v3,b->i32", vise.mm3_64(PROP), px, py, pz, true)
-    log(string.format("style %d: asked for the small prop: ok=%s queued=%s", style, tostring(ok), tostring(queued)))
+    local ok, queued = native("VISE::_CREATE_OBJECT", "u64,v3,b->i32", GRIPS[grip], px, py, pz, true)
+    log(string.format("style %d grip %d: asked for the small prop: ok=%s queued=%s", style, grip, tostring(ok), tostring(queued)))
     if not ok or queued ~= 1 then return end
     at, stage, stage_for, find_wait = { px, py, pz }, "wait", 0.0, 0.0
     director:spawn_async({ model = FISH, x = px, y = py, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
@@ -101,7 +116,7 @@ local function pin()
     if to_body and ped then
         ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, ped, -1, 0.25, 0.05, -0.25, 0, 0, 0, false, false, false, false, 2)
     else
-        ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, 0, 0, 0, 0, 0, 0, false, false, false, false, 2)
+        ok_a = native("ENTITY::ATTACH_ENTITY_TO_ENTITY", ATTACH_SIG, f, p, -1, OFF[1], OFF[2], OFF[3], OFF[4], OFF[5], OFF[6], false, false, false, false, 2)
     end
     log("fish pinned to " .. (if to_body then "the player" else "the prop") .. ": " .. tostring(ok_a))
 end
@@ -141,9 +156,10 @@ local function stage_tick(dt: number)
                 find_wait = 0.25
                 for _, mission in { true, false } do
                     local ok, h = pcall(vise.native.call, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
-                        a[1], a[2], a[3], 3.0, vise.mm3_64(PROP), 0, mission)
+                        a[1], a[2], a[3], 3.0, GRIPS[grip], 0, mission)
                     if ok and valid(h) and not dead[h] then
                         prop = h
+                        if hidden then native("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false) end
                         log(string.format("prop found after %.1fs", stage_for))
                         break
                     end
@@ -244,6 +260,19 @@ vise.on_tick(function(dt: number)
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
         to_body = not to_body
         log("pin the fish to the player instead of the prop: " .. tostring(to_body))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD3")) == true then
+        grip = grip % #GRIPS + 1
+        log(string.format("---- grip %d (for the next Num 8) ----", grip))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD0")) == true then
+        off_i = off_i % #OFF + 1
+        log("tuning " .. OFF_NAME[off_i])
+    elseif select(2, pcall(vise.input.just_pressed, "ADD")) == true
+        or select(2, pcall(vise.input.just_pressed, "SUBTRACT")) == true then
+        local up = select(2, pcall(vise.input.just_pressed, "ADD")) == true
+        local step = if off_i <= 3 then 0.03 else 15.0
+        OFF[off_i] += if up then step else -step
+        log(string.format("OFFSET x=%.2f y=%.2f z=%.2f pitch=%.0f roll=%.0f yaw=%.0f", OFF[1], OFF[2], OFF[3], OFF[4], OFF[5], OFF[6]))
+        if stage == "handed" or stage == "ready" then pin() end
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true then
         remove_all()
     end
@@ -255,4 +284,4 @@ vise.on_unload(function()
     remove_all()
 end)
 
-log("loaded: Num 8 fish in my hand, Num 9 next style (4), Num 4 hide the prop, Num 7 remove")
+log("loaded v7: Num 8 fish in my hand, Num 9 style, Num 3 grip, Num 0 / + / - tune, Num 4 hide, Num 7 remove")
