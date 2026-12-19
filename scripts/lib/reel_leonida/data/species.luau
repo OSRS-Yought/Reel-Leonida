@@ -19,6 +19,8 @@ local list: { Species } = {
     { name = "Permit",               model = "crf_permit_generic_m_00",           min_lb = 6.0, max_lb = 30.0 },
     { name = "Cobia",                model = "crf_cobia_generic_m_00",            min_lb = 8.0, max_lb = 45.0 },
     { name = "Atlantic tarpon",      model = "crf_tarpon_atlantic_m_00",          min_lb = 8.0, max_lb = 60.0 },
+    -- Caught 2026-12-18; the model ID is from the log, the model name is a guess from the pattern.
+    { name = "Yellowtail snapper",   model = "crf_snapper_yellowtail_m_00",       min_lb = 0.5, max_lb = 5.0 },
 }
 
 local ids: { [string]: string } = {
@@ -29,6 +31,7 @@ local ids: { [string]: string } = {
     crf_permit_generic_m_00 = "0x8D8BB9C60CC63D76", -- vise-validate: model-hash
     crf_cobia_generic_m_00 = "0x14DD6EE78894DBED", -- vise-validate: model-hash
     crf_tarpon_atlantic_m_00 = "0x00A7CA802D95CF65", -- vise-validate: model-hash
+    crf_snapper_yellowtail_m_00 = "0x16F688DD327AB1AF", -- vise-validate: model-hash
 }
 
 local by_id: { [string]: Species } = {}
