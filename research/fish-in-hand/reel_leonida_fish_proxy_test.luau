@@ -14,7 +14,7 @@
 local NpcDirector = require("npc_director")
 
 local FISH = "0xC70D3751ADB2F360" -- vise-validate: model-hash; Atlantic Spanish mackerel
-local PROP = "prop_am_baits_frozen_01a"
+local PROP = "prop_am_fishing_rod_hook_01a"   -- round 1 used prop_am_baits_frozen_01a: that is a shop freezer
 local STYLES = { 0x54715E90, 0x0D46CA60, 0xF381087C }
 local NONE = string.rep("\0", 16)
 local ATTACH_SIG = "h,h,i32,v3,v3,b,b,b,b,i32->"
