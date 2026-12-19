@@ -169,7 +169,37 @@ local function watch_tick(dt: number)
     end
 end
 
+-- Whatever the player carries (a bottle, a beer, an animal): log how the game holds it,
+-- to find the style of an ordinary hand-held item. On the carried cooler
+-- _GET_CURRENT_OPTIMAL_CARRY_CONFIG answered 0x2DF6A720.
+local seen_carry: string? = nil
+local spy = 0.0
+local function spy_tick(dt: number)
+    spy -= dt
+    if spy > 0 then return end
+    spy = 0.25
+    local ped = player()
+    if not ped then return end
+    local ok, e = pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
+    if not ok or not valid(e) then seen_carry = nil return end
+    if e == seen_carry then return end
+    seen_carry = e
+    local function q(name: string, sig: string, ...: any): string
+        local okq, v = pcall(vise.native.call, name, sig, ...)
+        if not okq then return "ERR" end
+        return if type(v) == "number" then string.format("0x%08X", v % 0x100000000) else tostring(v)
+    end
+    log("CARRYING model=" .. q("ENTITY::GET_ENTITY_MODEL", "h->u64", e)
+        .. (if e == prop then " (my prop)" else "")
+        .. " carriable=" .. q("TASK::GET_IS_CARRIABLE_ENTITY", "h->b", e)
+        .. " state=" .. q("ENTITY::GET_CARRIABLE_ENTITY_STATE", "h->i32", e)
+        .. " type=" .. q("ENTITY::_GET_CARRIABLE_ENTITY_CARRY_TYPE", "h->i32", e)
+        .. " optimal=" .. q("ENTITY::_GET_CURRENT_OPTIMAL_CARRY_CONFIG", "h->u32", e)
+        .. " dead=" .. q("ENTITY::IS_ENTITY_DEAD", "h->b", e))
+end
+
 vise.on_tick(function(dt: number)
+    pcall(spy_tick, dt)
     pcall(function() director:tick(dt) end)
     if select(2, pcall(vise.input.just_pressed, "NUMPAD8")) == true then
         start()
