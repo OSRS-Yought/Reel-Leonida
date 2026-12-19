@@ -326,6 +326,8 @@ local EV_STATUS = "reel_leonida.fish_carry.status"
 local EV_POSE = "reel_leonida.fish_carry.pose"
 local EV_POSE_RESET = "reel_leonida.fish_carry.pose_reset"
 local EV_POSE_STATUS = "reel_leonida.fish_carry.pose_status"
+local EV_RESOLVE = "reel_leonida.fish_carry.resolve"
+local EV_RESOLVED = "reel_leonida.fish_carry.resolved"
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
 local function say(s: string)
@@ -828,9 +830,9 @@ end
 -- bones of a ped by NAME (vise.anim.pose.set), which would let the script sway a carried
 -- fish itself. The fish's bone names are not known, so the first time a fish is carried
 -- after a load, likely names are tried a few hundred per tick ("b hit <name> -> index").
--- Then one found bone near the tail is bent 40 degrees for three seconds, with a body
--- snapshot before and during ("b before" / "b during"), to see whether an override shows
--- on a carried fish at all.
+-- Then skel_tail0 is bent 60 degrees about each of its axes in turn, with a body snapshot
+-- before and during ("b before" / "b during x|y|z"), to see whether an override shows on a
+-- carried fish and which axis bends the tail which way.
 local PROBE_PARTS = { "root", "spine", "spine_root", "tail", "head", "neck", "jaw", "body", "pelvis", "fin", "caudal", "dorsal", "pectoral",
     "pelvic", "anal", "tailfin", "tail_fin", "dorsalfin", "dorsal_fin", "l_fin", "r_fin", "l_pectoral", "r_pectoral", "l_pectoralfin",
     "r_pectoralfin", "l_pectoral_fin", "r_pectoral_fin", "l_pelvic", "r_pelvic", "l_pelvicfin", "r_pelvicfin", "l_pelvic_fin",
@@ -840,15 +842,9 @@ local PROBE_PRE = { "skel_", "", "phys_", "mh_", "spr_", "ik_", "fish_", "sm_", 
 local probe_list: { string }? = nil
 local probe_i = 0
 local probe_hits: { { name: string, index: number } } = {}
-local probe_stage = 0 -- 0 idle, 1 probing, 2 bent, 3 done
+local probe_stage = 0 -- 0 idle, 1 probing names, 2 waiting for the address, 3 bending, 4 done
 local probe_t = 0
 local probe_e: string? = nil
--- The pose service wants the ped as a hex string of the handle's low 64 bits (VISE's
--- anim_graph.luau does the same); the 16-byte handle string itself is refused.
-local function pose_ped(h: string): string
-    local bytes = buffer.fromstring(h)
-    return string.format("0x%08x%08x", buffer.readu32(bytes, 4), buffer.readu32(bytes, 0))
-end
 -- Found on the red snapper 2026-12-19 (names -> bone index): skel_root 0, skel_spine_root 1,
 -- skel_pelvis 2, skel_l_fin1 4, skel_r_fin1 6, skel_spine0 9, skel_l_pelvicfin1 11,
 -- skel_r_pelvicfin1 13, skel_head 14, skel_tail0..2 23..25, skel_tail3..5 30..32.
@@ -870,7 +866,7 @@ local function probe_names(): { string }
 end
 local function body_line(tag: string, e: string, ped: string)
     local line = ""
-    for i = 0, 60, 3 do
+    for i = 0, 40 do
         local ok, x, y, z = native(BONE_AT, "h,i32->v3", e, i)
         if ok and type(x) == "number" and not (x == 0 and y == 0 and z == 0) then
             local ok2, lx, ly, lz = native(TO_LOCAL, "h,v3->v3", ped, x, y, z)
@@ -879,19 +875,32 @@ local function body_line(tag: string, e: string, ped: string)
     end
     table.insert(out_lines, "b " .. tag .. line)
 end
+-- VISE 0.9.0's pose service cannot find a ped from a script handle in this build (it zeroes
+-- the handle's high half), but it accepts the character's address. fish-carry 0.0.4 answers
+-- "resolve" with that address.
+local probe_ptr: string? = nil
+local probe_axis = 0
+vise.events.on(EV_RESOLVED, function(payload: any)
+    if type(payload) ~= "table" then return end
+    table.insert(out_lines, string.format("b resolved ok=%s reason=%s ped=%s skeleton=%s", tostring(payload.ok), tostring(payload.reason),
+        tostring(payload.ped), tostring(payload.skeleton)))
+    if payload.ok == true and type(payload.ped) == "string" then probe_ptr = payload.ped end
+end)
+local AXES = { { "x", 1, 0, 0 }, { "y", 0, 1, 0 }, { "z", 0, 0, 1 } }
 local function probe_step(dt: number, ped: string, e: string?)
-    if probe_stage == 3 then return end
+    if probe_stage == 4 then return end
     if probe_stage == 0 then
         if e == nil then return end
         probe_e, probe_list, probe_i, probe_stage = e, probe_names(), 0, 1
+        probe_hits = {}
         local ok, avail = pcall(function() return vise.anim.pose.is_available() end)
         table.insert(out_lines, string.format("b start: %d names, pose service %s", #(probe_list :: { string }), if ok then tostring(avail) else "missing (" .. tostring(avail) .. ")"))
         return
     end
     local pe = probe_e
     if pe == nil or not valid(pe) or e ~= pe then
-        if probe_stage == 2 then pcall(function() vise.anim.pose.clear(pose_ped(pe :: string)) end) end
-        probe_stage = if probe_stage == 2 then 3 else 0
+        if probe_ptr then pcall(function() vise.anim.pose.clear(probe_ptr :: string) end) end
+        probe_stage = if probe_stage >= 2 then 4 else 0
         return
     end
     if probe_stage == 1 then
@@ -912,40 +921,45 @@ local function probe_step(dt: number, ped: string, e: string?)
         end
         if probe_i >= #list then
             table.insert(out_lines, string.format("b probe done: %d hits", #probe_hits))
-            if #probe_hits == 0 then probe_stage = 3 return end
-            local pick = probe_hits[1]
-            for _, hit in probe_hits do
-                if hit.name == "skel_tail0" then pick = hit end
-            end
-            body_line("before", pe, ped)
-            -- Why the first try said not_found: the service rebuilds the handle as {low half, 0}.
-            -- Log both halves of the fish's and the player's handles, and try the player too.
-            for _, who in { { "fish", pe }, { "player", ped } } do
-                local hb = buffer.fromstring(who[2])
-                local lo = string.format("0x%08x%08x", buffer.readu32(hb, 4), buffer.readu32(hb, 0))
-                local hi = string.format("0x%08x%08x", buffer.readu32(hb, 12), buffer.readu32(hb, 8))
-                local q30 = { x = math.sin(math.rad(15)), y = 0, z = 0, w = math.cos(math.rad(15)) }
-                local bone = if who[1] == "fish" then pick.name else "skel_head"
-                local r1ok, r1a, r1b = pcall(function() return vise.anim.pose.set(lo, bone, { rot = q30, additive = true, weight = 1, ttl = 4000 }) end)
-                local r2ok, r2a, r2b = pcall(function() return vise.anim.pose.set(hi, bone, { rot = q30, additive = true, weight = 1, ttl = 4000 }) end)
-                table.insert(out_lines, string.format("b handle %s lo=%s hi=%s | set by lo: %s %s %s | by hi: %s %s %s", who[1], lo, hi,
-                    tostring(r1ok), tostring(r1a), tostring(r1b), tostring(r2ok), tostring(r2a), tostring(r2b)))
-            end
-            local s = math.sin(math.rad(30))
-            local c = math.cos(math.rad(30))
-            local ok, a, b2 = pcall(function() return vise.anim.pose.set(pose_ped(pe), pick.name, { rot = { x = s, y = 0, z = 0, w = c }, additive = true, weight = 1 }) end)
-            table.insert(out_lines, string.format("b bend %s (index %d): %s %s %s", pick.name, pick.index, tostring(ok), tostring(a), tostring(b2)))
-            probe_stage, probe_t = 2, 0
+            if #probe_hits == 0 then probe_stage = 4 return end
+            local hb = buffer.fromstring(pe)
+            probe_ptr = nil
+            vise.events.emit(EV_RESOLVE, string.format("0x%08x%08x 0x%08x%08x", buffer.readu32(hb, 4), buffer.readu32(hb, 0),
+                buffer.readu32(hb, 12), buffer.readu32(hb, 8)))
+            probe_stage, probe_t, probe_axis = 2, 0, 0
         end
         return
     end
     probe_t += dt
-    if probe_t > 1.5 and probe_t - dt <= 1.5 then body_line("during", pe, ped) end
-    if probe_t > 4 then
-        local ok, a = pcall(function() return vise.anim.pose.clear(pose_ped(pe)) end)
-        table.insert(out_lines, "b clear: " .. tostring(ok) .. " " .. tostring(a))
-        probe_stage = 3
+    if probe_stage == 2 then
+        if probe_ptr then
+            body_line("before", pe, ped)
+            probe_stage, probe_t, probe_axis = 3, 0, 0
+        elseif probe_t > 3 then
+            table.insert(out_lines, "b no address from the plugin (fish-carry 0.0.4 not loaded?)")
+            probe_stage = 4
+        end
+        return
     end
+    -- Stage 3: bend skel_tail0 by 60 degrees about its x, then y, then z axis, 2.5 s each.
+    local ptr = probe_ptr :: string
+    if probe_axis == 0 or probe_t > 2.5 then
+        if probe_axis > 0 then
+            local ok, a2 = pcall(function() return vise.anim.pose.clear(ptr) end)
+            table.insert(out_lines, "b clear: " .. tostring(ok) .. " " .. tostring(a2))
+        end
+        probe_axis += 1
+        probe_t = 0
+        local ax = AXES[probe_axis]
+        if ax == nil then probe_stage = 4 return end
+        local s, c = math.sin(math.rad(30)), math.cos(math.rad(30))
+        local ok, a2, b2 = pcall(function()
+            return vise.anim.pose.set(ptr, "skel_tail0", { rot = { x = s * ax[2], y = s * ax[3], z = s * ax[4], w = c }, additive = true, weight = 1, ttl = 2500 })
+        end)
+        table.insert(out_lines, string.format("b bend skel_tail0 about %s: %s %s %s", ax[1], tostring(ok), tostring(a2), tostring(b2)))
+        return
+    end
+    if probe_t > 1.5 and probe_t - dt <= 1.5 then body_line("during " .. AXES[probe_axis][1], pe, ped) end
 end
 
 -- Verdicts (Num 1 = this hold is good, Num 0 = looks wrong): one log line with the fish, the

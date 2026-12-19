@@ -17,6 +17,7 @@ The game reads that table through one small function (16 callers go through it).
 - **Nothing until asked.** Loading the plugin changes nothing. The hook is only placed when a Luau script first sends `set`.
 - **One hook, placed and removed by VISE.** VISE checks the function's first 16 bytes before it hooks, so on any other game build the hook is refused and the plugin turns itself off. VISE takes the hook out when the plugin stops.
 - **`set` writes nothing into the game's data.** The game's own table is never changed.
+- **`resolve` calls two of the game's own functions, and only `resolve` does.** Both only read: one turns a script handle into the character's address, the other gives that character's skeleton state. It exists because VISE 0.9.0's pose service looks a handle up with its high half zeroed, which finds nobody in this build, while it does accept the address. Before a call the plugin checks the game build and the first 16 bytes of each function. The calls run on the script tick, where VISE makes the same call.
 - **`pose` does write into the game's data, and only `pose` does.** A carry's animation set has six slots, each with a position (metres) and a rotation (degrees) for the carried thing; the game's own data uses them for 18 slots. `pose` writes those 24 bytes of one slot in the loaded carry data (never the files on disk). The animation set belongs to an animal, so that animal is carried with the same shift until the values are put back. The first values of every slot are kept and written back on `pose_reset` and when the plugin stops. Before a write the plugin checks the game build, that the object names itself with the asked key, and that the slot holds plausible values now; shifts over 2 m and turns over 360 degrees are refused. Writes go through `WriteProcessMemory`, so a bad address is a refusal and not a crash.
 - **It only answers for the animal table** (kind 1), and only with a carry the game has loaded: a config hash the game does not know is refused.
 - **No files, no threads, no network, no game natives.** It imports only `KERNEL32.dll` and `msvcrt.dll`. Its memory reads (the list of loaded carry configs, the list of animation sets) go through `ReadProcessMemory`, so a bad address is a refusal and not a crash.
@@ -36,6 +37,8 @@ The hook function runs on whatever game thread asks, outside VISE's fault guard.
 | `reel_leonida.fish_carry.pose` | script → plugin | `"0x<animation set> <slot 0-5> <x> <y> <z> <rx> <ry> <rz>"`: metres, then degrees. |
 | `reel_leonida.fish_carry.pose_reset` | script → plugin | none. Every changed slot goes back to the game's own values. |
 | `reel_leonida.fish_carry.pose_status` | plugin → script | `{ plugin, ok, reason, changed }` after every `pose` / `pose_reset`. `reason`: `bad_request`, `out_of_range`, `unknown_action_set` (also on another game build), `unexpected_layout`, `unreadable`, `unwritable`, `too_many_poses`, `reset_failed`. |
+| `reel_leonida.fish_carry.resolve` | script → plugin | text `0x<low half> 0x<high half>` of a 16-byte script handle. |
+| `reel_leonida.fish_carry.resolved` | plugin → script | `{ plugin, ok, reason, lo, hi, ped, skeleton }`: the character's address and its skeleton state's address as `0x…` text. `reason`: `bad_request`, `wrong_build`, `not_found`, `no_skeleton`. |
 
 | `state` | Meaning |
 |---|---|

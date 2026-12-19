@@ -29,7 +29,7 @@
 
 namespace fishcarry {
 
-inline constexpr const char* kVersion = "0.0.3-research";
+inline constexpr const char* kVersion = "0.0.4-research";
 
 // The one game build this was read from: GTA VI 1.0.2.1, game_scarlett_master.exe.
 inline constexpr uint64_t kImageSize = 184995840ull;
@@ -54,6 +54,18 @@ inline constexpr const char* kEventQuery = "reel_leonida.fish_carry.query";
 inline constexpr const char* kEventStatus = "reel_leonida.fish_carry.status";
 
 inline constexpr const char* kEventKinds = "reel_leonida.fish_carry.kinds";
+
+// "resolve": a script handle to the character's address. Two game functions, both read-only:
+// CPed* from_handle(const uint64_t handle[2]) and void* skeleton_state_of(CPed*). Addresses
+// and first bytes as VISE 0.9.0 has them for this build (core_dll.cpp, AnimPoseBridge).
+inline constexpr const char* kEventResolve = "reel_leonida.fish_carry.resolve";
+inline constexpr const char* kEventResolved = "reel_leonida.fish_carry.resolved";
+inline constexpr uint64_t kPedFromHandleRva = 0x0526E340ull;
+inline constexpr uint8_t kPedFromHandleStart[16] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0xE8, 0x86, 0x8F,
+                                                    0x1C, 0xFB, 0x48, 0x85, 0xC0, 0x74, 0x1E, 0x48};
+inline constexpr uint64_t kPedSkeletonOfRva = 0x04E258A0ull;
+inline constexpr uint8_t kPedSkeletonOfStart[16] = {0x56, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x89, 0xCE,
+                                                    0xE8, 0x43, 0x00, 0x00, 0x00, 0x48, 0x85, 0xC0};
 
 inline constexpr std::size_t kMaxRows = 64;
 inline constexpr std::size_t kMaxAsks = 16;

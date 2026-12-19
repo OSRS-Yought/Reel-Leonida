@@ -5,7 +5,8 @@
 //
 // Everything here is glue: check the host and the game build, pass the Luau events and
 // ticks to the Carry and the Pose, and hold the hook function. It opens no files, starts no
-// threads, makes no network calls and calls no game natives. Two things change the game:
+// threads and makes no network calls. It calls two of the game's own read-only lookups, and
+// only when a script sends "resolve" (see on_resolve). Two things change the game:
 // the hook VISE installs when a script first sends "set" (VISE takes it out when the plugin
 // stops), and, only when a script sends "pose", 24 bytes per slot of the loaded carry data
 // (pose.hpp; put back on "pose_reset" and when the plugin stops).
@@ -16,6 +17,7 @@
 
 #include <cstddef>
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #ifdef _WIN32
@@ -160,6 +162,9 @@ public:
             host_->log(host_->ctx, warning ? VISE_LOG_WARN : VISE_LOG_INFO, view(message));
     }
 
+    // The image base, or 0 when this is not the game build the addresses were read from.
+    uint64_t base() { return build_ok() ? base_ : 0; }
+
 private:
     const vise_host_api_v1* host_ = nullptr;
     uint64_t base_ = 0;
@@ -172,6 +177,7 @@ HostGame g_game;
 fishcarry::Carry g_carry{g_game};
 fishcarry::Pose g_pose;
 vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{}, g_pose_set{}, g_pose_reset{}, g_kinds{};
+vise_handle_t g_resolve{};
 
 // Runs on whichever game thread asks, outside VISE's fault guard: keep it this small.
 bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt)
@@ -262,6 +268,65 @@ void VISE_CALL on_pose_reset(void*, vise_str_view_t, vise_str_view_t)
     publish_pose(failed == 0 ? "" : "reset_failed");
 }
 
+// The game function at `rva`, or null unless its first 16 bytes are the ones we read.
+void* game_function(uint64_t base, uint64_t rva, const uint8_t (&start)[16]) noexcept
+{
+    uint8_t now[16]{};
+    if (base == 0 || !read_game(base + rva, now, sizeof now) ||
+        std::memcmp(now, start, sizeof now) != 0)
+        return nullptr;
+    return reinterpret_cast<void*>(base + rva);
+}
+
+// Payload: "0x<low half> 0x<high half>" of a 16-byte script handle. Answers with the
+// address of that character and of its skeleton state, so a script can hand VISE's pose
+// service the character directly (VISE 0.9.0 looks handles up with the high half zeroed,
+// which finds nobody in this build). Both game functions only read. Runs on the script tick.
+void VISE_CALL on_resolve(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    uint64_t handle[2]{};
+    const char* reason = "";
+    uint64_t ped = 0, skeleton = 0;
+    if (!payload.data || payload.len > 256 ||
+        fishcarry::parse_hex({payload.data, payload.len}, handle, 2) != 2) {
+        reason = "bad_request";
+    } else {
+        const uint64_t base = g_game.base();
+        using FromHandle = void* (*)(const uint64_t*);
+        using SkeletonOf = void* (*)(void*);
+        const auto from_handle = reinterpret_cast<FromHandle>(
+            game_function(base, fishcarry::kPedFromHandleRva, fishcarry::kPedFromHandleStart));
+        const auto skeleton_of = reinterpret_cast<SkeletonOf>(
+            game_function(base, fishcarry::kPedSkeletonOfRva, fishcarry::kPedSkeletonOfStart));
+        uint8_t probe[0x100];
+        if (!from_handle || !skeleton_of) {
+            reason = "wrong_build";
+        } else {
+            ped = reinterpret_cast<uint64_t>(from_handle(handle));
+            if (ped == 0 || !read_game(ped, probe, sizeof probe)) {
+                ped = 0;
+                reason = "not_found";
+            } else {
+                skeleton = reinterpret_cast<uint64_t>(skeleton_of(reinterpret_cast<void*>(ped)));
+                if (skeleton == 0 || !read_game(skeleton, probe, sizeof probe)) {
+                    skeleton = 0;
+                    reason = "no_skeleton";
+                }
+            }
+        }
+    }
+    char json[256];
+    std::snprintf(json, sizeof json,
+                  "{\"plugin\":\"fish-carry\",\"ok\":%s,\"reason\":\"%s\",\"lo\":\"0x%016llx\","
+                  "\"hi\":\"0x%016llx\",\"ped\":\"0x%016llx\",\"skeleton\":\"0x%016llx\"}",
+                  reason[0] == '\0' ? "true" : "false", reason,
+                  static_cast<unsigned long long>(handle[0]),
+                  static_cast<unsigned long long>(handle[1]), static_cast<unsigned long long>(ped),
+                  static_cast<unsigned long long>(skeleton));
+    g_game.log(reason[0] != '\0', std::string("fish-carry: resolve ") + json);
+    g_game.emit(fishcarry::kEventResolved, json);
+}
+
 bool host_usable(const vise_host_api_v1* host) noexcept
 {
     const std::size_t needed =
@@ -274,6 +339,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_resolve)) host->unsubscribe_event(host->ctx, g_resolve);
     if (vise_handle_valid(g_kinds)) host->unsubscribe_event(host->ctx, g_kinds);
     if (vise_handle_valid(g_pose_reset)) host->unsubscribe_event(host->ctx, g_pose_reset);
     if (vise_handle_valid(g_pose_set)) host->unsubscribe_event(host->ctx, g_pose_set);
@@ -281,7 +347,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     if (vise_handle_valid(g_clear)) host->unsubscribe_event(host->ctx, g_clear);
     if (vise_handle_valid(g_set)) host->unsubscribe_event(host->ctx, g_set);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
-    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = {};
+    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = {};
 }
 
 } // namespace
@@ -320,6 +386,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view(fishcarry::kEventKinds), &on_kinds, nullptr,
                                        &g_kinds);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view(fishcarry::kEventResolve), &on_resolve,
+                                       nullptr, &g_resolve);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
