@@ -1,0 +1,148 @@
+-- reel_leonida/persist/save: the save as text, with a version.
+-- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
+--
+-- Plain text, one record per line, fields split by "|". It has to fit a story-save blob
+-- of 4,096 bytes.
+--
+--   RL|1                         header and version
+--   C|12                         cooler capacity
+--   F|species|oz|g|size class|lure|x|y|z|day|hour|unix     one fish (g = game, e = estimated)
+--   M|4012                       the market's last day
+--   m|salt|850                   a water category's multiplier x 1000
+--
+-- A line that starts with a letter this version does not know is kept and written back
+-- unchanged, so an older build does not destroy what a newer build of the same version
+-- added. A save from a newer VERSION is refused whole: the caller keeps it untouched.
+-- No game calls in this file.
+
+local Fish = require("reel_leonida/inventory/fish")
+local Tuning = require("reel_leonida/data/tuning")
+
+local M = {}
+
+M.VERSION = 1
+
+-- MIGRATIONS[n] turns a version n state into a version n + 1 state. None yet.
+M.MIGRATIONS = {} :: { [number]: (any) -> any }
+
+local WATERS = { "salt", "fresh" }
+
+function M.empty(): any
+    return {
+        version = M.VERSION,
+        cooler = { capacity = Tuning.COOLER_CAPACITY, fish = {} },
+        market = { last_day = 0, mult = {} },
+    }
+end
+
+-- A field can never hold a separator or a line break.
+local function clean(v: any): string
+    if v == nil then return "" end
+    return (string.gsub(tostring(v), "[|\r\n]", " "))
+end
+
+local function whole(n: number): string
+    return string.format("%d", n)
+end
+
+function M.encode(state: any): string
+    local lines = { "RL|" .. whole(M.VERSION), "C|" .. whole(state.cooler.capacity) }
+    for _, f in state.cooler.fish do
+        table.insert(lines, table.concat({
+            "F", clean(f.species), whole(f.oz), if f.source == "game" then "g" else "e",
+            clean(f.size_class), clean(f.lure),
+            string.format("%.1f", f.x), string.format("%.1f", f.y), string.format("%.1f", f.z),
+            whole(f.day), whole(f.hour), whole(f.unix),
+        }, "|"))
+    end
+    table.insert(lines, "M|" .. whole(state.market.last_day))
+    for _, water in WATERS do
+        local v = state.market.mult[water]
+        if v ~= nil then table.insert(lines, "m|" .. water .. "|" .. whole(math.floor(v * 1000 + 0.5))) end
+    end
+    for _, raw in state.extra or {} do table.insert(lines, raw) end
+    return table.concat(lines, "\n") .. "\n"
+end
+
+local function split(line: string): { string }
+    local out = {}
+    for field in string.gmatch(line .. "|", "([^|]*)|") do table.insert(out, field) end
+    return out
+end
+
+local function int(text: string?): number?
+    if text == nil or not string.match(text, "^%-?%d+$") then return nil end
+    return tonumber(text)
+end
+
+local function num(text: string?): number?
+    if text == nil or not string.match(text, "^%-?%d+%.?%d*$") then return nil end
+    return tonumber(text)
+end
+
+local function text_or_nil(text: string?): string?
+    return if text ~= nil and text ~= "" then text else nil
+end
+
+-- Returns the state, or nil and why: "bad_header", "newer_version", "bad_line <n>".
+function M.decode(text: any): (any?, string?)
+    if type(text) ~= "string" then return nil, "bad_header" end
+    local lines = {}
+    for _, line in string.split(text, "\n") do
+        table.insert(lines, (string.gsub(line, "\r$", "")))
+    end
+    local version = int(string.match(lines[1] or "", "^RL|(.+)$"))
+    if version == nil or version < 1 then return nil, "bad_header" end
+    if version > M.VERSION then return nil, "newer_version" end
+
+    local state = M.empty()
+    state.version = version
+    local extra: { string } = {}
+    for n = 2, #lines do
+        local line = lines[n]
+        if line ~= "" then
+            local f = split(line)
+            local kind = f[1]
+            local bad = "bad_line " .. tostring(n)
+            if kind == "C" then
+                local capacity = int(f[2])
+                if capacity == nil or capacity < 0 then return nil, bad end
+                state.cooler.capacity = capacity
+            elseif kind == "F" then
+                local source = if f[4] == "g" then "game" elseif f[4] == "e" then "estimated" else nil
+                local oz, x, y, z = int(f[3]), num(f[7]), num(f[8]), num(f[9])
+                local day, hour, unix = int(f[10]), int(f[11]), int(f[12])
+                if source == nil or oz == nil or x == nil or y == nil or z == nil or day == nil or hour == nil
+                    or unix == nil then
+                    return nil, bad
+                end
+                local fish = Fish.new({ species = f[2], oz = oz, source = source, size_class = text_or_nil(f[5]),
+                    lure = text_or_nil(f[6]), x = x, y = y, z = z, day = day, hour = hour, unix = unix })
+                if fish == nil then return nil, bad end
+                table.insert(state.cooler.fish, fish)
+            elseif kind == "M" then
+                local day = int(f[2])
+                if day == nil then return nil, bad end
+                state.market.last_day = day
+            elseif kind == "m" then
+                local thousandths = int(f[3])
+                if thousandths == nil or (f[2] ~= "salt" and f[2] ~= "fresh") then return nil, bad end
+                state.market.mult[f[2]] = thousandths / 1000
+            elseif string.match(line, "^%a") then
+                table.insert(extra, line)   -- something a later build wrote: keep it as it is
+            else
+                return nil, bad
+            end
+        end
+    end
+    if #extra > 0 then state.extra = extra end
+
+    for v = version, M.VERSION - 1 do
+        local migrate = M.MIGRATIONS[v]
+        if migrate then state = migrate(state) end
+        state.version = v + 1
+    end
+    return state, nil
+end
+
+return M

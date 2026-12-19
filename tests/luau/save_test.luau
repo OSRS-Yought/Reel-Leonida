@@ -1,0 +1,66 @@
+-- The versioned save text.
+local Save = require("reel_leonida/persist/save")
+local Fish = require("reel_leonida/inventory/fish")
+local Species = require("reel_leonida/data/species")
+local Tuning = require("reel_leonida/data/tuning")
+
+local function fish(species, oz, extra)
+    local fields = { species = species, oz = oz, source = "game", size_class = "0xDEADBEEF", lure = "0xBCB496219FFA23DF",
+        x = -1204.53, y = 388.14, z = 2.31, day = 750000, hour = 7, unix = 1797000000 }
+    for k, v in extra or {} do fields[k] = v end
+    return (Fish.new(fields))
+end
+
+local state = Save.empty()
+table.insert(state.cooler.fish, fish("crf_permit_generic_m_00", 257))
+table.insert(state.cooler.fish, fish("crf_cobia_generic_m_00", 9, { source = "estimated", size_class = false, lure = false }))
+state.market = { last_day = 750000, mult = { salt = 0.85 } }
+local text = Save.encode(state)
+check(string.sub(text, 1, 5) == "RL|1\n", "the first line is the header and version")
+local back, err = Save.decode(text)
+check(back ~= nil and err == nil, "decodes what it encoded")
+check(back.version == 1 and back.cooler.capacity == Tuning.COOLER_CAPACITY and #back.cooler.fish == 2, "version, capacity, count")
+local a, b = back.cooler.fish[1], back.cooler.fish[2]
+check(a.species == "crf_permit_generic_m_00" and a.oz == 257 and a.source == "game" and a.size_class == "0xDEADBEEF"
+    and a.lure == "0xBCB496219FFA23DF" and a.day == 750000 and a.hour == 7 and a.unix == 1797000000, "a fish comes back whole")
+check(math.abs(a.x - -1204.5) < 0.051 and math.abs(a.y - 388.1) < 0.051 and math.abs(a.z - 2.3) < 0.051, "positions to 0.1")
+check(b.source == "estimated" and b.size_class == nil and b.lure == nil and b.oz == 9, "empty fields come back as nil")
+check(back.market.last_day == 750000 and math.abs(back.market.mult.salt - 0.85) < 1e-9 and back.market.mult.fresh == nil,
+    "the market comes back")
+check(Save.encode(back) == text, "encode is stable")
+
+check(select(2, Save.decode("RL|2\nC|12\n")) == "newer_version", "a newer version is refused")
+check(select(2, Save.decode("hello")) == "bad_header", "not a save")
+check(select(2, Save.decode("")) == "bad_header" and select(2, Save.decode(nil)) == "bad_header", "nothing is not a save")
+check(select(2, Save.decode("RL|0\n")) == "bad_header" and select(2, Save.decode("RL|x\n")) == "bad_header", "a bad version number")
+check(select(2, Save.decode("RL|1\nC|12\nF|crf_permit_generic_m_00|heavy|g|||1|2|3|4|5|6\n")) == "bad_line 3", "a weight that is not a number")
+check(select(2, Save.decode("RL|1\nC|lots\n")) == "bad_line 2", "a capacity that is not a number")
+check(select(2, Save.decode("RL|1\nC|12\nF|crf_permit_generic_m_00|5|q|||1|2|3|4|5|6\n")) == "bad_line 3", "an unknown source letter")
+check(select(2, Save.decode("RL|1\nC|12\nm|salt|oops\n")) == "bad_line 3", "a multiplier that is not a number")
+
+local kept = Save.decode("RL|1\nC|12\nX|something|from|later\nM|5\n\r\nZ|more\n")
+check(kept ~= nil and #kept.cooler.fish == 0 and kept.market.last_day == 5, "unknown lines do not break the load")
+local again = Save.encode(kept)
+check(string.find(again, "\nX|something|from|later\n", 1, true) ~= nil and string.find(again, "\nZ|more\n", 1, true) ~= nil,
+    "unknown lines are written back unchanged")
+check(Save.decode("RL|1\r\nC|7\r\n").cooler.capacity == 7, "Windows line ends are fine")
+
+-- the biggest save still fits a story-save blob
+local longest = ""
+for _, s in Species.list do if #s.model > #longest then longest = s.model end end
+local big = Save.empty()
+for i = 1, 12 do
+    table.insert(big.cooler.fish, fish(longest, 16000 + i, { x = -32767.9, y = -32767.9, z = -2699.9, day = 999999, hour = 23, unix = 4102444800 }))
+end
+big.market = { last_day = 999999, mult = { salt = 0.5, fresh = 1.999 } }
+check(#Save.encode(big) < 4096, "a full cooler of the longest names fits in 4,096 bytes (" .. #Save.encode(big) .. ")")
+check(#Save.decode(Save.encode(big)).cooler.fish == 12, "and comes back")
+
+local empty = Save.decode(Save.encode(Save.empty()))
+check(empty.cooler.capacity == Tuning.COOLER_CAPACITY and #empty.cooler.fish == 0 and next(empty.market.mult) == nil, "an empty save")
+
+-- separators inside a field cannot break the format
+local odd = Save.empty()
+table.insert(odd.cooler.fish, fish("bad|name\nwith breaks", 20))
+local odd_back = Save.decode(Save.encode(odd))
+check(odd_back ~= nil and #odd_back.cooler.fish == 1 and odd_back.cooler.fish[1].oz == 20, "a field with separators in it still loads")
