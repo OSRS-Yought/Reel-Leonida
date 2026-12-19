@@ -172,7 +172,7 @@ local function score(h: any): number
     end
     -- The grip's own origin hangs well below the fist (2026-12-19: the fish stood upright
     -- with its nose 9 mm from the grip and 0.4 m under the hand), so the aim is the hand:
-    -- the player's bone nearest to the grip.
+    -- the player's bone most nearly straight above the grip.
     local ped = player()
     if not ped then return -99 end
     if h.hand == nil then
@@ -181,14 +181,15 @@ local function score(h: any): number
         local near, at = 1e9, nil
         for i = 0, 399 do
             local x, y, z = bone_at(ped, i)
-            if x and y and z then
-                local d = (x - gx0) ^ 2 + (y - gy0) ^ 2 + (z - gz0) ^ 2
+            -- the fist is straight above the hanging grip; a thigh bone can be nearer in all
+            if x and y and z and z > gz0 + 0.15 and z < gz0 + 0.8 then
+                local d = (x - gx0) ^ 2 + (y - gy0) ^ 2
                 if d < near then near, at = d, i end
             end
         end
         if at == nil then return -99 end
         h.hand = at
-        log(string.format("HANG hand bone=%d, %.2f m from the grip", at, math.sqrt(near)))
+        log(string.format("HANG hand bone=%d, %.2f m to the side of the grip", at, math.sqrt(near)))
     end
     local gx, gy, gz = bone_at(ped, h.hand)
     if not (gx and gy and gz) then return -99 end
