@@ -675,7 +675,9 @@ local SLOT_ADD: { [number]: { [number]: { number } } } = {
         -- empty with the fish above it. So the aim was wrong twice over: the visible circle
         -- is lower (between the finger's end joints and the thumb tip, about 10 cm below
         -- the wrist bone) and the body's middle is above bone 4. Lowered 6 cm.
-        [0] = { 0.05, -0.02, -0.01, -15, 0, 19 },
+        -- Left accepted by Jeff. Right: "closer to the body"; the right hand's fish sits
+        -- 2 cm further out than the left one's mirror image (measured), so 0.03 not 0.05.
+        [0] = { 0.03, -0.02, -0.01, -15, 0, 19 },
         [1] = { -0.05, -0.02, -0.01, -15, 0, -19 },
     },
 }
