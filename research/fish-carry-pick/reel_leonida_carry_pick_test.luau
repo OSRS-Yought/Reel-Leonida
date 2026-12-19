@@ -352,7 +352,7 @@ end
 
 local choice = 1
 local big = 0
-local fish = 13 -- review pass resumes at the lake chubsucker (2026-12-19); 1 = from the start
+local fish = 15 -- review pass resumes at the dolphinfish (2026-12-19); 1 = from the start
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
@@ -697,12 +697,23 @@ local function review_fit(e: string, f: number)
         end
     end
     local len = 0
+    local far = function(p: { number }, q2: { number }): number
+        return math.sqrt((p[1] - q2[1]) ^ 2 + (p[2] - q2[2]) ^ 2 + (p[3] - q2[3]) ^ 2)
+    end
+    local end_a, end_b = pts[1], pts[1]
     for i = 1, #pts do
         for k = i + 1, #pts do
-            local p, q2 = pts[i], pts[k]
-            len = math.max(len, math.sqrt((p[1] - q2[1]) ^ 2 + (p[2] - q2[2]) ^ 2 + (p[3] - q2[3]) ^ 2))
+            local d = far(pts[i], pts[k])
+            if d > len then len, end_a, end_b = d, pts[i], pts[k] end
         end
     end
+    -- The nose is the end nearer the fish's origin (bone 0; on the cobia 0.44 m to the nose,
+    -- 0.75 m to the tail tip). How far it is decides the sideways shift: the head-side hand
+    -- belongs at 80% of the way from origin to nose, and species differ in how far forward
+    -- their origin sits (a dolphinfish carried with the cobia's shift had the right hand
+    -- past its snout, Yought 2026-12-19). 0.21 m = where that hand is, less where the
+    -- turtle carry puts the origin with no shift (measured).
+    local nose = if #pts > 0 then math.min(far(pts[1], end_a), far(pts[1], end_b)) else 0
     lengths[f] = len
     local big = len >= BIG_FROM
     -- Three sizes: tiny fish get the small hold last picked with Num 5 (the frog's by default:
@@ -714,7 +725,7 @@ local function review_fit(e: string, f: number)
         local v = { 0, 0, 0, 0, 0, 0 }
         if big then
             local k = len / COBIA_LEN
-            v = { math.round(COBIA_FIT[1] * k * 100) / 100, math.round(COBIA_FIT[2] * k * 100) / 100,
+            v = { math.round((0.21 - 0.8 * nose) * 100) / 100, math.round(COBIA_FIT[2] * k * 100) / 100,
                 math.round(COBIA_FIT[3] * k * 100) / 100, 0, COBIA_FIT[5], 0 }
         end
         poses[a] = v
@@ -722,7 +733,7 @@ local function review_fit(e: string, f: number)
     end
     vise.events.emit(EV_SET, string.format("%s 0x%08X", FISHES[f][1], CARRIES[choice][1]))
     native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", CARRIES[choice][1], ped)
-    log(string.format("review: %s (%d of %d) length %.2f m, %d bones -> %s; %s", FISHES[f][2], f, #FISHES, len, #pts,
+    log(string.format("review: %s (%d of %d) length %.2f m, nose %.2f m, %d bones -> %s; %s", FISHES[f][2], f, #FISHES, len, nose, #pts,
         tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
     say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if big then "front carry" elseif len < TINY_UNDER then "small hold" else "hand hold"))
 end
