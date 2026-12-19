@@ -665,8 +665,14 @@ local SLOT_ADD: { [number]: { [number]: { number } } } = {
         -- Third pass: the front of the gar climbs 30 degrees toward the head, the hollow
         -- is level, so the head came out through the base of the thumb. Turn X -30 (applied
         -- before the Z turn) levels it; x/y/z keep the neck in place.
-        [0] = { 0.11, -0.01, 0.07, -30, 0, 45 },
-        [1] = { -0.12, -0.01, 0.07, -30, 0, -45 },
+        -- Fourth pass. Jeff: the circle made by the fingers is EMPTY and the head goes
+        -- through the base of the thumb. The model above was wrong: the ring is the one
+        -- made by the index finger and the thumb, and its axis (normal of the plane through
+        -- both chains) points nearly straight ahead: 19 degrees inward, 14 degrees up, not
+        -- 45 degrees along the knuckles. Centre: 1 cm inward, 4 cm forward, 7 cm below the
+        -- wrist bone. Fish axis onto that axis, neck bone onto that centre.
+        [0] = { 0.05, -0.02, 0.05, -15, 0, 19 },
+        [1] = { -0.05, -0.02, 0.05, -15, 0, -19 },
     },
 }
 local function send_pose(a: number, v: { number })
