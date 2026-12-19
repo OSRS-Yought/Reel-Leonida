@@ -3,12 +3,14 @@
 // Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
 // RESEARCH BUILD. See README.md.
 //
-// Everything here is glue: check the host and the game build, pass three Luau events and
-// ticks to the Carry, and hold the hook function. It opens no files, starts no threads,
-// makes no network calls and calls no game natives. It writes nothing into the game
-// itself: the one change to the game is the hook VISE installs when a script first asks,
-// and VISE takes it out again when the plugin stops.
+// Everything here is glue: check the host and the game build, pass the Luau events and
+// ticks to the Carry and the Pose, and hold the hook function. It opens no files, starts no
+// threads, makes no network calls and calls no game natives. Two things change the game:
+// the hook VISE installs when a script first sends "set" (VISE takes it out when the plugin
+// stops), and, only when a script sends "pose", 24 bytes per slot of the loaded carry data
+// (pose.hpp; put back on "pose_reset" and when the plugin stops).
 #include "carry.hpp"
+#include "pose.hpp"
 
 #include <vise.h>
 
@@ -53,7 +55,22 @@ bool read_game(uint64_t address, void* out, std::size_t size) noexcept
 #endif
 }
 
-class HostGame final : public fishcarry::Game {
+// As read_game, for the few bytes pose.hpp changes.
+bool write_game(uint64_t address, const void* data, std::size_t size) noexcept
+{
+#ifdef _WIN32
+    SIZE_T done = 0;
+    return address != 0 &&
+           ::WriteProcessMemory(::GetCurrentProcess(), reinterpret_cast<LPVOID>(address), data, size,
+                                &done) != 0 &&
+           done == size;
+#else
+    (void)address; (void)data; (void)size;
+    return false;
+#endif
+}
+
+class HostGame final : public fishcarry::Game, public fishcarry::Memory {
 public:
     void bind(const vise_host_api_v1* host) noexcept { host_ = host; }
 
@@ -111,6 +128,25 @@ public:
         return 0;
     }
 
+    // fishcarry::Memory. The manager's address, or 0 on another game build or before the
+    // game has made it.
+    uint64_t manager() override
+    {
+        uint64_t address = 0;
+        if (!build_ok() || base_ == 0 ||
+            !read_game(base_ + fishcarry::kManagerRva, &address, sizeof address))
+            return 0;
+        return address;
+    }
+    bool read(uint64_t address, void* out, std::size_t size) override
+    {
+        return read_game(address, out, size);
+    }
+    bool write(uint64_t address, const void* data, std::size_t size) override
+    {
+        return write_game(address, data, size);
+    }
+
     void emit(std::string_view name, std::string_view json) override
     {
         // Deferred: delivered on the next script tick, never from inside our own callback.
@@ -134,7 +170,8 @@ private:
 // stops, and VISE keeps a module that has hooked loaded for the life of the process.
 HostGame g_game;
 fishcarry::Carry g_carry{g_game};
-vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{};
+fishcarry::Pose g_pose;
+vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{}, g_pose_set{}, g_pose_reset{};
 
 // Runs on whichever game thread asks, outside VISE's fault guard: keep it this small.
 bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt)
@@ -176,6 +213,46 @@ void VISE_CALL on_clear(void*, vise_str_view_t, vise_str_view_t payload)
 
 void VISE_CALL on_query(void*, vise_str_view_t, vise_str_view_t) { g_carry.publish_status(); }
 
+void publish_pose(const char* reason)
+{
+    char json[160];
+    std::snprintf(json, sizeof json, "{\"plugin\":\"fish-carry\",\"ok\":%s,\"reason\":\"%s\",\"changed\":%u}",
+                  reason[0] == '\0' ? "true" : "false", reason,
+                  static_cast<unsigned>(g_pose.changed()));
+    g_game.emit(fishcarry::kEventPoseStatus, json);
+}
+
+// Payload: "0x<action set> <slot> <x> <y> <z> <rx> <ry> <rz>" (metres, then degrees).
+void VISE_CALL on_pose(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    fishcarry::PoseRequest want;
+    if (!payload.data || !fishcarry::parse_pose({payload.data, payload.len}, &want)) {
+        g_game.log(true, "fish-carry: pose needs \"0x<action set> <slot 0-5> x y z rx ry rz\"");
+        publish_pose("bad_request");
+        return;
+    }
+    const char* reason = g_pose.set(g_game, want);
+    char line[192];
+    std::snprintf(line, sizeof line, "fish-carry: pose 0x%08X slot %u = %.3f %.3f %.3f / %.1f %.1f %.1f %s%s",
+                  static_cast<unsigned>(want.action), want.slot, static_cast<double>(want.v[0]),
+                  static_cast<double>(want.v[1]), static_cast<double>(want.v[2]),
+                  static_cast<double>(want.v[3]), static_cast<double>(want.v[4]),
+                  static_cast<double>(want.v[5]), reason[0] == '\0' ? "ok" : "refused: ", reason);
+    g_game.log(reason[0] != '\0', line);
+    publish_pose(reason);
+}
+
+void VISE_CALL on_pose_reset(void*, vise_str_view_t, vise_str_view_t)
+{
+    const std::size_t had = g_pose.changed();
+    const std::size_t failed = g_pose.reset(g_game);
+    char line[96];
+    std::snprintf(line, sizeof line, "fish-carry: pose reset, %u slot(s) put back, %u failed",
+                  static_cast<unsigned>(had - failed), static_cast<unsigned>(failed));
+    g_game.log(failed != 0, line);
+    publish_pose(failed == 0 ? "" : "reset_failed");
+}
+
 bool host_usable(const vise_host_api_v1* host) noexcept
 {
     const std::size_t needed =
@@ -188,11 +265,13 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_pose_reset)) host->unsubscribe_event(host->ctx, g_pose_reset);
+    if (vise_handle_valid(g_pose_set)) host->unsubscribe_event(host->ctx, g_pose_set);
     if (vise_handle_valid(g_query)) host->unsubscribe_event(host->ctx, g_query);
     if (vise_handle_valid(g_clear)) host->unsubscribe_event(host->ctx, g_clear);
     if (vise_handle_valid(g_set)) host->unsubscribe_event(host->ctx, g_set);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
-    g_tick = g_set = g_clear = g_query = {};
+    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = {};
 }
 
 } // namespace
@@ -222,6 +301,12 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view(fishcarry::kEventQuery), &on_query, nullptr,
                                        &g_query);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view(fishcarry::kEventPose), &on_pose, nullptr,
+                                       &g_pose_set);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view(fishcarry::kEventPoseReset), &on_pose_reset,
+                                       nullptr, &g_pose_reset);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
@@ -240,6 +325,8 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     // on_lookup falls through to the game.
     if (host)
         unsubscribe_all(host);
+    // Put the carry data back the way the game loaded it (needs the host for the build check).
+    g_pose.reset(g_game);
     g_game.bind(nullptr); // nothing below reaches the host any more
     g_carry.clear_all();
 }

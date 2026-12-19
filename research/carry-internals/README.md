@@ -71,6 +71,17 @@ two-hand box the cooler uses now), `item_med_tacklebox`, `item_med_6_pack_bottle
 fish cooler's own (`0x2DF6A720`) were found. The fish cooler's own setting shares its +0x30
 hash with the tackle box, so it is probably carried the same way as a tackle box.
 
+## Shifting what is carried
+
+Read 2026-12-19 from the game's own `data/ai/carrydata.#mt` (with openRAGE; field names in it are hashes) and checked against the running game.
+
+- A carry config holds no positions. Its field at +0x1C is the key of an **animation set** (363 of them; the carry manager's second map, pointer at manager+0x20, 16-bit count at manager+0x28, rows `{u32 key, u32, pointer}`), or of a selector (74) that names a default set and an alternative.
+- An animation-set object is `{vtable, u32 key at +8}` followed by **six slots of 0xD0 bytes** from +0x10. A slot starts with a clip hash; at slot+0x10 is a **position** (x, y, z, and a fourth float) in metres and at slot+0x20 a **rotation** (x, y, z, and a fourth) in degrees. Checked on four sets whose values are not zero: `0xDBFCABF5` (0, -0.1, 0.2 / 0, 0, 180 in slots 0 and 1), `0x860CA35A` (-0.05, -0.1, -0.35), `0xFB9ED9B9` (turn 0, 90, 90), `0x103C9CCD` (0, 0.3, 0): file and memory agree.
+- The game's own data sets a position in 15 slots and a rotation in 3. Every big-animal (shoulder) carry has all zeros.
+- The fish's default carry `0xC51A6018` is the white-tailed deer's carry `0x74C5B60D` in every animation field (set `0x86304320`). The other 23 shoulder carries each have their own set.
+- In game (Yought's screenshots, a cobia): alligator = across the neck, arm out; Nile monitor = one shoulder, the other hand pushed through the body; **caiman = over the shoulder, hand on the tail**; **bobcat = over the shoulder, hand on the body**; **snapping turtle = a two-arm front carry** (the tail half droops); panther, deer, goat, sheep = hand at the chest holding nothing.
+- `plugins/fish-carry` 0.0.2 can write a slot's position and rotation (`pose` event) and the pick test has keys for it. Whether the game picks the change up during a carry is the open question.
+
 ## Test waiting to be run
 
 [`../fish-carry-pick`](../fish-carry-pick): a dead mackerel at your feet, Num 3 / Num 2 step through all 97 animal carries for it, Num 8 asks the game which carry it would use (it should name the current choice at once).

@@ -1,7 +1,10 @@
 // Unit test for carry.hpp against a fake game. Runs on the build machine (no game needed).
 #include "../src/carry.hpp"
+#include "../src/pose.hpp"
 
 #include <cstdio>
+#include <cstring>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -166,6 +169,159 @@ void test_hook_retry()
 
 } // namespace
 
+// A fake game memory: bytes at made-up addresses, laid out like build 1.0.2.1.
+struct FakeMemory final : fishcarry::Memory {
+    static constexpr uint64_t kManager = 0x10000, kRows = 0x20000, kObjects = 0x30000;
+    std::map<uint64_t, uint8_t> bytes;
+    bool ready = true, read_only = false;
+    int writes = 0;
+
+    template <class T> void put(uint64_t at, T value)
+    {
+        uint8_t raw[sizeof(T)];
+        std::memcpy(raw, &value, sizeof(T));
+        for (std::size_t i = 0; i < sizeof(T); ++i) bytes[at + i] = raw[i];
+    }
+    template <class T> T get(uint64_t at)
+    {
+        T value{};
+        read(at, &value, sizeof(T));
+        return value;
+    }
+    // Makes an action-set map of these keys, every slot zeroed, each object 0x510 apart.
+    void make(std::initializer_list<uint32_t> keys)
+    {
+        put<uint64_t>(kManager + fishcarry::kActionMapPtr, kRows);
+        put<uint16_t>(kManager + fishcarry::kActionMapCount, static_cast<uint16_t>(keys.size()));
+        uint64_t i = 0;
+        for (uint32_t key : keys) {
+            const uint64_t object = kObjects + 0x510 * i;
+            put<uint32_t>(kRows + 16 * i, key);
+            put<uint64_t>(kRows + 16 * i + 8, object);
+            for (uint64_t b = 0; b < 0x510; ++b) bytes[object + b] = 0;
+            put<uint32_t>(object + fishcarry::kActionKey, key);
+            ++i;
+        }
+    }
+    uint64_t object(unsigned index) const { return kObjects + 0x510ull * index; }
+    uint64_t pose_at(unsigned index, unsigned slot) const
+    {
+        return object(index) + fishcarry::kSlotFirst + fishcarry::kSlotSize * slot + fishcarry::kSlotPose;
+    }
+
+    uint64_t manager() override { return ready ? kManager : 0; }
+    bool read(uint64_t address, void* out, std::size_t size) override
+    {
+        for (std::size_t i = 0; i < size; ++i) {
+            const auto it = bytes.find(address + i);
+            if (it == bytes.end()) return false;
+            static_cast<uint8_t*>(out)[i] = it->second;
+        }
+        return true;
+    }
+    bool write(uint64_t address, const void* data, std::size_t size) override
+    {
+        if (read_only) return false;
+        for (std::size_t i = 0; i < size; ++i)
+            if (bytes.find(address + i) == bytes.end()) return false;
+        for (std::size_t i = 0; i < size; ++i) bytes[address + i] = static_cast<const uint8_t*>(data)[i];
+        ++writes;
+        return true;
+    }
+};
+
+constexpr uint32_t kCaimanSet = 0x66EB7C7Du, kBobcatSet = 0xE4520714u;
+
+void test_parse_pose()
+{
+    fishcarry::PoseRequest r;
+    CHECK(fishcarry::parse_pose("0x66EB7C7D 0 0.1 -0.2 0.3 10 -20 180", &r));
+    CHECK(r.action == kCaimanSet && r.slot == 0);
+    CHECK(r.v[0] == 0.1f && r.v[1] == -0.2f && r.v[2] == 0.3f && r.v[3] == 10.0f && r.v[4] == -20.0f && r.v[5] == 180.0f);
+    CHECK(fishcarry::parse_pose("\"0xe4520714, 5, 0, 0, 0, 0, 0, 0\"", &r) && r.action == kBobcatSet && r.slot == 5);
+    CHECK(!fishcarry::parse_pose("", &r));
+    CHECK(!fishcarry::parse_pose("66EB7C7D 0 0 0 0 0 0 0", &r));          // no 0x
+    CHECK(!fishcarry::parse_pose("0x66EB7C7D 6 0 0 0 0 0 0", &r));        // slot 6 does not exist
+    CHECK(!fishcarry::parse_pose("0x66EB7C7D -1 0 0 0 0 0 0", &r));
+    CHECK(!fishcarry::parse_pose("0x66EB7C7D 0 0 0 0 0 0", &r));          // one number short
+    CHECK(!fishcarry::parse_pose("0x66EB7C7D 0 0 0 0 0 0 0 0", &r));      // one too many
+    CHECK(!fishcarry::parse_pose("0x66EB7C7D 0 0 0 x 0 0 0", &r));
+    CHECK(!fishcarry::parse_pose("0x66EB7C7D 0 0 0 nan 0 0 0", &r));
+    CHECK(!fishcarry::parse_pose("0x166EB7C7D 0 0 0 0 0 0 0", &r));       // nine hex digits
+    CHECK(!fishcarry::parse_pose(std::string(300, '0'), &r));
+}
+
+void test_pose_writes_and_restores()
+{
+    FakeMemory game;
+    game.make({0x11111111u, kCaimanSet, kBobcatSet});
+    // The game's own values in the caiman's slot 2, with a fourth float that must survive.
+    const uint64_t at = game.pose_at(1, 2);
+    const float first[8] = {0.0f, -0.1f, 0.2f, -0.05f, 0.0f, 0.0f, 180.0f, 9.0f};
+    for (int i = 0; i < 8; ++i) game.put<float>(at + 4 * i, first[i]);
+
+    fishcarry::Pose pose;
+    fishcarry::PoseRequest r{kCaimanSet, 2, {0.05f, 0.1f, -0.3f, 15.0f, 0.0f, -90.0f}};
+    CHECK(std::string(pose.set(game, r)).empty());
+    CHECK(pose.changed() == 1);
+    CHECK(game.get<float>(at) == 0.05f && game.get<float>(at + 4) == 0.1f && game.get<float>(at + 8) == -0.3f);
+    CHECK(game.get<float>(at + 12) == -0.05f);                              // fourth float untouched
+    CHECK(game.get<float>(at + 16) == 15.0f && game.get<float>(at + 24) == -90.0f);
+    CHECK(game.get<float>(at + 28) == 9.0f);
+    // The neighbours are untouched: the slot before, the slot after, the other objects.
+    CHECK(game.get<float>(game.pose_at(1, 1)) == 0.0f && game.get<float>(game.pose_at(1, 3)) == 0.0f);
+    CHECK(game.get<float>(game.pose_at(0, 2)) == 0.0f && game.get<float>(game.pose_at(2, 2)) == 0.0f);
+
+    // A second change of the same slot keeps the FIRST values as what to put back.
+    r.v[0] = 0.5f;
+    CHECK(std::string(pose.set(game, r)).empty() && pose.changed() == 1);
+    CHECK(game.get<float>(at) == 0.5f);
+    fishcarry::PoseRequest other{kBobcatSet, 0, {0.0f, 0.0f, 0.1f, 0.0f, 0.0f, 0.0f}};
+    CHECK(std::string(pose.set(game, other)).empty() && pose.changed() == 2);
+
+    CHECK(pose.reset(game) == 0 && pose.changed() == 0);
+    for (int i = 0; i < 8; ++i) CHECK(game.get<float>(at + 4 * i) == first[i]);
+    CHECK(game.get<float>(game.pose_at(2, 0) + 8) == 0.0f);
+}
+
+void test_pose_refusals()
+{
+    FakeMemory game;
+    game.make({kCaimanSet});
+    fishcarry::Pose pose;
+    const fishcarry::PoseRequest ok{kCaimanSet, 0, {0.1f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f}};
+
+    fishcarry::PoseRequest far = ok;
+    far.v[1] = 2.5f;                                                       // more than 2 m
+    CHECK(std::string(pose.set(game, far)) == "out_of_range");
+    far = ok;
+    far.v[4] = 400.0f;
+    CHECK(std::string(pose.set(game, far)) == "out_of_range");
+    fishcarry::PoseRequest missing = ok;
+    missing.action = kBobcatSet;
+    CHECK(std::string(pose.set(game, missing)) == "unknown_action_set");
+
+    game.ready = false;                                                    // wrong build / too early
+    CHECK(std::string(pose.set(game, ok)) == "unknown_action_set");
+    game.ready = true;
+
+    // An object that does not name itself is not an action set: nothing is written.
+    game.put<uint32_t>(game.object(0) + fishcarry::kActionKey, 0x12345678u);
+    CHECK(std::string(pose.set(game, ok)) == "unknown_action_set");
+    game.put<uint32_t>(game.object(0) + fishcarry::kActionKey, kCaimanSet);
+
+    // Values that cannot be a position mean the layout is different: nothing is written.
+    game.put<float>(game.pose_at(0, 0) + 4, 12345.0f);
+    CHECK(std::string(pose.set(game, ok)) == "unexpected_layout");
+    game.put<float>(game.pose_at(0, 0) + 4, 0.0f);
+
+    game.read_only = true;
+    CHECK(std::string(pose.set(game, ok)) == "unwritable");
+    CHECK(pose.changed() == 0 && game.writes == 0);
+    game.read_only = false;
+    CHECK(std::string(pose.set(game, ok)).empty() && pose.changed() == 1);
+}
+
 int main()
 {
     test_parse();
@@ -173,6 +329,9 @@ int main()
     test_set_installs_hook_once_and_answers();
     test_refusals();
     test_hook_retry();
+    test_parse_pose();
+    test_pose_writes_and_restores();
+    test_pose_refusals();
     if (g_failed == 0)
         std::printf("carry_test: all checks passed\n");
     return g_failed == 0 ? 0 : 1;

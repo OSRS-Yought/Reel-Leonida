@@ -13,6 +13,12 @@
 -- Num 3 / Num 2: next / previous animal carry. Drop the fish and pick it up again to see it.
 -- Num 6: next kind of fish for Num 9 (mackerel, porgy, red snapper, cobia, tarpon).
 -- Num 5: next big-animal (shoulder) carry, long-bodied animals first: for the big fish.
+-- Shift and turn the carried fish (needs fish-carry 0.0.2; changes the current carry's own
+-- values in the running game, so the animal it belongs to is carried the same way until
+-- Num . or a game restart):
+--   Num 4: next value to change (shift X, Y, Z in metres; turn X, Y, Z in degrees).
+--   Num + / Num -: that value up / down one step.     Num /: small or big steps.
+--   Num .: every changed carry back to the game's own values.
 -- Num 8: asks the game which carry it would use for the last fish right now (shown on the
 --        subtitle line: it should name the current choice).
 -- Num 0: plugin answer off / on (off = the game's own choice, the shoulder carry).
@@ -146,6 +152,111 @@ local BIG: { number } = {
     0x8FAA317B, -- sheep
     0x050F3C3C, -- German shepherd
 }
+-- Each carry's animation set (from the game's carry data, the default one where a carry has
+-- two): the shift and turn values live there. Generated from carrydata.
+local ACTION: { [number]: number } = {
+    [0xF0B34B1B] = 0x4BABDBCD,
+    [0xFDF3060A] = 0x7118F0A1,
+    [0xFBC1556C] = 0xC7B0CB9D,
+    [0x3FBC1CBF] = 0xAFC68846,
+    [0xAAD2B3ED] = 0x0FE7754A,
+    [0x0962D042] = 0x9EBE199A,
+    [0xF816092B] = 0x500000F4,
+    [0x438F4541] = 0xCEEC3716,
+    [0xFBDEF3E9] = 0xDFED8246,
+    [0x8502106A] = 0x3AF23558,
+    [0xB2E23069] = 0xB5BF603C,
+    [0x615B0536] = 0xD5C863B6,
+    [0x66A10376] = 0x2DFB2130,
+    [0xE902D8B2] = 0x2088B873,
+    [0x08A1FF62] = 0x2088B873,
+    [0x92759321] = 0x70F70758,
+    [0xB65BEFEC] = 0xB1998B12,
+    [0xA32A9CC8] = 0xBF891ED0,
+    [0x773EDD3D] = 0xD12726A8,
+    [0x4DA19F0D] = 0xBB74205B,
+    [0x2D59FEF2] = 0xAD4495D3,
+    [0xD4F0F170] = 0x961D40C1,
+    [0xB8FCB106] = 0x9C72E02D,
+    [0x39CAF067] = 0x313C948C,
+    [0xD882F2B0] = 0x520D6ECC,
+    [0xBBEE7284] = 0x37FF4E16,
+    [0xE08A174F] = 0x7CFEEC01,
+    [0x4BF58241] = 0x959B9287,
+    [0x16B70FFE] = 0x959B9287,
+    [0xC6B38CC8] = 0x959B9287,
+    [0xC639EC5E] = 0x0C901201,
+    [0x1C4F3C61] = 0xFBC3F5A5,
+    [0x14D4652D] = 0x50EBB4BF,
+    [0xA54D5E73] = 0xBB74205B,
+    [0x42C055F4] = 0x959B9287,
+    [0x25E20C4C] = 0x959B9287,
+    [0xDE3A201F] = 0x2D0307BA,
+    [0x44B16C54] = 0xBB74205B,
+    [0x4815950F] = 0x6025B894,
+    [0x7C533385] = 0xE246A4FE,
+    [0xC758F6C8] = 0xCE2CCCA9,
+    [0x2ACBC2B7] = 0x959B9287,
+    [0xF8C0105D] = 0x57639FDE,
+    [0x3A4AB651] = 0xBB74205B,
+    [0x9CF069A8] = 0xE26EEE8A,
+    [0xBA2F6C21] = 0xFBC3F5A5,
+    [0xEEAF25A2] = 0xDAFBD985,
+    [0x4C92799A] = 0x959B9287,
+    [0x95FB3C8D] = 0x3C89D825,
+    [0x16B8676E] = 0x759AC0A3,
+    [0xB2D0B7AF] = 0x77B46E7B,
+    [0x6671D3CD] = 0x25A5B7EB,
+    [0xEB63B037] = 0x49F4A57F,
+    [0x29654FF5] = 0xD1E9D4EE,
+    [0x98FCBFD7] = 0x80409DAD,
+    [0xF5C4C2BD] = 0xCEB30912,
+    [0xC7445053] = 0x9C29551F,
+    [0x0F8B6A61] = 0xC5322EF9,
+    [0x21EB5712] = 0x0BE66C27,
+    [0x27410E6A] = 0x225BAFA8,
+    [0x52CB9773] = 0x2B653119,
+    [0x35682464] = 0x55C1BDBD,
+    [0x1AFF408D] = 0xBB68EBC3,
+    [0xD1AC0160] = 0x8C60F376,
+    [0xEC93DC6F] = 0xC8468864,
+    [0xD5B6FA97] = 0x40A68A91,
+    [0x8E5EAE76] = 0xFC5ED7DA,
+    [0x0E74D6D1] = 0xDB6E8D21,
+    [0x394DBA2A] = 0x7D805310,
+    [0xE3C03FAC] = 0xFFA5CAB8,
+    [0x65CC43C2] = 0x356D850D,
+    [0x4CC5B20B] = 0xACDD2C05,
+    [0x7A708B76] = 0x4A47FC5A,
+    [0xF2A77870] = 0x5B9AE242,
+    [0xE83F79E9] = 0xE4520714,
+    [0x4EB07709] = 0x66EB7C7D,
+    [0x13F70153] = 0x4335F046,
+    [0x74C5B60D] = 0x86304320,
+    [0xB54D8591] = 0x4305ADA2,
+    [0x17CAC286] = 0xF85C91A8,
+    [0x3EECDE34] = 0x4038E773,
+    [0xA9FF0616] = 0xF9995FC5,
+    [0x29A561B7] = 0x16DAF0EC,
+    [0x741C871B] = 0xC847AB48,
+    [0xA94AD656] = 0x8117682C,
+    [0xE6B31BA6] = 0xE1643AD4,
+    [0x72B36B31] = 0xA7911051,
+    [0xEBC10A7D] = 0x11AAF9EC,
+    [0x47EE0692] = 0xD9DB1E04,
+    [0xAE94DED8] = 0x306676E0,
+    [0x050F3C3C] = 0x0AD378BF,
+    [0x67A75642] = 0xA6F3BDEA,
+    [0xBE1DD0AA] = 0x9FFF5A06,
+    [0xBCF85291] = 0x476F47A5,
+    [0xC4C6E604] = 0x03BD5534,
+    [0x8FAA317B] = 0xEE4AEB54,
+    [0x5FC9153D] = 0x471542B8,
+}
+local VALUES = { "shift X", "shift Y", "shift Z", "turn X", "turn Y", "turn Z" }
+-- An animation set has six slots, each with its own shift and turn. Which slot the game
+-- uses while standing is not known yet, so all six get the same values.
+local SLOTS = 6
 -- The carrying flags a script-made iguana, seagull and pelican all have (proven 2026-12-19:
 -- with these a dead mackerel is a carriable animal to the game).
 local FLAGS = { 1, 2, 3, 4, 8, 9, 10, 25, 32 }
@@ -154,6 +265,9 @@ local EV_SET = "reel_leonida.fish_carry.set"
 local EV_CLEAR = "reel_leonida.fish_carry.clear"
 local EV_QUERY = "reel_leonida.fish_carry.query"
 local EV_STATUS = "reel_leonida.fish_carry.status"
+local EV_POSE = "reel_leonida.fish_carry.pose"
+local EV_POSE_RESET = "reel_leonida.fish_carry.pose_reset"
+local EV_POSE_STATUS = "reel_leonida.fish_carry.pose_status"
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
 local function say(s: string)
@@ -184,8 +298,45 @@ local fish = 1
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
+local plugin_version = ""
 local waited = 0.0
 local told_missing = false
+
+-- Shift and turn per animation set, as last sent: { x, y, z, turn x, turn y, turn z }.
+local poses: { [number]: { number } } = {}
+local value = 1
+local big_steps = false
+
+local function pose_line(a: number): string
+    local v = poses[a] or { 0, 0, 0, 0, 0, 0 }
+    return string.format("shift %.2f %.2f %.2f m, turn %d %d %d", v[1], v[2], v[3], v[4], v[5], v[6])
+end
+
+local function nudge(dir: number)
+    local c = CARRIES[choice]
+    local a = ACTION[c[1]]
+    if not a then say("No animation set known for this carry") return end
+    if plugin_version == "0.0.1-research" then
+        say("Shift needs the new plugin: restart the game once")
+        return
+    end
+    local v = poses[a] or { 0, 0, 0, 0, 0, 0 }
+    poses[a] = v
+    local step = if value <= 3 then (if big_steps then 0.10 else 0.02) else (if big_steps then 30 else 5)
+    local limit = if value <= 3 then 2 else 360
+    v[value] = math.clamp(math.round((v[value] + dir * step) * 100) / 100, -limit, limit)
+    for slot = 0, SLOTS - 1 do
+        vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
+            v[1], v[2], v[3], v[4], v[5], v[6]))
+    end
+    say(string.format("%s: %s (%s, set 0x%08X)", VALUES[value], pose_line(a), c[2], a))
+end
+
+vise.events.on(EV_POSE_STATUS, function(payload: any)
+    if type(payload) == "table" and payload.ok == false then
+        say("Shift refused by the plugin: " .. tostring(payload.reason))
+    end
+end)
 
 local function carry_name(config: number): string
     for i, c in CARRIES do
@@ -215,6 +366,7 @@ end
 vise.events.on(EV_STATUS, function(payload: any)
     if type(payload) ~= "table" then return end
     plugin_seen = true
+    plugin_version = tostring(payload.version)
     local line = string.format("plugin %s: state=%s reason=%s rows=%s hits=%s", tostring(payload.version),
         tostring(payload.state), tostring(payload.reason), tostring(payload.rows), tostring(payload.hits))
     if plugin_state ~= payload.state then
@@ -332,6 +484,20 @@ vise.on_tick(function(dt: number)
     elseif pressed("NUMPAD6") then
         fish = fish % #FISHES + 1
         say("Fish for Num 9: " .. FISHES[fish][2])
+    elseif pressed("NUMPAD4") then
+        value = value % #VALUES + 1
+        say("Num + / Num - now change: " .. VALUES[value])
+    elseif pressed("ADD") then
+        nudge(1)
+    elseif pressed("SUBTRACT") then
+        nudge(-1)
+    elseif pressed("DIVIDE") then
+        big_steps = not big_steps
+        say(if big_steps then "Big steps: 10 cm, 30 degrees" else "Small steps: 2 cm, 5 degrees")
+    elseif pressed("DECIMAL") then
+        poses = {}
+        vise.events.emit(EV_POSE_RESET)
+        say("Shift and turn: back to the game's own values")
     elseif pressed("NUMPAD0") then
         on = not on
         apply()
@@ -345,7 +511,8 @@ end)
 vise.on_unload(function()
     remove_all()
     pcall(vise.events.emit, EV_CLEAR, "all")
+    pcall(vise.events.emit, EV_POSE_RESET)
 end)
 
 vise.events.emit(EV_QUERY)
-log("loaded: Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove")
+log("loaded: Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove; shift: Num 4 value, Num + / Num -, Num / step, Num . reset")
