@@ -160,6 +160,7 @@ local carry_cooler: (p: string) -> ()
 
 local function on_pick(row: number)
     local r = list_rows[row]
+    log(string.format("list pick row=%d kind=%s mode=%s", row, tostring(r and r.kind), tostring(list_mode)))
     if not r or r.enabled == false then return end
     if r.kind == "more" then
         list_page += 1
@@ -199,10 +200,15 @@ open_list = function(mode: string)
         if not f then return open_list("inside") end
         list_rows = CoolerList.confirm_rows(f)
     end
-    if Ui.list_open(list_rows, on_pick, function() list_mode = nil end) then
+    if Ui.list_open(list_rows, on_pick, function()
+        list_mode = nil
+        log("list closed")
+    end) then
         list_mode = mode
+        log(string.format("list open mode=%s rows=%d", mode, #list_rows))
     else
         list_mode = nil
+        log("list did not open mode=" .. mode)
     end
 end
 

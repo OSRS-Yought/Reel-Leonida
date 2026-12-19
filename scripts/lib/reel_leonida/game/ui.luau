@@ -197,8 +197,10 @@ end
 -- Once per tick, before anything else in the UI.
 function M.tick()
     pcall(GameUI.update)
-    if not list_on_pick and not list_on_close then return end
+    -- every tick, open or not: the list reads its buttons here and must see them let go
     local what, row = Guard.try("ui.list_update", ListMenu.update)
+    if not list_on_pick and not list_on_close then return end
+    if what ~= nil then vise.log("[reel] list event " .. tostring(what) .. " row " .. tostring(row)) end
     if what == "picked" and type(row) == "number" then
         local pick = list_on_pick
         if pick then pick(row) end
