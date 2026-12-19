@@ -241,8 +241,22 @@ local function prompt_cooler()
     if h then cooler_prompt = Ui.prompt_on(h, "OPEN COOLER") end
 end
 
+-- TEMPORARY research switch (Num 1): no cooler at all, to see whether the cooler being
+-- near is what keeps the KEEP prompt off the catch card. Remove before release.
+local cooler_off = false
+
 local function cooler_tick(dt: number)
     local p = ped
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
+        cooler_off = not cooler_off
+        log("research switch: cooler " .. (if cooler_off then "OFF" else "on"))
+        if cooler_off then
+            close_list()
+            drop_cooler_prompt()
+            CoolerProp.remove()
+        end
+    end
+    if cooler_off then return end
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
         prompt_cooler()
