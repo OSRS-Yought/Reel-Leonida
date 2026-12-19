@@ -851,6 +851,9 @@ local SWAY_GAIN = 0.12 -- radians of whole-chain bend per m/s2
 local SWAY_MAX = math.rad(40)
 local SWAY_FRONT = 0.6 -- a short front (head and one spine bone) is stiffer than a tail
 local SWAY_GRIP = 0.11 -- m: a hand this near a chain bone holds the chain there
+local SWAY_PER_CHAIN = 4
+local SWAY_PER_TICK = 3
+local sway_turn = 0
 type Chain = { bones: { number }, first: number, factor: number, freq: number, s: { number }, sv: { number } }
 local sway_e: string? = nil
 local sway_stage = 0 -- 0 none, 1 waiting for the address, 2 running, 3 given up on this fish
@@ -1074,6 +1077,11 @@ local function sway_step(dt: number, ped: string, e: string?)
             sway_log = 0
         end
     end
+    local driven = 0
+    for _, c in sway_chains do driven += math.clamp(#c.bones - c.first + 1, 0, SWAY_PER_CHAIN) end
+    local spread = math.max(1, math.ceil(driven / SWAY_PER_TICK))
+    sway_turn += 1
+    local sway_id = 0
     for _, c in sway_chains do
         local n = #c.bones - c.first + 1
         if n < 1 then continue end
@@ -1091,18 +1099,27 @@ local function sway_step(dt: number, ped: string, e: string?)
             for i = 1, 3 do c.s[i] *= SWAY_MAX / len end
         end
         local sway_s = c.s
-        local total = n * (n + 1) / 2
-        for j = c.first, #c.bones do
+        -- pose.set is costly in VISE 0.9.0 (about 2 ms a call here: every call looks the ped up
+        -- again and republishes all of its bones; 21 calls a tick on an eel cost 30-90 ms a
+        -- frame). So at most SWAY_PER_CHAIN bones of a chain are driven, evenly spaced, and
+        -- only SWAY_PER_TICK calls are made a tick, in turn; the 500 ms hold covers the gap.
+        local m = math.min(n, SWAY_PER_CHAIN)
+        local total = m * (m + 1) / 2
+        for k = 1, m do
+            sway_id += 1
+            if sway_id % spread ~= sway_turn % spread then continue end
+            local j = c.first + math.floor((k - 1) * n / m)
+            local jn = if k < m then c.first + math.floor(k * n / m) else #c.bones
             local bone = c.bones[j]
-            local here = pos[bone]
             -- u: along the chain toward its free end.
-            local to = if j < #c.bones then pos[c.bones[j + 1]] else here
-            local from = if j < #c.bones then here else pos[c.bones[j - 1] or bone]
+            local to = pos[c.bones[jn]]
+            local from = pos[bone]
+            if jn == j then from = pos[c.bones[j - 1] or bone] end
             local ux, uy, uz = to[1] - from[1], to[2] - from[2], to[3] - from[3]
             local ul = math.sqrt(ux * ux + uy * uy + uz * uz)
             if ul < 0.0005 then continue end
             ux, uy, uz = ux / ul, uy / ul, uz / ul
-            local share = c.factor * (j - c.first + 1) / total
+            local share = c.factor * k / total
             -- Turn about u x s swings u toward s.
             local wx = (uy * sway_s[3] - uz * sway_s[2]) * share
             local wy = (uz * sway_s[1] - ux * sway_s[3]) * share
