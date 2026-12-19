@@ -188,15 +188,12 @@ local CARRIES: { { any } } = {
 -- animals first, since a big fish is closest to those.
 -- Holds made for small animals, to try on small fish (Num 5 when the fish is small).
 local SMALL: { number } = {
-    0xF0B34B1B, -- green iguana (hang)
+    0x0962D042, -- leopard frog
+    0xFDF3060A, -- brown rat
+    0x9CF069A8, -- gray squirrel
     0xC6B38CC8, -- land crab
     0xA54D5E73, -- green iguana, second carry
     0xDE3A201F, -- house mouse
-    0x0962D042, -- leopard frog
-    0xBA2F6C21, -- cane toad
-    0xEEAF25A2, -- box turtle
-    0x9CF069A8, -- gray squirrel
-    0xFDF3060A, -- brown rat
 }
 local small = 1
 local BIG: { number } = {
@@ -355,7 +352,7 @@ end
 
 local choice = 1
 local big = 0
-local fish = 1
+local fish = 13 -- review pass resumes at the lake chubsucker (2026-12-19); 1 = from the start
 local on = true
 local plugin_state: string? = nil
 local plugin_seen = false
@@ -675,6 +672,7 @@ end
 -- the cobia's fitted values (2026-12-19) scaled by length. Num 0 marks the fish as looking
 -- wrong; the log then has the list to work on.
 local BIG_FROM = 0.8
+local TINY_UNDER = 0.3
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
 local function carry_index(config: number): number
@@ -707,7 +705,10 @@ local function review_fit(e: string, f: number)
     end
     lengths[f] = len
     local big = len >= BIG_FROM
-    choice = carry_index(if big then 0x5FC9153D else SMALL[small]) -- the small hold last picked with Num 5
+    -- Three sizes: tiny fish get the small hold last picked with Num 5 (the frog's by default:
+    -- Yought, 2026-12-19: rat fine, frog better, squirrel okay; snake folds the head in, toad
+    -- and turtle hold the hand too wide), middle ones the iguana's, big ones the turtle's.
+    choice = carry_index(if big then 0x5FC9153D elseif len < TINY_UNDER then SMALL[small] else 0xF0B34B1B)
     local a = ACTION[CARRIES[choice][1]]
     if a then
         local v = { 0, 0, 0, 0, 0, 0 }
@@ -723,7 +724,7 @@ local function review_fit(e: string, f: number)
     native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", CARRIES[choice][1], ped)
     log(string.format("review: %s (%d of %d) length %.2f m, %d bones -> %s; %s", FISHES[f][2], f, #FISHES, len, #pts,
         tostring(CARRIES[choice][2]), if a then pose_line(a) else "no set"))
-    say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if big then "front carry" else "hand hold"))
+    say(string.format("%s: %.2f m, %s. Pick it up", FISHES[f][2], len, if big then "front carry" elseif len < TINY_UNDER then "small hold" else "hand hold"))
 end
 local function review_wrong()
     local a = ACTION[CARRIES[choice][1]]
@@ -844,7 +845,7 @@ vise.on_tick(function(dt: number)
         -- A small fish (measured under BIG_FROM) steps through the small-animal holds instead.
         local len = lengths[fish]
         local want
-        if len and len < BIG_FROM then
+        if len and len < TINY_UNDER then
             small = small % #SMALL + 1
             want = SMALL[small]
         else
