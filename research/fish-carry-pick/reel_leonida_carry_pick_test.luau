@@ -670,75 +670,27 @@ local carry_t = 0
 local carry_measured = false
 -- Which pose slot serves which hand, measured on the rat hold with a gar in each hand:
 -- slot 0 = RIGHT hand, slot 1 = LEFT hand (the newest fish is always in the left hand).
--- Anything sideways has to be mirrored between the hands, so it is given per slot and
--- added to the pose: { x, y, z, turn x, turn y, turn z }.
--- Rat hold, measured on the left hand: the hollow of the fist runs along the knuckles,
--- level, from front-inside to back-outside (about 45 degrees), centre 5 cm forward and 7 cm
--- below the wrist bone. A gar pointing straight ahead crosses that hollow at about 50
--- degrees, so the fingers cut through its neck. TEST: turn the fish 45 degrees inward so
--- it lies along the hollow; the x/y parts keep the gar's neck (12 cm ahead of its origin)
--- where it was. The numbers are for the gar only.
+-- A one-hand pose is written for the LEFT hand; the right hand gets its mirror image
+-- (x, turn y and turn z change sign). The hands are not exact mirrors, so SLOT_ADD holds
+-- what was measured on top: on the rat hold the right hand's fish sits 2 cm further out.
+-- What the gar's five passes showed (2026-12-19; the steps are in the git history of this
+-- file): the ring to aim at is the one made by the index
+-- finger and the thumb (pointing nearly straight ahead), low on the hand, and what counts
+-- is where Yought sees the skin, not where the bones are.
+local ONE_HAND: { [number]: boolean } = {
+    [0x7118F0A1] = true, -- rat
+    [0x4BABDBCD] = true, -- iguana
+}
 local SLOT_ADD: { [number]: { [number]: { number } } } = {
-    [0x7118F0A1] = {
-        -- Second pass (measured after the turn): the neck lay on the first finger joints;
-        -- the hollow between fingers and thumb is 3.5 cm nearer the palm, and the fist's
-        -- middle 2.5 cm further along the knuckles. Together about 4 cm straight back.
-        -- Third pass: the front of the gar climbs 30 degrees toward the head, the hollow
-        -- is level, so the head came out through the base of the thumb. Turn X -30 (applied
-        -- before the Z turn) levels it; x/y/z keep the neck in place.
-        -- Fourth pass. Jeff: the circle made by the fingers is EMPTY and the head goes
-        -- through the base of the thumb. The model above was wrong: the ring is the one
-        -- made by the index finger and the thumb, and its axis (normal of the plane through
-        -- both chains) points nearly straight ahead: 19 degrees inward, 14 degrees up, not
-        -- 45 degrees along the knuckles. Centre: 1 cm inward, 4 cm forward, 7 cm below the
-        -- wrist bone. Fish axis onto that axis, neck bone onto that centre.
-        -- Fifth pass: bone 4 landed on the aim point (within 1 cm) and the circle was still
-        -- empty with the fish above it. So the aim was wrong twice over: the visible circle
-        -- is lower (between the finger's end joints and the thumb tip, about 10 cm below
-        -- the wrist bone) and the body's middle is above bone 4. Lowered 6 cm.
-        -- Left accepted by Jeff. Right: "closer to the body"; the right hand's fish sits
-        -- 2 cm further out than the left one's mirror image (measured), so 0.03 not 0.05.
-        [0] = { 0.03, -0.02, -0.01, -15, 0, 19 },
-        [1] = { -0.05, -0.02, -0.01, -15, 0, -19 },
-    },
+    [0x7118F0A1] = { [0] = { -0.02, 0, 0, 0, 0, 0 } },
 }
 local function send_pose(a: number, v: { number })
     local add = SLOT_ADD[a]
     for slot = 0, SLOTS - 1 do
         local d = (if add then add[slot] else nil) or { 0, 0, 0, 0, 0, 0 }
+        local m = if ONE_HAND[a] and slot == 0 then -1 else 1
         vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
-            v[1] + d[1], v[2] + d[2], v[3] + d[3], v[4] + d[4], v[5] + d[5], v[6] + d[6]))
-    end
-end
-local function calib_start()
-    local a = ACTION[CARRIES[choice][1]]
-    if not a then say("No animation set known for this carry") return end
-    local v = poses[a] or { 0, 0, 0, 0, 0, 0 }
-    poses[a] = v
-    calib = { step = 0, base = table.clone(v), a = a }
-    carry_measured = false
-    say("Calibration started: hold the fish and stand still for 2 seconds")
-end
-local function calib_measure(ped: string, f: string)
-    local c = calib
-    if not c then return end
-    local v = poses[c.a]
-    local r, l = middle(ped, ped, HAND_R), middle(ped, ped, HAND_L)
-    table.insert(out_lines, string.format("calib step %d turn %d %d %d shift %.2f %.2f %.2f hands R %s L %s",
-        c.step, v[4], v[5], v[6], v[1], v[2], v[3],
-        if r then string.format("%.3f,%.3f,%.3f", r[1], r[2], r[3]) else "?",
-        if l then string.format("%.3f,%.3f,%.3f", l[1], l[2], l[3]) else "?"))
-    measure_bones("calib" .. tostring(c.step), f, ped)
-    c.step += 1
-    for k = 4, 6 do v[k] = c.base[k] end
-    if c.step <= 3 then
-        v[3 + c.step] = c.base[3 + c.step] + 30
-        send_pose(c.a, v)
-        say(string.format("Calibration %d of 3: drop the fish, pick it up again and stand still for 2 seconds", c.step))
-    else
-        send_pose(c.a, v)
-        calib = nil
-        say("Calibration done. The fish goes back to its fitted place at the next pick-up")
+            m * v[1] + d[1], v[2] + d[2], v[3] + d[3], v[4] + d[4], m * v[5] + d[5], m * v[6] + d[6]))
     end
 end
 
@@ -772,7 +724,12 @@ local SPECIES_HOLD: { [string]: number } = {
 -- lands where the origin was). First try; the frame of a shift on a one-hand hold is not
 -- yet known.
 local SPECIES_POSE: { [string]: { number } } = {
-    ["0xB6E532E2CA5A44DB"] = { 0, -0.12, -0.07, 0, 0, 0 }, -- Florida gar; vise-validate: model-hash
+    -- Left-hand values. Gar on the rat hold: accepted by Yought 2026-12-19 ("THAT is good").
+    ["0xB6E532E2CA5A44DB"] = { -0.05, -0.14, -0.08, -15, 0, -19 }, -- Florida gar; vise-validate: model-hash
+    -- Red snapper on the iguana hold: "missed the hand hold". Measured against the mackerel
+    -- (good on this hold): its rear body ran along the thumb, 3 cm toward the carrier, 2 cm
+    -- behind and 4 cm below where the mackerel's runs between thumb and fingers.
+    ["0x150551C453EA7AF1"] = { -0.03, 0.02, 0.04, 0, 0, 0 }, -- Northern red snapper; vise-validate: model-hash
 }
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
@@ -851,7 +808,7 @@ local function review_fit(e: string, f: number)
         end
         if big_eel then v = table.clone(BIG_EEL) end
         local sp = SPECIES_POSE[FISHES[f][1]]
-        if own and sp then v = table.clone(sp) end
+        if sp and not big then v = table.clone(sp) end
         poses[a] = v
         if plugin_version ~= "0.0.1-research" then send_pose(a, v) end
     end
@@ -915,10 +872,6 @@ local function watch(dt: number)
     local carrying = ok and valid(held)
     if carrying then
         carry_t += dt
-        if calib and not carry_measured and carry_t > 2.0 then
-            carry_measured = true
-            calib_measure(ped, held)
-        end
     else
         carry_t = 0
         carry_measured = false
