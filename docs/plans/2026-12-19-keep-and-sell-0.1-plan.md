@@ -50,6 +50,7 @@ scripts/
     game/guard.luau                    guarded native and API calls                         (Task 2)
     game/fishing.luau                  (PR #2) + remove_fish, lure_model                    (Task 2)
     game/world.luau                    position, clock and day, mission flag, wallet        (Task 9)
+    game/buyers.luau                   staff and spawned buyers, who the player faces       (Task 11)
     game/ui.luau                       card, prompts, blips, screens                        (Task 9)
     catch/fish_tap.luau, weight.luau   (PR #2, unchanged)
     catch/flow.luau                    held → weighed → kept or released                    (Task 4)
@@ -104,7 +105,8 @@ export type State = {
 | `RECOVER_PER_DAY` | 0.15 | multiplier regained per in-game day |
 | `MULT_MIN`, `MULT_MAX` | 0.5, 2.0 | clamp (design §7.4) |
 | `WANTED_COUNT`, `WANTED_BONUS` | 2, 1.5 | wanted species per day and their bonus |
-| `SELL_RADIUS` | 2.5 | metres from a sell point for the prompt |
+| `BUYER_NEAR`, `BUYER_FAR` | 60, 120 | metres at which a spawned buyer appears and is removed |
+| `FOCUS_GRACE` | 2.0 | seconds the SELL FISH row stays after the player stops facing a buyer |
 | `MAX_DAY_JUMP` | 30 | most days the market advances in one step |
 
 ---
@@ -118,7 +120,7 @@ Six play sessions, matching the design's 4–6 estimate. For each round Claude c
 | **1. Probe** | 1 | 20 min, steps in Task 1 | Each of the seven unknowns has a yes or no in the log |
 | **2. Keep or release** | 4, 9, 10 | Catch 5 fish. Keep 3, release 2. Do it once with fish-tap installed and once without | 3 records with the right species; with fish-tap the card's weight equals the game's card to the ounce; without it every weight shows `≈`; you can walk, cast and catch again after each keep |
 | **3. Cooler and saves** | 8, 10 | Open the cooler screen. Keep fish until full. Save, quit, start, load. Then load a save from before the session | Screen lists every fish; a full cooler refuses a keep with a clear prompt; fish survive quit and load; the older save shows its own (emptier) cooler |
-| **4. Selling** | 6, 11 | Find the three blips on the map. Sell at each. Note wallet before and after | Blips show with buyer names; wallet rises by exactly the quoted total; sold fish leave the cooler; a second same-species fish quotes lower |
+| **4. Selling** | 6, 11 | Find the buyer blips on the map. At each, hold the focus button (LT) on the buyer and choose SELL FISH. Then focus a passer-by. Note wallet before and after | Blips show with buyer names; the row reads SELL FISH on buyers and GREET on everyone else; wallet rises by exactly the quoted total; sold fish leave the cooler; a second same-species fish quotes lower |
 | **5. Market, missions, long session** | 12 | Sleep two in-game days and recheck prices. Start a mission while holding a rod. Then fish for 60+ minutes with your other mods on | Prices recover toward normal; wanted species show a bonus; nothing of ours appears during the mission; no `[reel]` errors, no FPS drop you can feel |
 | **6. Release candidate** | 13 | Install from the release zip by following the README on a clean `scripts\` copy, play 15 minutes, then uninstall by deleting the listed files | README steps work as written; after uninstall the game runs and loads the same save with no errors |
 
@@ -151,9 +153,9 @@ Seven things 0.1 depends on have never been tried in the game. Find out before b
 
 - [ ] **Step 2: Validate.** Run: `python3 <VISE checkout>/scripts/validate-luau-scripts.py scripts --strict --check`. Expected: 0 errors, 0 warnings.
 
-- [ ] **Step 3: Round 1 with Yought.** Steps for the player, in order: back up your save. Catch a fish and watch for a KEEP prompt; press it if one shows. Catch another and press F5 while holding it, then walk and cast again. Press F6, F7, F8 (then open the map), F10 (then open the pause menu and select "Reel Leonida"), F11. Start any mission and press F11 again. Then walk to three places you'd like to sell fish at (a bait shop, a fish stand, the fish market) and press F9 at each: the Phase 0 scout script logs the position.
+- [ ] **Step 3: Round 1 with Yought.** Steps for the player, in order: back up your save. Catch a fish and watch for a KEEP prompt; press it if one shows. Catch another and press F5 while holding it, then walk and cast again. Press F6, F7, F8 (then open the map), F10 (then open the pause menu and select "Reel Leonida"), F11. Start any mission and press F11 again. Sell points are no longer marked in this round: buyers are found by facing them (Task 11). Before the probe is written, ask Yought which F-keys are free: F9 is also the FPS overlay key on that PC, so the keys in the table above are a first guess.
 
-- [ ] **Step 4: Write `research/0.1-probe/README.md`** with a yes or no and the log evidence for P1 to P7 and the three positions. Where an answer is no, write the fallback from the table below into the task that depends on it before starting that task.
+- [ ] **Step 4: Write `research/0.1-probe/README.md`** with a yes or no and the log evidence for P1 to P7. Where an answer is no, write the fallback from the table below into the task that depends on it before starting that task.
 
 | If this fails | Fallback |
 |---|---|
@@ -441,6 +443,7 @@ Thin wrappers, shaped by Round 1. No offline tests beyond the validator, because
 - Consumes: `Guard`, Round 1 answers P2 to P7.
 - Produces (`World`):
   - `World.player_pos(ped: string): (number?, number?, number?)` via `ENTITY::GET_ENTITY_COORDS` `"h,b->v3"`.
+  - `World.model(entity: string): string?` upper-case text of `ENTITY::GET_ENTITY_MODEL` `"h->u64"`.
   - `World.clock(): { day: number, hour: number }?` with `day = year × 372 + month × 31 + day_of_month`.
   - `World.in_mission(): boolean` from `vise.story.is_mission_active()`; true when the answer is unknown, logged once.
   - `World.wallet_ready(): boolean` (`vise.native.resolve("VISE::_ADD_CASH") ~= nil`).
@@ -450,6 +453,9 @@ Thin wrappers, shaped by Round 1. No offline tests beyond the validator, because
   - `Ui.card(title: string, body: string, seconds: number?)` and `Ui.card_clear()` for the catch card (the game's hint box).
   - `Ui.prompt_on(entity: string, text: string): number?`, `Ui.prompt_at(x, y, z, text): number?`, `Ui.prompt_pressed(id): boolean`, `Ui.prompt_text(id, text)`, `Ui.prompt_alive(id): boolean`, `Ui.prompt_remove(id)`.
   - `Ui.blip(x, y, z, name: string): number?`, `Ui.blip_remove(id)`.
+  - `Ui.focus_target(player: string): string?` the person the player faces or engages: `PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY` `"i32,buf,b,b->b"` with `(0, 16-byte buffer, false, false)`; nil for no one, an invalid handle, or the player.
+  - `Ui.focus_row(text: string?)` sets the words of the focus menu's GREET row (`VISE::_SET_TEXT_LABEL` `"u32,buf->b"` on `vise.joaat("INTERACT_GREET")`), or with nil gives the game's words back (`VISE::_CLEAR_TEXT_LABEL` `"u32->b"`). Does nothing when the words are already as asked. Cleared on first tick and in `Ui.close_all()`.
+  - `Ui.greeted(ped: string, player: string): boolean` true once per greet: the rising edge of `PED::_GET_IS_PED_SAYING_HELLO_TO_PED` `"h,h->b"`, polled every tick.
   - `Ui.screen_open(title: string, rows: { Row }, on_close: (() -> ())?)`, `Ui.screen_update(rows)`, `Ui.screen_close()`, `Ui.screen_is_open(): boolean`, with `Row = { label: string, text: string?, on_select: (() -> ())?, disabled: boolean? }`.
   - `Ui.entry(label: string, on_open: () -> ())` registers the way into the cooler screen (per P6).
   - `Ui.close_all()` removes every prompt, blip, card and screen this mod made.
@@ -504,29 +510,32 @@ Exact copy:
 ### Task 11: Sell points and sell screen, then Round 4
 
 **Files:**
-- Create: `scripts/lib/reel_leonida/data/sell_points.luau`, `ui/sell_screen.luau`
+- Create: `scripts/lib/reel_leonida/data/sell_points.luau`, `game/buyers.luau`, `ui/sell_screen.luau`
 - Modify: `scripts/reel_leonida.luau`
-- Test: `tests/luau/sell_screen_test.luau`
+- Test: `tests/luau/sell_screen_test.luau`, `tests/luau/buyers_test.luau`
 
 **Interfaces:**
-- Consumes: `Sell.quote`, `Sell.commit`, `World.pay`, `Ui`, `Tuning.SELL_RADIUS`.
+- Consumes: `Sell.quote`, `Sell.commit`, `World.pay`, `World.model`, `Ui`, `Tuning.BUYER_NEAR`, `BUYER_FAR`, `FOCUS_GRACE`; VISE's `npc_director` for spawned buyers.
 - Produces:
-  - `SellPoints.list: { { id: string, kind: "bait_shop" | "fish_stand" | "fish_market", name: string, x: number, y: number, z: number, buyer_mod: number } }`
+  - `SellPoints.list: { { id: string, kind: "bait_shop" | "fish_stand" | "fish_market" | "restaurant", name: string, x: number, y: number, z: number, buyer_mod: number, staff_model: string?, spawn: { model: string, heading: number }? } }`. `x, y, z` is where the buyer stands (blip position). Exactly one of `staff_model` and `spawn` is set.
+  - `Buyers.new(points, deps): Buyers`, `buyers:tick(dt, player: string, in_mission: boolean)`, `buyers:point_for(ped: string): Point?`, `buyers:cleanup()`. `deps` carries the spawn and delete functions so the offline test can stand in for the game.
   - `SellScreen.rows(quote, point, on_sell_all: () -> (), on_sell_one: (index: number) -> ()): { Row }`
   - `SellScreen.result(paid: number?, err: string?): (string, string)` title and body for the card.
 
 Decisions:
-- **Three land buyers in 0.1**, at the positions Yought marked in Round 1: bait shop `buyer_mod` 0.7, fish stand 0.9, fish market 1.0. All buy every species. Boat buyers, restaurants and locked buyers come with their releases.
+- **Buyers are people, and selling is a row in the game's own focus menu** (hold LT on a person). Tested in game on 2026-12-18: a floating prompt at a door looked wrong, and a second prompt on shop staff loses the button to the counter's own prompt, but renaming the GREET row to SELL FISH while the player faces a buyer, and treating the greet as the press, worked on the game's own clerk.
+- **Two kinds of buyer.** A `staff_model` buyer is someone the game already puts there: a focus target whose model matches and who stands within 15 m of the point. A `spawn` buyer is one the mod places with `npc_director` (`invincible`, `block_non_temp_events`, `behavior = "none"`, `snap_ground`) when the player comes within `BUYER_NEAR`, removes beyond `BUYER_FAR`, and puts back if pushed more than 0.5 m off the spot. Spawn models must be fixed-look models from the game's ped list: the `mixed` models change look on every spawn, and the model name VISE's examples use is not in this game.
+- **First buyer:** the lure clerk at Chuck's Tackle & Shot, Key Lento. `kind = "bait_shop"`, `buyer_mod` 0.7, `staff_model = "0X76B312E007E2F9A3"`, at `-2144.89, -5538.42, 5.02` (read in game 2026-12-18). **Second:** The Rusty Anchor, Shoeless Keys, `kind = "restaurant"`, `buyer_mod` 0.9: the bartender as a `staff_model` buyer, plus a `spawn` buyer on its dock with the same price. Both still need reading in game. **Third:** a fish market at 1.0, place not chosen. All buy every species. Boat buyers and locked buyers come with their releases.
+- **The row.** While `Ui.focus_target` is a buyer, outside missions, `Ui.focus_row("Sell fish")`; `FOCUS_GRACE` seconds after the player stops facing one, `Ui.focus_row(nil)`. `Ui.greeted(buyer, player)` opens the sell screen. People who are not buyers always keep GREET. The buyer's own spoken greeting is left in as the opener.
 - **Blip name** is the row's `name` with the kind, e.g. `Fish Stand (buys fish)`. Blips are made once in play and remade if a save load removes them.
-- **Prompt** `SELL FISH` appears within `SELL_RADIUS` of a point, outside missions, and is removed when the player leaves.
 - **Sell screen:** title = point name; first row `SELL ALL · $454`; then one row per fish (`Permit 16 lb 1 oz · $233`), which sells just that fish; a last info row `Today's wanted: Permit, Cobia`. After a sale the rows refresh; when the cooler is empty the screen closes.
 - **Result copy:** paid → `SOLD`, `$454 for 2 fish`. `"wallet"` → `NO SALE`, `The buyer can't pay right now. Your fish are still in the cooler.` `"empty"` → `NOTHING TO SELL`, `Your cooler is empty.`
 - Every commit is followed by `store:write` and a log line `[reel] sold n=<n> total=<total> at=<id> balance=<balance>`.
 
-- [ ] **Step 1: Write the failing test** for `SellScreen.rows` (the three row kinds, with the amounts from Task 6's quote) and `SellScreen.result` (the three cases, exact copy).
+- [ ] **Step 1: Write the failing tests** for `SellScreen.rows` (the three row kinds, with the amounts from Task 6's quote), `SellScreen.result` (the three cases, exact copy), and `Buyers` in `tests/luau/buyers_test.luau`: `point_for` matches a staff model within 15 m and not at 16 m; matches the spawned ped and no other ped of the same model; a spawn buyer is asked for once at 59 m, not at 61 m, and deleted at 121 m; nothing is spawned in a mission; `cleanup` deletes every spawned ped.
 - [ ] **Step 2: Run.** Expected: fails with `no module reel_leonida/ui/sell_screen`.
-- [ ] **Step 3: Implement** `sell_points.luau` (with the Round 1 positions) and `sell_screen.luau`.
-- [ ] **Step 4: Wire into `reel_leonida.luau`:** blips, proximity prompt, screen, commit, save.
+- [ ] **Step 3: Implement** `sell_points.luau`, `game/buyers.luau` and `sell_screen.luau`.
+- [ ] **Step 4: Wire into `reel_leonida.luau`:** blips, buyers, the focus row, screen, commit, save.
 - [ ] **Step 5: Run** the tests and the validator. Expected: pass, 0 errors.
 - [ ] **Step 6: Commit.** `Sell points with blips, the sell screen and wallet payment`.
 - [ ] **Step 7: Round 4 with Yought.** Check each `[reel] sold` total against the wallet change Yought reports. Fix and repeat until it passes.
@@ -583,11 +592,13 @@ Marked so nobody mistakes them for facts.
 
 **Guesses, settled by Round 1:** that a held fish can be deleted cleanly; that a game prompt can show while a fish is held; that VISE's `ui_kit` is in the installed `scripts\lib`; that `vise.gameui.pause.row_add` can open our page (VISE's own library says the native row "has no selection callback", so this one is doubtful); that free-text blip names work; that the mission flag is reliable; that the story-save blob works on this setup.
 
+**Settled in game on 2026-12-18 (buyer tests):** a ped can be spawned and holds a native prompt; presses read back; the game's "who is the player facing" call finds shop staff; the GREET row can be renamed per target; a greet on a chosen person can be detected. Not yet tried: the renamed row on a spawned buyer; a buyer's pose and animation (the clerk stands in a game scenario with a hand on the counter; spawned buyers stand idle for now); whether the row name reads well on the keyboard layout as well as the pad.
+
 **Guesses, settled by play:** every number in `data/tuning.luau`; the six starting prices; the six species weight ranges (PR #2's placeholders); nearest-ounce rounding.
 
 **Questions for Yought:**
 1. **Estimated weights.** Without fish-tap the mod cannot know the game's weight. This plan keeps the fish anyway and marks its weight `≈` everywhere. The stricter alternative is "no fish-tap, no keeping". Which do you want?
-2. **Sell points.** The plan has you pick the three spots in Round 1. If you'd rather Claude proposes spots from the map, say so.
+2. **Sell points.** Settled so far: Chuck's lure clerk and The Rusty Anchor (bar and dock). Still open: which fish market is the third buyer, and who the Rusty Anchor's bartender is (hold LT on him so the log reads his model and spot).
 3. **Cooler size.** 12 fish in 0.1. Fine?
 4. **Releasing from the cooler** is in (to free a slot). Say if you'd rather fish can only leave by selling.
 
