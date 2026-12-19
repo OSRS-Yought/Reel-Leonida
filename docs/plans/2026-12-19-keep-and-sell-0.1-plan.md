@@ -6,7 +6,7 @@
 
 **Goal:** A playable 0.1: catch a fish, see a catch card, keep or release it, view the cooler from a pause-style screen, sell at blipped sell points for wallet money at prices that shift with what you sell, and have all of it survive saving and loading.
 
-**Architecture:** One watched entry script (`scripts/reel_leonida.luau`) wires small modules under `scripts/lib/reel_leonida/`. Rules (inventory, prices, market, save format, catch flow) are pure Luau with no game calls and are tested offline. Everything that touches the game or VISE's game UI lives in `game/` and is checked in play sessions. The fish-tap plugin stays optional: with it weights are the game's, without it they are estimates and say so.
+**Architecture:** One watched entry script (`scripts/reel_leonida.luau`) wires small modules under `scripts/lib/reel_leonida/`. Rules (inventory, prices, market, save format, catch flow) are pure Luau with no game calls and are tested offline. Everything that touches the game or VISE's game UI lives in `game/` and is checked in play sessions. The fish-tap plugin is required (Yought, 2026-12-18; this replaces the design's "optional"): weights are the game's own, and without the plugin the mod stays off.
 
 **Tech Stack:** Luau on VISE 0.9.0 (`vise.native`, `vise.gameui`, `vise.story`, `vise.storage`, VISE's `ui_kit`, `prompt_helpers`, `game_ui` libraries), GTA VI Xbox Series build 1.0.2.1 under VODKA. Offline tests with the `luau` CLI through `tests/luau/run.py`.
 
@@ -19,6 +19,7 @@
 - **Game adapter.** Only files in `scripts/lib/reel_leonida/game/` may call `vise.native`, `vise.gameui`, `vise.story`, or VISE's UI libraries. (The design says `scripts/fishing/game/`. VISE's `require` only loads from `scripts/lib/`, so the real path is `scripts/lib/reel_leonida/game/`, as in PR #2.)
 - **Guarded calls.** Every game call goes through `game/guard`. A failure logs once, switches that one feature off, and never raises into the tick.
 - **Inactive during missions.** No card, prompt, keep or sale while a mission is active.
+- **fish-tap is required.** When `FishTap.present()` is still false 10 seconds after the first tick, the mod logs `[reel] fish-tap.asi is not loaded: Reel Leonida is off. Copy it to the plugins folder and restart the game.`, shows the same words once as a card, and does nothing else that session. An estimate (`≈`) is only the rare fallback for a single catch the plugin gave no reading for.
 - **No weight that contradicts the catch card.** A weight is shown as exact only when `source == "game"`. Estimates are always marked `≈`.
 - **Saves are versioned and never silently discarded.**
 - **Anti-goals (design §3):** no installers or helper programs, no network, no faked input, no writes into other mods' files, nothing copied from Fishing Reimagined. Prices and tables are our own numbers.
@@ -97,7 +98,7 @@ export type State = {
 | Key | Value | Meaning |
 |---|---|---|
 | `COOLER_CAPACITY` | 12 | fish the 0.1 cooler holds |
-| `WEIGHT_WAIT` | 1.0 | seconds to wait for fish-tap before estimating |
+| `WEIGHT_WAIT` | 1.0 | seconds to wait for fish-tap's reading of a catch before falling back to an estimate |
 | `POLL_EVERY` | 0.1 | seconds between catch polls |
 | `SIZE_BONUS` | 0.5 | extra price per lb at the top of a species' range |
 | `DEFAULT_PRICE_PER_LB` | 8 | species with no price yet |
@@ -120,7 +121,7 @@ Six play sessions, matching the design's 4–6 estimate. For each round Claude c
 | Round | After task | You do (about) | Passes when |
 |---|---|---|---|
 | **1. Probe** | 1 | 20 min, steps in Task 1 | Each of the seven unknowns has a yes or no in the log |
-| **2. Keep or release** | 4, 9, 10 | Catch 5 fish. Keep 3, release 2. Do it once with fish-tap installed and once without | 3 records with the right species; with fish-tap the card's weight equals the game's card to the ounce; without it every weight shows `≈`; you can walk, cast and catch again after each keep |
+| **2. Keep or release** | 4, 9, 10 | Catch 5 fish. Keep 3, release 2. Then move `fish-tap.asi` out of `plugins`, restart and look | 3 records with the right species; the card's weight equals the game's card to the ounce; with the plugin moved out the mod shows its one "fish-tap is not loaded" card and nothing else; you can walk, cast and catch again after each keep |
 | **3. Cooler and saves** | 8, 10 | Open the cooler screen. Keep fish until full. Save, quit, start, load. Then load a save from before the session | Screen lists every fish; a full cooler refuses a keep with a clear prompt; fish survive quit and load; the older save shows its own (emptier) cooler |
 | **4. Selling** | 6, 11 | Find the buyer blips on the map. At each, hold the focus button (LT) on the buyer and choose SELL FISH (X). Then focus a passer-by. Note wallet before and after | Blips show with buyer names; buyers have a SELL FISH row beside their own rows and nobody else has one; wallet rises by exactly the quoted total; sold fish leave the cooler; a second fish of the same water (saltwater or freshwater) quotes lower |
 | **5. Market, missions, long session** | 12 | Sleep two in-game days and recheck prices. Start a mission while holding a rod. Then fish for 60+ minutes with your other mods on | Prices recover toward normal; wanted species show a bonus; nothing of ours appears during the mission; no `[reel]` errors, no FPS drop you can feel |
@@ -497,7 +498,7 @@ Exact copy:
 | Situation | Title | Body | Prompt |
 |---|---|---|---|
 | Weighed, room | `PERMIT` | `16 lb 1 oz · about $233 · Cooler 3/12` | `KEEP` |
-| Estimated weight | `PERMIT` | `≈ 15 lb 2 oz · about $219 · Cooler 3/12` | `KEEP` |
+| No reading for this catch (rare) | `PERMIT` | `≈ 15 lb 2 oz · about $219 · Cooler 3/12` | `KEEP` |
 | Waiting for weight | `PERMIT` | `Weighing…` | (none) |
 | Cooler full | `PERMIT` | `16 lb 1 oz · Cooler 12/12` | `COOLER FULL` |
 | Unknown species | `UNKNOWN FISH` | `Reel Leonida doesn't know this one yet.` | (none) |
@@ -590,9 +591,9 @@ Behaviour to add and test:
 - Delete: `scripts/reel_leonida_probe.luau`, `scripts/reel_leonida_tap_check.luau`
 
 - [ ] **Step 1: `luau-tests.yml`:** on push and pull request, download the pinned `luau` CLI (version and SHA-256 as in `fish-tap.yml`) and run `python3 tests/luau/run.py`.
-- [ ] **Step 2: `release.yml`:** on a `v*` tag, zip `scripts/reel_leonida.luau`, `scripts/lib/reel_leonida/`, `mods.json`, `README.md`, `LICENSE`, `NOTICE.md` as `reel-leonida-<version>.zip`, attach it with its SHA-256, next to `fish-tap.asi` from the existing job. The zip never contains VISE's own `scripts/lib` files.
+- [ ] **Step 2: `release.yml`:** on a `v*` tag, zip `scripts/reel_leonida.luau`, `scripts/lib/reel_leonida/`, `mods.json`, `README.md`, `LICENSE`, `NOTICE.md` as `reel-leonida-<version>.zip`, with `plugins/fish-tap.asi` from the existing job inside the zip, and attach it with its SHA-256. The zip never contains VISE's own `scripts/lib` files.
 - [ ] **Step 3: `mods.json`** with schema `vise.mod_package.v1`, id `reel-leonida`, author `Yought`, `target_build` `1.0.2.1`, `requires_libs` listing the VISE libraries `game/ui.luau` loads, and the full file list (this is also the uninstall list).
-- [ ] **Step 4: README.** Install: copy the zip's `scripts` folder into the runner's folder. Uninstall: delete `scripts\reel_leonida.luau` and `scripts\lib\reel_leonida\`; the fish stay in your saves and are ignored by the game. Say what 0.1 does and does not do, that weights are exact only with fish-tap, the compatibility table (VISE 0.9.0 × 1.0.2.1 × tested), and the AmericasLauncher "Cool Start" warning (it wipes the build folder, mods included).
+- [ ] **Step 4: README.** Install: copy the zip's `scripts` and `plugins` folders into the runner's folder and restart the game. Uninstall: delete `scripts\reel_leonida.luau`, `scripts\lib\reel_leonida\` and `plugins\fish-tap.asi`; the fish stay in your saves and are ignored by the game. Say what 0.1 does and does not do, that fish-tap is required and what it does, the compatibility table (VISE 0.9.0 × 1.0.2.1 × tested), and the AmericasLauncher "Cool Start" warning (it wipes the build folder, mods included).
 - [ ] **Step 5: Delete the two temporary scripts,** and add a README line telling Phase 0 testers to delete `fishing_scout.luau`.
 - [ ] **Step 6: Run** tests and validator. Expected: pass, 0 errors.
 - [ ] **Step 7: Commit, open the pull request,** and after review tag `v0.1.0-rc1`.
@@ -611,7 +612,7 @@ Marked so nobody mistakes them for facts.
 **Guesses, settled by play:** every number in `data/tuning.luau`; the six starting prices; the six species weight ranges (PR #2's placeholders); nearest-ounce rounding.
 
 **Questions for Yought:**
-1. **Estimated weights.** Without fish-tap the mod cannot know the game's weight. This plan keeps the fish anyway and marks its weight `≈` everywhere. The stricter alternative is "no fish-tap, no keeping". Which do you want?
+1. **Estimated weights.** Answered 2026-12-18: fish-tap is required, so there is no scripts-only mode.
 2. **Sell points.** Settled so far: Chuck's lure clerk and the Rusty Anchor's bartender. Still open: which fish market is the third buyer (face the person for a couple of seconds so the log reads their model and spot).
 3. **Cooler size.** 12 fish in 0.1. Fine?
 4. **Releasing from the cooler** is in (to free a slot). Say if you'd rather fish can only leave by selling.
