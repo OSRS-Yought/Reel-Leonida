@@ -843,13 +843,15 @@ end
 -- Two chains run out from the root: tail (skel_tail0..) and front (skel_spine0.., head).
 -- A chain is left alone up to the bone the hand holds; beyond it the bones swing, more
 -- toward the free end.
-local SWAY_FREQ = 1.6 -- Hz, the body's own swing
-local SWAY_DAMP = 0.45 -- damping ratio: under 1 overshoots a little, then settles
-local SWAY_GAIN = 0.07 -- radians of whole-chain bend per m/s2
-local SWAY_MAX = math.rad(32)
-local SWAY_FRONT = 0.6 -- the front of a fish is stiffer than its tail
+-- Each chain swings like a pendulum of its free length: a short tail quickly, a long hanging
+-- eel slowly, so one setting suits every size.
+local SWAY_FREQ_MIN, SWAY_FREQ_MAX = 0.7, 2.4 -- Hz
+local SWAY_DAMP = 0.3 -- damping ratio: under 1 overshoots a little, then settles
+local SWAY_GAIN = 0.12 -- radians of whole-chain bend per m/s2
+local SWAY_MAX = math.rad(40)
+local SWAY_FRONT = 0.6 -- a short front (head and one spine bone) is stiffer than a tail
 local SWAY_GRIP = 0.11 -- m: a hand this near a chain bone holds the chain there
-type Chain = { bones: { number }, first: number, factor: number }
+type Chain = { bones: { number }, first: number, factor: number, freq: number, s: { number }, sv: { number } }
 local sway_e: string? = nil
 local sway_stage = 0 -- 0 none, 1 waiting for the address, 2 running, 3 given up on this fish
 local sway_ptr: string? = nil
@@ -861,8 +863,6 @@ local sway_posed = 0
 local sway_p: { number }? = nil
 local sway_v = { 0, 0, 0 }
 local sway_a = { 0, 0, 0 }
-local sway_s = { 0, 0, 0 } -- the lag, in the fish's model space (radians, as a vector)
-local sway_sv = { 0, 0, 0 }
 local sway_log = 0
 local sway_grip_t = 99
 local sway_rest: buffer? = nil -- the carried pose's model-space bone block, read once
@@ -930,7 +930,6 @@ local function sway_stop()
         pcall(function() return vise.anim.pose.clear(ptr) end)
     end
     sway_e, sway_ptr, sway_stage, sway_p = nil, nil, 0, nil
-    sway_s, sway_sv = { 0, 0, 0 }, { 0, 0, 0 }
     sway_grip_t = 99
     sway_rest, sway_seen = nil, ""
 end
@@ -958,7 +957,14 @@ local function sway_grip(e: string, ped: string, pos: { { number } })
                 if q and math.sqrt((q[1] - r[1]) ^ 2 + (q[2] - r[2]) ^ 2 + (q[3] - r[3]) ^ 2) < SWAY_GRIP then c.first = j + 1 end
             end
         end
-        line ..= string.format(" free from %d of %d", c.first, #c.bones)
+        -- The free part's length sets how fast it swings (a rod hung by one end: 2/3 of it).
+        local free = 0
+        for j = math.max(c.first, 2), #c.bones do
+            local q0, q1 = pos[c.bones[j - 1]], pos[c.bones[j]]
+            if q0 and q1 then free += math.sqrt((q1[1] - q0[1]) ^ 2 + (q1[2] - q0[2]) ^ 2 + (q1[3] - q0[3]) ^ 2) end
+        end
+        c.freq = math.clamp(math.sqrt(9.81 / math.max(0.02, free * 2 / 3)) / (2 * math.pi), SWAY_FREQ_MIN, SWAY_FREQ_MAX)
+        line ..= string.format(" free from %d of %d (%.2f m, %.1f Hz)", c.first, #c.bones, free, c.freq)
     end
     if sway_log < 0 then table.insert(out_lines, line) end
 end
@@ -976,9 +982,10 @@ local function sway_step(dt: number, ped: string, e: string?)
         for n = 0, 3 do table.insert(front, "skel_neck" .. n) end
         table.insert(front, "skel_head")
         sway_chains = {
-            { bones = named_chain(e, tail), first = 1, factor = 1 },
-            { bones = named_chain(e, front), first = 1, factor = SWAY_FRONT },
+            { bones = named_chain(e, tail), first = 1, factor = 1, freq = 1.6, s = { 0, 0, 0 }, sv = { 0, 0, 0 } },
+            { bones = named_chain(e, front), first = 1, factor = 1, freq = 1.6, s = { 0, 0, 0 }, sv = { 0, 0, 0 } },
         }
+        if #sway_chains[2].bones <= 3 then sway_chains[2].factor = SWAY_FRONT end
         local okp, avail = pcall(function() return vise.anim.pose.is_available() end)
         if #sway_chains[1].bones + #sway_chains[2].bones < 2 or not (okp and avail) then
             sway_stage = 3
@@ -1040,7 +1047,7 @@ local function sway_step(dt: number, ped: string, e: string?)
     local p = sway_p
     sway_p = root
     if p == nil then return end
-    local k1, k2 = math.min(1, dt * 14), math.min(1, dt * 10)
+    local k1, k2 = math.min(1, dt * 20), math.min(1, dt * 16)
     for i = 1, 3 do
         local v = (root[i] - p[i]) / dt
         local nv = sway_v[i] + (v - sway_v[i]) * k1
@@ -1067,22 +1074,23 @@ local function sway_step(dt: number, ped: string, e: string?)
             sway_log = 0
         end
     end
-    -- The lag: a spring toward -gain * acceleration.
-    local w = 2 * math.pi * SWAY_FREQ
-    local len = 0
-    for i = 1, 3 do
-        local drive = -SWAY_GAIN * (m1[i] - m0[i])
-        sway_sv[i] += (-w * w * sway_s[i] - 2 * SWAY_DAMP * w * sway_sv[i] + w * w * drive) * dt
-        sway_s[i] += sway_sv[i] * dt
-        len += sway_s[i] ^ 2
-    end
-    len = math.sqrt(len)
-    if len > SWAY_MAX then
-        for i = 1, 3 do sway_s[i] *= SWAY_MAX / len end
-    end
     for _, c in sway_chains do
         local n = #c.bones - c.first + 1
         if n < 1 then continue end
+        -- The chain's lag: a spring toward -gain * acceleration, in the fish's model space.
+        local w = 2 * math.pi * c.freq
+        local len = 0
+        for i = 1, 3 do
+            local drive = -SWAY_GAIN * (m1[i] - m0[i])
+            c.sv[i] += (-w * w * c.s[i] - 2 * SWAY_DAMP * w * c.sv[i] + w * w * drive) * dt
+            c.s[i] += c.sv[i] * dt
+            len += c.s[i] ^ 2
+        end
+        len = math.sqrt(len)
+        if len > SWAY_MAX then
+            for i = 1, 3 do c.s[i] *= SWAY_MAX / len end
+        end
+        local sway_s = c.s
         local total = n * (n + 1) / 2
         for j = c.first, #c.bones do
             local bone = c.bones[j]
@@ -1120,8 +1128,9 @@ local function sway_step(dt: number, ped: string, e: string?)
     sway_log += dt
     if sway_log > 1.5 and #out_lines < 8 then
         sway_log = 0
-        table.insert(out_lines, string.format("sw lag %.1f %.1f %.1f deg | acc %.2f %.2f %.2f", math.deg(sway_s[1]), math.deg(sway_s[2]), math.deg(sway_s[3]),
-            m1[1] - m0[1], m1[2] - m0[2], m1[3] - m0[3]))
+        local t, f = sway_chains[1].s, sway_chains[2].s
+        table.insert(out_lines, string.format("sw tail %.1f %.1f %.1f front %.1f %.1f %.1f deg | acc %.2f %.2f %.2f", math.deg(t[1]), math.deg(t[2]), math.deg(t[3]),
+            math.deg(f[1]), math.deg(f[2]), math.deg(f[3]), m1[1] - m0[1], m1[2] - m0[2], m1[3] - m0[3]))
     end
 end
 
