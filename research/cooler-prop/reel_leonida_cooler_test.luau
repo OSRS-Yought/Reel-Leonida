@@ -11,8 +11,8 @@
 -- First run (2026-12-18): 1 to 3 all work. The prompt shows on Y, its press is read, and
 -- the list opens. The cooler hung about 0.4 m in the air, so it is now asked for lower.
 --
--- Open the cooler (Y) and pick PICK UP COOLER to carry it. While carrying, the prompt
--- reads SET DOWN.
+-- On the cooler: tap Y to look inside, hold Y to carry it (the list's PICK UP COOLER row
+-- does the same, for the keyboard). While carrying, the prompt reads SET DOWN.
 --   Num 8   set the cooler down in front of you / pick it up / set it down again
 --   Num 9   try the next cooler model (three to compare)
 -- Every step is one [reel-cooler] line in vise.log, plus a hint on screen.
@@ -122,7 +122,7 @@ local function look_for(dt: number)
             else
                 log("prompt NOT made: " .. tostring(if ok_pr then why else id))
             end
-            hint("Cooler is down. Walk up to it: is there an OPEN COOLER prompt? Press it.")
+            hint("Cooler is down. Tap Y to look inside, hold Y to carry it.")
             return
         end
     end
@@ -165,9 +165,31 @@ local function open_list()
     log(if ok then "cooler list open" else "no cooler list: " .. tostring(why))
 end
 
-local function prompt_tick()
+local HOLD_TO_CARRY = 0.45   -- seconds Y is held before it counts as "carry"
+local y_held: number? = nil  -- seconds since the prompt press while Y stays down
+
+local function prompt_tick(dt: number)
     local id = prompt
-    if not id then return end
+    if not id then
+        y_held = nil
+        return
+    end
+    if y_held ~= nil then
+        local ok_y, down = pcall(vise.input.pad_is_down, "Y")
+        if ok_y and down == true then
+            y_held += dt
+            if y_held >= HOLD_TO_CARRY then
+                log(string.format("Y HELD %.2fs: carry", y_held))
+                y_held = nil
+                pick_up()
+                return
+            end
+        else
+            log(string.format("Y TAPPED (%.2fs): look inside", y_held))
+            y_held = nil
+            if not carrying and not ListMenu.is_open() then open_list() end
+        end
+    end
     local ok, done = pcall(vise.native.call, "PLAYER::_GET_HAS_INTERACTION_BEEN_COMPLETED", "i32->b", id)
     local raw = (if ok then tostring(done) else "ERR") .. "/exists=" .. tostring(Prompt.exists(id))
     if raw ~= raw_done then
@@ -182,8 +204,15 @@ local function prompt_tick()
         log("prompt PRESSED" .. (if carrying then " while carrying" else ""))
         if carrying then
             set_down()
+            return
+        end
+        -- Yought's ask: a tap looks inside, a hold carries. The game reports the press at
+        -- once, so the controller button is watched from here: let go early = tap.
+        local ok_y, down = pcall(vise.input.pad_is_down, "Y")
+        if ok_y and down == true then
+            y_held = 0.0
         elseif not ListMenu.is_open() then
-            open_list()
+            open_list()   -- keyboard, or the button is already up: open at once
         end
     end
 end
@@ -210,7 +239,7 @@ vise.on_tick(function(dt: number)
         log("cooler test loaded. Num 8 = set down / pick up / set down, Num 9 = next model")
     end
     look_for(dt)
-    prompt_tick()
+    prompt_tick(dt)
     list_tick()
     if vise.input.just_pressed("NUMPAD8") then
         if carrying then
