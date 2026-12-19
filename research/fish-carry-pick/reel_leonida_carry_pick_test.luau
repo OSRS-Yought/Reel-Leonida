@@ -673,7 +673,7 @@ end
 -- wrong; the log then has the list to work on.
 local BIG_FROM = 0.8
 local TINY_UNDER = 0.3
-local BIG_EEL = { 0, 0, 0, 0, 0, 0 } -- turn Z -110 stood the eel upright: the turn axes of this carry are not the turtle carry's; calibrate first
+local BIG_EEL = { 0, 0, 0, 40, 30, -60 } -- order probe: single turns on the caiman carry are plain turns about the carrier's X, Y, Z (calibrated 2026-12-19); this finds the order they combine in
 local COBIA_LEN, COBIA_FIT = 1.2, { -0.14, 0.04, 0.13, 0, 15, 0 }
 local lengths: { [number]: number } = {}
 local EELS: { [string]: boolean } = {
