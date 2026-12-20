@@ -84,11 +84,6 @@ local cooler_at: any = nil
 local cooler_blip: number? = nil
 local follow_wait, moved_save, fasten_wait = 0.0, 0.0, 0.0
 local ride_wait, riding = 0.0, false
-local CARRY_WAYS: { any } = {
-    { "tackle box", 0x61097DE2 }, { "two-hand box", 0x0D46CA60 }, { "fish cooler's own", 0x2DF6A720 },
-    { "box under the arm", 0xDB25C84A }, { "duffle bag", 0xF381087C },
-}
-local carry_way = 1
 -- Yought's fit in game 2026-12-20: the walking hand on the raised handle.
 local COOLER_DROP = { 0.0, -0.04, -0.33 }
 local drop_sent = false
@@ -519,32 +514,9 @@ local function cooler_tick(dt: number)
     end
 
     local state = CoolerProp.state()
-    -- TEMPORARY research (Num 9): the cooler's carry from the next pick-up on. The two-hand
-    -- box carry cannot run, jump or swim (Yought, 2026-12-20: hard to board a boat with it).
-    if select(2, pcall(vise.input.just_pressed, "NUMPAD9")) == true then
-        carry_way = carry_way % #CARRY_WAYS + 1
-        local w = CARRY_WAYS[carry_way]
-        CoolerProp.set_style(w[2])
-        drop_sent = false
-        log(string.format("research: cooler carry %d %s 0x%08X", carry_way, w[1], w[2]))
-        pcall(vise.subtitle.show, string.format("Cooler carry %d of %d: %s", carry_way, #CARRY_WAYS, w[1]), 4000)
-    end
     if not drop_sent then
         drop_sent = true
         log("cooler in the hand, shift sent " .. tostring(CoolerProp.set_drop(COOLER_DROP[1], COOLER_DROP[2], COOLER_DROP[3])))
-    end
-    -- TEMPORARY research: the carried cooler moved in the hand. Num 2 / Num 8 = 3 cm lower /
-    -- higher, Num 4 / Num 6 = 2 cm along x, Num 0 / Num 5 = 2 cm along y.
-    for key, step in { NUMPAD2 = { 0, 0, -0.03 }, NUMPAD8 = { 0, 0, 0.03 }, NUMPAD4 = { -0.02, 0, 0 },
-        NUMPAD6 = { 0.02, 0, 0 }, NUMPAD0 = { 0, -0.02, 0 }, NUMPAD5 = { 0, 0.02, 0 } } :: { [string]: { number } } do
-        if select(2, pcall(vise.input.just_pressed, key)) == true then
-            local x, y, z, running = CoolerProp.drop()
-            x, y, z = x + step[1], y + step[2], z + step[3]
-            local ok = CoolerProp.set_drop(x, y, z)
-            local which = if running then "run" else "walk"
-            log(string.format("research: cooler in the hand (%s) %.2f %.2f %.2f m, sent %s", which, x, y, z, tostring(ok)))
-            pcall(vise.subtitle.show, string.format("Cooler %s %.0f, %.0f, %.0f cm", which, x * 100, y * 100, z * 100), 3000)
-        end
     end
     -- TEMPORARY test key (Num 7): the cooler is set down beside the player, wherever it was.
     if select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true and state ~= "carried" and state ~= "coming" then
