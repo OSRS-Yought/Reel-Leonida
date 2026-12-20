@@ -46,7 +46,8 @@ local TTL = 6.0                     -- seconds a turn lasts in the pose service
 local RESEND = 4.0                  -- an unchanged turn is sent again after this long
 local SAME = math.rad(0.7)          -- a turn that moved less than this is unchanged
 local MATCH = 0.08                  -- m: the skeleton read against the game's bone positions
-local GIVE_UP = 2.0                 -- seconds of reads that do not match
+local GIVE_UP = 1.0                 -- seconds of reads that do not match before asking again
+local ASKS = 6                      -- times the fish's address is asked for
 M.FOLD_LIMIT = math.rad(70)         -- a joint bent more than this is not a carried pose's bend
 
 type V3 = { number }
@@ -70,6 +71,7 @@ local fix: { [number]: Quat } = {} -- per bone: the model-space turn that unbend
 local since_send = 0
 local cost_ms, cost_n = 0, 0
 local bad = 0
+local asks = 0
 local last_root: V3? = nil
 local vel: V3 = { 0, 0, 0 }
 local acc: V3 = { 0, 0, 0 }
@@ -225,7 +227,7 @@ function M.stop()
     local p = ptr
     if p then pcall(function() return vise.anim.pose.clear(p) end) end
     fish, ptr, stage, last_root = nil, nil, 0, nil
-    rest, seen, bad = nil, "", 0
+    rest, seen, bad, asks = nil, "", 0, 0
     fix = {}
     grip_t = 99
     sent = {}
@@ -319,11 +321,21 @@ local function read_rest(e: string, dt: number): boolean
         if not good then break end
     end
     if not good then
+        -- Often the address itself is stale (the skeleton asked for too early): ask the
+        -- plugin again a few times before giving up on this fish.
         seen = ""
         bad += dt
         if bad > GIVE_UP then
-            stage = 3
-            log("off for this fish: the skeleton read never matched it")
+            bad = 0
+            asks += 1
+            if asks > ASKS then
+                stage = 3
+                log("off for this fish: the skeleton read never matched it")
+            else
+                stage = 1
+                local lo, hi = halves(e)
+                vise.events.emit(EV_RESOLVE, lo .. " " .. hi)
+            end
         end
         return false
     end
