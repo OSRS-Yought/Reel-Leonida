@@ -411,10 +411,12 @@ end
 local HOLD = 0x9AE074FF
 local entity_prompts: { number } = {}
 
-local function entity_prompt(h: string, text: string, hold: boolean): number?
+-- `at`, `key`: one u32 written into the settings block (offset, value), or nil.
+local function entity_prompt(h: string, text: string, hold: boolean, at: number?, key: number?): number?
     local a, b = buffer.create(0x40), buffer.create(0x100)
     buffer.writestring(a, 0, h)
     buffer.writeu32(a, 0x24, 2)
+    if at and key then buffer.writeu32(b, at, key) end
     local ok, id = pcall(vise.native.call, "PLAYER::_REGISTER_ENTITY_INTERACTION", "buf,buf->i32", a, b)
     if not ok or type(id) ~= "number" or id == 0 then
         log("research: entity prompt not made: " .. tostring(id))
@@ -437,6 +439,8 @@ local function entity_prompts_drop()
     table.clear(entity_prompts)
 end
 
+local RESEARCH_WAYS = { { 0x04, 0xD8565365 }, { 0x08, 0xD8565365 }, { 0x60, 0x2A4DEAA1 } }
+local research_way = 0
 local research_pick: number? = nil
 local research_open: number? = nil
 local research_was: { [number]: boolean } = {}
@@ -470,11 +474,16 @@ local function cooler_tick(dt: number)
         local h = CoolerProp.entity()
         if h and CoolerProp.state() == "down" then
             drop_cooler_prompt()
-            research_pick = entity_prompt(h, "PICK UP", true)
+            -- With both blocks alike the game gave ONE interaction for the two calls (same
+            -- id twice, in game 2026-12-20), so PICK UP gets a key of its own: the body
+            -- pick-up's prompt key or its action key, in the three places it may belong.
+            research_way = research_way % #RESEARCH_WAYS + 1
+            local w = RESEARCH_WAYS[research_way]
             research_open = entity_prompt(h, "OPEN COOLER", false)
+            research_pick = entity_prompt(h, "PICK UP", true, w[1], w[2])
         end
-        log(string.format("research: entity prompts, pick %s open %s", tostring(research_pick), tostring(research_open)))
-        pcall(vise.subtitle.show, "Cooler entity prompts", 4000)
+        log(string.format("research: entity prompts way %d, pick %s open %s", research_way, tostring(research_pick), tostring(research_open)))
+        pcall(vise.subtitle.show, string.format("Cooler entity prompts %d of %d", research_way, #RESEARCH_WAYS), 4000)
     end
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
