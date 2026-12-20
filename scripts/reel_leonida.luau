@@ -455,11 +455,12 @@ end
 local PICK, STORE = { 0x04, 0x42A63EC7, 0x60, 0x35BF351F }, { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA }
 -- In game: PICK + STORE below gave two stacked lines, on Y and on X, but both read OPEN
 -- COOLER. These look for the right words on each.
+-- In game: no ENTITY prompt on the Y slot ever drew beside the Storage one; the Y line
+-- that did stack with it was the mod's own plain prompt. So: plain prompt on Y, trunk
+-- Storage on X.
 local RESEARCH_WAYS: { any } = {
-    { pick = {}, hold = false, open = STORE },                 -- plain default line on Y
-    { pick = {}, hold = true, open = STORE },                  -- the same with the hold ring
-    { pick = PICK, hold = false, open = STORE, pick_first = true },
-    { pick = { 0x60, 0x35BF351F }, hold = false, open = STORE },
+    { hold = false },
+    { hold = true },    -- the same with the hold ring on Y
 }
 local research_way = 0
 local research_pick: number? = nil
@@ -500,9 +501,14 @@ local function cooler_tick(dt: number)
             -- pick-up's prompt key or its action key, in the three places it may belong.
             research_way = research_way % #RESEARCH_WAYS + 1
             local w = RESEARCH_WAYS[research_way]
-            if w.pick_first then research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick, w.pick_at) end
-            research_open = entity_prompt(h, "OPEN COOLER", false, w.open, w.open_at)
-            if not w.pick_first then research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick, w.pick_at) end
+            research_pick = Ui.prompt_on(h, "PICK UP")
+            if research_pick then
+                table.insert(entity_prompts, research_pick)
+                if w.hold then
+                    pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", research_pick, HOLD)
+                end
+            end
+            research_open = entity_prompt(h, string.format("STORAGE (%d/%d)", cooler:count(), cooler.capacity), false, STORE)
         end
         log(string.format("research: entity prompts way %d, pick %s open %s", research_way, tostring(research_pick), tostring(research_open)))
         pcall(vise.subtitle.show, string.format("Cooler entity prompts %d of %d", research_way, #RESEARCH_WAYS), 4000)
