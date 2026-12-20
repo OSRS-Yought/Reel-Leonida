@@ -422,7 +422,9 @@ local function prompt_cooler()
     if not h then return end
     if not cooler_locked then pick_prompt = Ui.prompt_on(h, "PICK UP") end
     store_text = storage_text()
-    store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_STORAGE)
+    -- Tied to a point above the lid, to be offered from every side (to try in game).
+    store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_STORAGE, { 0, 0, 0.45 })
+    if not store_prompt then store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_STORAGE) end
     if not store_prompt then log("the cooler's STORAGE prompt was not made") end
 end
 

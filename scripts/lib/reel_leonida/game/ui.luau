@@ -118,10 +118,20 @@ local function c_text(text: string): buffer
 end
 
 -- `writes`: u32s for the settings block, as offset, value, offset, value...
-function M.entity_prompt_on(entity: string, text: string, writes: { number }): number?
+-- `at`: a point on the thing, in its own axes, for the prompt to belong to (target kind 3,
+-- "entity + offset", from the same reading). Without it the prompt belongs to the thing's
+-- origin, and the cooler's STORAGE line then showed from its front side only (in game
+-- 2026-12-20).
+function M.entity_prompt_on(entity: string, text: string, writes: { number }, at: { number }?): number?
     local a, b = buffer.create(0x40), buffer.create(0x100)
     buffer.writestring(a, 0, entity)
     buffer.writeu32(a, 0x24, 2)
+    if at then
+        buffer.writef32(a, 0x10, at[1])
+        buffer.writef32(a, 0x14, at[2])
+        buffer.writef32(a, 0x18, at[3])
+        buffer.writeu32(a, 0x24, 3)
+    end
     for i = 1, #writes, 2 do buffer.writeu32(b, writes[i], writes[i + 1]) end
     local id = Guard.try("ui.entity_prompt", vise.native.call, "PLAYER::_REGISTER_ENTITY_INTERACTION", "buf,buf->i32", a, b)
     if type(id) ~= "number" or id == 0 then return nil end
