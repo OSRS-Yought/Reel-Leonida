@@ -252,6 +252,7 @@ function M.trunk_place(veh: string): (Place?, string)
 end
 
 local RAY_REACH = 5.0
+local UNSEEN_BELOW = 6.0
 local lock_seen: any = nil
 
 local function behind(ped: string): (Spot?, string?)
@@ -386,7 +387,26 @@ function M.load_now(spot: Spot): boolean
     local x = vx + spot.right * fy + spot.ahead * fx
     local y = vy - spot.right * fx + spot.ahead * fy
     local heading = if type(vh) == "number" then (if spot.front then vh + math.pi else vh) else nil
-    if not M.place_at(x, y, vz + spot.up, heading) then return false end
+    local up = spot.up
+    if not spot.hide and type(vz) == "number" then
+        -- an open bed: on top of whatever is already lying there (Yought, 2026-12-20: it sat in
+        -- the middle of the bed's clutter). A ray straight down on the spot; mask 19 = map,
+        -- vehicles and objects as in earlier games (a guess), the carried cooler left out.
+        local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+            "v3,v3,i32,h,i32->i32", x, y, vz + up + 1.2, x, y, vz + up - 0.3, 19, entity or NO_ONE, 7)
+        if okr and type(ray) == "number" then
+            local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+            pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
+            local top = buffer.readf32(at, 8)
+            local did = buffer.readu32(hit, 0) ~= 0 and top == top and top > vz + up - 0.3 and top < vz + up + 1.2
+            vise.log(string.format("[reel] research: bed surface ray hit %s at height %.2f (spot was %.2f)", tostring(did), top - vz, up))
+            if did then up = top - vz + 0.02 end
+        end
+        spot.up = up
+    end
+    -- for a lidded trunk the new cooler is made out of sight below the car, and only shows
+    -- up fastened and hidden (it was seen low for a moment before it vanished)
+    if not M.place_at(x, y, vz + up - (if spot.hide then UNSEEN_BELOW else 0.0), heading) then return false end
     load = spot
     return true
 end
