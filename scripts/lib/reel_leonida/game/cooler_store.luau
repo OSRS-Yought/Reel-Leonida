@@ -1,0 +1,142 @@
+-- reel_leonida/game/cooler_store: putting a carried fish into the cooler, as the game does.
+-- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
+--
+-- The motion is the game's own: the fishing hangout's "keep fish" scene, one clip each for
+-- the person, the fish, the cooler and the rod. Tried in game 2026-12-19
+-- (research/fish-carry-pick) on prop_am_coolbox_02a/02b, the cooler the clips are written
+-- for: the lid opens, the fish goes in, the lid closes, the rod is leaned aside and taken
+-- up again.
+--
+-- What the clips do not do is place anyone. They are written around a scene in which the
+-- cooler stands 0.72 m ahead and 0.12 m to the right of the person and faces the same way
+-- (read from the clip data), so the person is walked to that spot behind the cooler first.
+-- Standing anywhere else leaves the fish outside the cooler or knocks its lid off.
+--
+-- The scene has a rod in the right hand. A player whose rod is put away gets it taken out
+-- on the way to the cooler, because cutting the rod's part out of the motion would leave
+-- the character standing idle for it.
+
+local Guard = require("reel_leonida/game/guard")
+
+local M = {}
+
+local DICT = "scripted@hang_outs@ho_par_keyco@ig12_keep_fish"
+local CLIP_PERSON, CLIP_FISH, CLIP_COOLER, CLIP_ROD =
+    "grab_pole_jason", "grab_pole_fish", "grab_pole_cooler_beer", "grab_pole_fishing_rod"
+local AHEAD, RIGHT = 0.72, 0.12       -- where the cooler stands, seen from the person
+local REACH = 4.0                     -- no walking to a cooler further away than this
+local NEAR = 0.12                     -- close enough to the spot to settle on it
+local WALK_FOR = 5.0                  -- seconds of walking before settling anyway
+-- In the scene the lid is open from 1.0 s, the fish lies in the cooler from 1.4 s, the lid
+-- is shut again at 2.05 s and the scene itself drops the fish out of sight at 2.7 s. The
+-- fish is taken away in between, under the closed lid.
+local FISH_GONE = 2.3
+local LENGTH = 5.07
+-- The rod as the weapon calls know it (weaponspec_sports_fishingrod_default). The hash of
+-- its weapon name, weapon_sports_fishingrod, is not known to them (tried in game).
+local ROD = 0xCCCA787D
+local NO_ONE = string.rep("\0", 16)
+local BLEND = { blend_in = 0.25, blend_out = 0.25, auto_request = true }
+
+local call = Guard.call
+
+type Run = {
+    ped: string, cooler: string, fish: string,
+    x: number, y: number, z: number, heading: number,
+    t: number, playing: boolean, gone: boolean,
+}
+local run: Run? = nil
+
+local function valid(h: any): boolean
+    return type(h) == "string" and vise.native.handle_valid(h)
+end
+
+-- Where to stand for a cooler at (bx, by) whose forward vector is (fx, fy), and the heading
+-- to face (radians, zero along +y, growing counter-clockwise: the game's own measure).
+function M.spot(bx: number, by: number, fx: number, fy: number): (number, number, number)
+    local n = math.sqrt(fx * fx + fy * fy)
+    if n < 1e-6 then fx, fy, n = 0, 1, 1 end
+    fx, fy = fx / n, fy / n
+    return bx - fx * AHEAD - fy * RIGHT, by - fy * AHEAD + fx * RIGHT, math.atan2(-fx, fy)
+end
+
+function M.busy(): boolean
+    return run ~= nil
+end
+
+local function play(e: string, clip: string): boolean
+    return Guard.try("anim.play", vise.anim.play, e, DICT, clip, BLEND) ~= nil
+end
+
+local function rod_entity(ped: string): string?
+    local h = call("WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX", "h,i32->h", ped, 0)
+    return if valid(h) then h else nil
+end
+
+-- Starts storing `fish`, which `ped` is carrying, in `cooler`. False when the cooler is out
+-- of reach or cannot be read, or a store is already running.
+function M.begin(ped: string, cooler: string, fish: string): boolean
+    if run or not (valid(ped) and valid(cooler) and valid(fish)) then return false end
+    local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local bx, by = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", cooler, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", cooler)
+    if type(px) ~= "number" or type(bx) ~= "number" or type(fx) ~= "number" then return false end
+    if math.sqrt((bx - px) ^ 2 + (by - py) ^ 2) > REACH then return false end
+    local sx, sy, heading = M.spot(bx, by, fx, fy)
+    if not rod_entity(ped) then
+        call("WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->", ped, ROD, true, 0, false, false, 4)
+    end
+    call("TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
+        ped, sx, sy, pz, 1.0, NO_ONE, "0x0000000000000000", 786603, -1.0)
+    run = { ped = ped, cooler = cooler, fish = fish, x = sx, y = sy, z = pz, heading = heading,
+        t = 0.0, playing = false, gone = false }
+    return true
+end
+
+-- Gives up a running store and leaves the fish where it is.
+function M.cancel()
+    local r = run
+    if r and not r.playing then call("TASK::CLEAR_PED_TASKS", "h,b->", r.ped, true) end
+    run = nil
+end
+
+-- Call every tick. Returns "stored" on the tick the fish has gone into the cooler (the
+-- entity is removed here; the caller books it), "done" when the motion has ended, "failed"
+-- when the fish or the cooler vanished on the way, else nil.
+function M.tick(dt: number): string?
+    local r = run
+    if not r then return nil end
+    r.t += dt
+    if not r.playing then
+        if call("ENTITY::DOES_ENTITY_EXIST", "h->b", r.fish) == false
+            or call("ENTITY::DOES_ENTITY_EXIST", "h->b", r.cooler) == false then
+            M.cancel()
+            return "failed"
+        end
+        local px, py = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", r.ped, true)
+        local d = if type(px) == "number" then math.sqrt((px - r.x) ^ 2 + (py - r.y) ^ 2) else math.huge
+        if d > NEAR and r.t < WALK_FOR then return nil end
+        call("TASK::CLEAR_PED_TASKS", "h,b->", r.ped, true)
+        call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.ped, r.x, r.y, r.z, false, false, false, 0.0)
+        call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.ped, r.heading)
+        local rod = rod_entity(r.ped)
+        if rod then play(rod, CLIP_ROD) end
+        play(r.ped, CLIP_PERSON)
+        play(r.fish, CLIP_FISH)
+        play(r.cooler, CLIP_COOLER)
+        r.playing, r.t = true, 0.0
+        return nil
+    end
+    if not r.gone and r.t >= FISH_GONE then
+        r.gone = true
+        call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(r.fish))
+        return "stored"
+    end
+    if r.t >= LENGTH then
+        run = nil
+        return "done"
+    end
+    return nil
+end
+
+return M

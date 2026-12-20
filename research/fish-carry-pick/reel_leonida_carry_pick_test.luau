@@ -17,7 +17,7 @@
 -- values in the running game, so the animal it belongs to is carried the same way until
 -- Num . or a game restart):
 --   Num 4: next value to change (shift X, Y, Z in metres; turn X, Y, Z in degrees).
---   Num + / Num -: that value up / down one step.     Num /: play the next cooler reach clip.
+--   Num + / Num -: that value up / down one step.     Num /: set a cooler down / store the held fish.
 --   Num .: every changed carry back to the game's own values.
 -- Num 8: asks the game which carry it would use for the last fish right now (shown on the
 --        subtitle line: it should name the current choice).
@@ -27,6 +27,7 @@
 
 local NpcDirector = require("npc_director")
 local CoolerProp = require("reel_leonida/game/cooler_prop")
+local CoolerStore = require("reel_leonida/game/cooler_store")
 
 -- The fish Num 6 steps through: the five tested first, then every species the mod knows
 -- (from scripts/lib/reel_leonida/data/species.luau). Every one gets the current carry choice.
@@ -330,35 +331,12 @@ local EV_POSE_STATUS = "reel_leonida.fish_carry.pose_status"
 local EV_RESOLVE = "reel_leonida.fish_carry.resolve"
 local EV_RESOLVED = "reel_leonida.fish_carry.resolved"
 
--- Candidates for storing a fish in the cooler: dictionaries read from the game's files
--- (clip_interaction_prop.rpf), clip names from `openrage clips`. Num / plays the next one.
-local REACH_DICT = "gameplay@interaction_prop@ambient@cooler@"
-local REACH_KEEP = "scripted@hang_outs@ho_par_keyco@ig12_keep_fish"
-local REACH: { { string } } = {
-    { "cooler_beer_02@stand@front@lh@ground", "rf_base", "beer cooler, left hand" },
-    { "cooler_beer_02@stand@front@rh@ground", "rf_base", "beer cooler, right hand" },
-    { "cooler_beer_02@stand@front@2h@ground", "rf_base", "beer cooler, both hands" },
-    { "cooler_meth@stand@open@front@lh@ground", "rf_base", "lidded cooler, left hand" },
-    { "cooler_meth@stand@open@front@rh@ground", "rf_base", "lidded cooler, right hand" },
-    { "cooler_beer_02@stand@back@rh@ground", "rf_base", "beer cooler from behind, right hand" },
-    -- The fishing hangout's own "keep the fish" moment (story000 clip_hang_outs.rpf); it
-    -- also has grab_pole_fish, grab_pole_cool_box, grab_pole_cooler_beer, grab_pole_fishing_rod.
-    { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish", "grab_pole_fish", "grab_pole_cool_box" },
-}
-local reach = 0
-local BOXES = { "prop_am_coolbox_02a", "prop_am_coolbox_04c", "prop_am_coolbox_04a", "prop_am_con_bag_player_fish_cooler_01a",
-    "prop_am_coolbox_01a", "prop_am_coolbox_01b", "prop_am_coolbox_02b", "prop_am_coolbox_03a", "prop_am_coolbox_04b",
-    "prop_am_coolbox_05a", "prop_am_coolbox_06a", "prop_am_coolbox_raptorade_01a",
-    "prop_am_coolbox_raptorade_02a", "prop_am_rob_veh_ext_coolbox_01a", "prop_am_cazafortunas_cooler_01a",
-    "prop_am_coolbox_fish_01a", "prop_am_ice_cooler_01a", "prop_am_icebox_01a", "prop_am_ld_drugs_meth_cooler_01a" }
+-- Storing a fish in the cooler is the mod's own module now (game/cooler_store); this test
+-- only sets a cooler down and starts a store. The clips are written for the coolbox_02
+-- coolers; the earlier candidates (beer and meth cooler reach clips, other props) are in
+-- this file's history and in the project notes.
+local BOXES = { "prop_am_coolbox_02a", "prop_am_coolbox_02b" }
 local box_kind = 0
-local reach_t: number? = nil   -- seconds since the cooler part started, for the position log
-local reach_next = 0.0
-local reach_h = 0.0
-local STORE_RIGHT = 0.12     -- metres the cooler stands to the right of the player
-local STORE_AT = 0.72        -- metres between the player and the cooler when storing
-local STORE_GONE = 2.7      -- seconds into the clip at which the fish is inside (it drops out of sight there)
-local reach_fish: string? = nil
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
 local function say(s: string)
@@ -1332,195 +1310,10 @@ local function pressed(key: string): boolean
     return select(2, pcall(vise.input.just_pressed, key)) == true
 end
 
--- Storing a carried fish in the cooler (measured in game 2026-12-19): the clip lays the
--- fish 0.75 m ahead and 0.12 m to the right of the character, so the character stands
--- STORE_AT behind the cooler and STORE_RIGHT to its left, facing the way the cooler faces
--- (headings are radians in this game, zero = +y, growing to the left). Standing anywhere
--- else puts the character in the lid's path and it is knocked off.
-local store_walk: { ped: string, x: number, y: number, z: number, h: number, t: number }? = nil
-
--- Jeff 2026-12-19: the keep-fish clip sets a rod aside and takes it up again, so rather than
--- cut the clip, put a rod in the right hand for it. Two ways, tried in turn (odd stores:
--- the player's own rod is equipped; even stores: a rod prop). Both get the clip's rod part.
-local ROD_WEAPON = 0xF71EAF88            -- weapon_sports_fishingrod
-local ROD_MODEL = "w_sports_fishingrod_01"
-local rod_mode = 0
--- Tried in game 2026-12-19: the catalog name weaponspec_sports_fishingrod_default works for
--- "has" and for taking the rod out; the weapon name's hash (ROD_WEAPON) does neither.
-local ROD_HASHES = { 0xCCCA787D }
-local rod_try = 0
-local rod_prop: string? = nil
-
-local function rod_begin(ped: string, x: number, y: number, z: number)
-    -- Seen in game 2026-12-19: the bare rod model as a prop is untextured, falls over and
-    -- blocks the character, so only the player's own rod is tried now.
-    rod_mode = 1
-    if rod_mode == 1 then
-        -- Seen in game: with the rod in hand, "has weapon" by the weapon name's hash says no
-        -- and equipping by it does nothing. VISE's notes list a second name for the rod, the
-        -- catalog item weaponspec_sports_fishingrod_default. Each store tries the next hash.
-        local have, cur = pcall(vise.native.call, "WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX", "h,i32->h", ped, 0)
-        local out = have and type(cur) == "string" and vise.native.handle_valid(cur)
-        rod_try = rod_try % #ROD_HASHES + 1
-        local hash = ROD_HASHES[rod_try]
-        local okh, has = pcall(vise.native.call, "WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, hash, 0, false)
-        local ok, err = true, nil
-        if not out then
-            ok, err = pcall(vise.native.call, "WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->",
-                ped, hash, true, 0, false, false, 4)
-        end
-        log(string.format("reach rod: already out %s, hash 0x%08X, has %s %s, equip %s %s", tostring(out), hash,
-            tostring(okh), tostring(has), tostring(ok), tostring(err)))
-        say("Store with your own rod in hand")
-    else
-        local ok, r = pcall(vise.native.call, "VISE::_CREATE_OBJECT", "u64,v3,b->i32", vise.mm3_64(ROD_MODEL), x, y, z, true)
-        log("reach rod: prop asked -> " .. tostring(ok) .. " " .. tostring(r))
-        say("Store with a rod prop")
-    end
-end
-
-local function rod_play(ped: string)
-    local rod: string? = nil
-    if rod_mode == 1 then
-        local ok, h = pcall(vise.native.call, "WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX", "h,i32->h", ped, 0)
-        if ok and type(h) == "string" and vise.native.handle_valid(h) then rod = h end
-    elseif rod_mode == 2 then
-        local okp, px, py, pz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
-        if okp and type(px) == "number" then
-            for _, mission in { true, false } do
-                local ok, h = pcall(vise.native.call, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
-                    px, py, pz, 4.0, vise.mm3_64(ROD_MODEL), 0, mission)
-                if ok and type(h) == "string" and vise.native.handle_valid(h) then rod = h break end
-            end
-        end
-        rod_prop = rod
-    end
-    local okr, r1, r2 = false, nil, nil
-    if rod then
-        okr, r1, r2 = pcall(vise.anim.play, rod, REACH_KEEP, "grab_pole_fishing_rod",
-            { blend_in = 0.25, blend_out = 0.25, auto_request = true })
-    end
-    log(string.format("reach rod play: mode %d, rod %s, clip %s %s %s", rod_mode, tostring(rod ~= nil),
-        tostring(okr), tostring(r1), tostring(r2)))
-end
-
-local function rod_end()
-    if rod_prop then
-        pcall(vise.native.call, "ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(rod_prop))
-        rod_prop = nil
-    end
-end
-
-local function store_play(ped: string)
-    rod_play(ped)
-    local okp, ok1, res = pcall(vise.anim.play, ped, REACH_KEEP, "grab_pole_jason",
-        { blend_in = 0.25, blend_out = 0.25, auto_request = true })
-    local okh, e = pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
-    local f = if okh and type(e) == "string" and vise.native.handle_valid(e) then e else nil
-    if f then
-        pcall(vise.anim.play, f, REACH_KEEP, "grab_pole_fish", { blend_in = 0.25, blend_out = 0.25, auto_request = true })
-    end
-    -- Read from the clip data (research thread, 2026-12-19): the cooler that takes the fish
-    -- is the clip's "cooler_beer", written for prop_am_coolbox_02a (its bone names are in the
-    -- tracks); its lid moves. On any other prop the lid clip does not fit, so none is played.
-    local box = CoolerProp.entity()
-    local lid = box ~= nil and string.find(BOXES[math.max(box_kind, 1)], "coolbox_02", 1, true) ~= nil
-    if box and lid then
-        pcall(vise.anim.play, box, REACH_KEEP, "grab_pole_cooler_beer", { blend_in = 0.25, blend_out = 0.25, auto_request = true })
-    end
-    log(string.format("reach play: person %s %s, fish %s, lid clip %s", tostring(okp), tostring(ok1 and res),
-        tostring(f ~= nil), tostring(lid)))
-    reach_t, reach_next, reach_fish = 0.0, 0.0, f
-end
-
-local function store_begin(ped: string)
-    local bx, by = CoolerProp.pos()
-    local box = CoolerProp.entity()
-    local okp, px, py, pz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
-    local okc, cx, cy = pcall(vise.native.call, "ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", box or "")
-    if not (bx and by and okp and type(px) == "number" and okc and type(cx) == "number" and type(cy) == "number") then
-        say("No cooler to store in")
-        return
-    end
-    local far = math.sqrt((bx - px) ^ 2 + (by - py) ^ 2)
-    if far > 4.0 then
-        say("Too far from the cooler")
-        return
-    end
-    -- In the clip the cooler stands STORE_AT ahead and STORE_RIGHT to the right of the
-    -- character and faces the same way (clip data: 0.72 m, 0.12 m, 1 degree).
-    local sx, sy = bx - cx * STORE_AT - cy * STORE_RIGHT, by - cy * STORE_AT + cx * STORE_RIGHT
-    reach_h = math.atan2(-cx, cy)
-    store_walk = { ped = ped, x = sx, y = sy, z = pz, h = reach_h, t = 0.0 }
-    rod_begin(ped, sx, sy, pz - 1.0)
-    local okg, errg = pcall(vise.native.call, "TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
-        ped, sx, sy, pz, 1.0, string.rep("\0", 16), "0x0000000000000000", 786603, -1.0)
-    log(string.format("reach walk: %.2f m from the cooler, spot %.2f %.2f, heading %.2f rad, task %s %s",
-        far, sx, sy, reach_h, tostring(okg), tostring(errg)))
-end
-
--- Walks until the spot is reached (or 5 s have passed), then settles exactly and plays.
-local function store_tick(dt: number)
-    local w = store_walk
-    if not w then return end
-    w.t += dt
-    local okp, px, py = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", w.ped, true)
-    local d = if okp and type(px) == "number" then math.sqrt((px - w.x) ^ 2 + (py - w.y) ^ 2) else 99
-    if d > 0.12 and w.t < 5.0 then return end
-    store_walk = nil
-    log(string.format("reach arrive: %.2f m from the spot after %.1f s", d, w.t))
-    pcall(vise.native.call, "TASK::CLEAR_PED_TASKS", "h,b->", w.ped, true)
-    pcall(vise.native.call, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", w.ped, w.x, w.y, w.z, false, false, false, 0.0)
-    pcall(vise.native.call, "ENTITY::SET_ENTITY_HEADING", "h,f32->", w.ped, w.h)
-    store_play(w.ped)
-end
-
 vise.on_tick(function(dt: number)
-    store_tick(dt)
+    local stored = CoolerStore.tick(dt)
+    if stored then log("store: " .. stored) end
     CoolerProp.tick(dt, player())
-    if reach_t then
-        -- Where the fish is relative to the cooler through the clip, to find the moment
-        -- the hand is inside (when the fish can be taken away).
-        reach_t += dt
-        if reach_t >= reach_next then
-            reach_next += 0.2
-            local x, y, z = CoolerProp.pos()
-            local f = reach_fish
-            local okf, fx, fy, fz = false, 0, 0, 0
-            if f then okf, fx, fy, fz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", f, true) end
-            if x and y and z and okf and type(fx) == "number" then
-                -- Also the fish in the player's own frame (the game's forward vector and heading),
-                -- and the cooler in that frame.
-                local dx, dy = fx - x, fy - y
-                local me = player()
-                local okq, px, py = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", me or "", true)
-                local okv, vx, vy = pcall(vise.native.call, "ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", me or "")
-                local okh, hh = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEADING", "h->f32", me or "")
-                if okq and okv and type(px) == "number" and type(vx) == "number" then
-                    local ax, ay, cx, cy = fx - px, fy - py, x - px, y - py
-                    log(string.format("reach t %.1f fish-box %.2f %.2f %.2f | heading %.2f fwd %.2f %.2f | fish ahead %.2f right %.2f | box ahead %.2f right %.2f",
-                        reach_t, dx, dy, fz - z, if okh and type(hh) == "number" then hh else -999, vx, vy,
-                        ax * vx + ay * vy, ax * vy - ay * vx, cx * vx + cy * vy, cx * vy - cy * vx))
-                end
-            end
-        end
-        if reach_t >= STORE_GONE and reach_fish then
-            native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(reach_fish))
-            log("reach: fish taken away")
-            reach_fish = nil
-        end
-        if reach_t >= 5.4 then
-            -- Seen in game: the lid stays where the clip left it. End the clip on the cooler
-            -- so it goes back to its own closed pose.
-            local box = CoolerProp.entity()
-            if box then
-                local oks, ress = pcall(vise.anim.stop, box, REACH_KEEP, "grab_pole_cool_box", 0.25)
-                log("reach box stop -> " .. tostring(oks) .. " " .. tostring(ress))
-            end
-            rod_end()
-            reach_t, reach_fish = nil, nil
-        end
-    end
     pcall(watch, dt)
     for _ = 1, math.min(8, #out_lines) do
         log(table.remove(out_lines, 1) :: string)
@@ -1599,8 +1392,12 @@ vise.on_tick(function(dt: number)
                 log("reach box model " .. BOXES[box_kind])
                 say(string.format("Cooler %d of %d set down: %s. Hold a fish and press Num / to store.",
                     box_kind, #BOXES, BOXES[box_kind]))
-            elseif not store_walk then
-                store_begin(ped)
+            elseif not CoolerStore.busy() then
+                local box = CoolerProp.entity()
+                local okf, fish = pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
+                local began = box ~= nil and okf and type(fish) == "string" and CoolerStore.begin(ped, box, fish)
+                log("store: begin " .. tostring(began))
+                if not began then say("No cooler within reach to store in") end
             end
         end
     elseif pressed("DECIMAL") then
@@ -1619,8 +1416,8 @@ vise.on_tick(function(dt: number)
 end)
 
 vise.on_unload(function()
+    CoolerStore.cancel()
     CoolerProp.remove()
-    rod_end()
     remove_all()
     pcall(vise.events.emit, EV_CLEAR, "all")
     pcall(vise.events.emit, EV_KINDS, "animal")

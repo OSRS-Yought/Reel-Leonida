@@ -1,0 +1,61 @@
+-- Storing a carried fish in the cooler: where to stand, and the order of the steps.
+local Store = require("reel_leonida/game/cooler_store")
+
+local function near(a, b) return math.abs(a - b) < 1e-6 end
+
+-- a cooler at the origin facing +y: stand 0.72 m behind it, 0.12 m to its left, face +y
+local x, y, h = Store.spot(0, 0, 0, 1)
+check(near(x, -0.12) and near(y, -0.72) and near(h, 0), "behind a north-facing cooler")
+-- facing +x (east): behind is -x, the cooler's right is -y, so the person stands at +y
+x, y, h = Store.spot(10, 20, 1, 0)
+check(near(x, 10 - 0.72) and near(y, 20 + 0.12) and near(h, -math.pi / 2), "behind an east-facing cooler")
+x, y, h = Store.spot(0, 0, 0, 3)
+check(near(y, -0.72), "the forward vector's length does not matter")
+
+local PED, BOX, FISH, RODH = string.rep("\1", 16), string.rep("\2", 16), string.rep("\3", 16), string.rep("\4", 16)
+local pos = { [PED] = { 0, -3, 1 }, [BOX] = { 0, 0, 0 } }
+local exists = { [FISH] = true, [BOX] = true }
+local rod_out, log = false, {}
+TEST.native["ENTITY::GET_ENTITY_COORDS"] = function(e) local p = pos[e]; return p[1], p[2], p[3] end
+TEST.native["ENTITY::GET_ENTITY_FORWARD_VECTOR"] = function(_e) return 0, 1, 0 end
+TEST.native["ENTITY::DOES_ENTITY_EXIST"] = function(e) return exists[e] == true end
+TEST.native["WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX"] = function(_p) return if rod_out then RODH else string.rep("\0", 16) end
+TEST.native["WEAPON::SET_CURRENT_PED_WEAPON"] = function(_p, hash) table.insert(log, string.format("rod %08X", hash)); rod_out = true end
+TEST.native["TASK::TASK_GO_TO_COORD_ANY_MEANS"] = function(_p, gx, gy) table.insert(log, string.format("walk %.2f %.2f", gx, gy)) end
+TEST.native["TASK::CLEAR_PED_TASKS"] = function() table.insert(log, "clear") end
+TEST.native["ENTITY::SET_ENTITY_COORDS_NO_OFFSET"] = function(e, sx, sy, sz) pos[e] = { sx, sy, sz }; table.insert(log, "settle") end
+TEST.native["ENTITY::SET_ENTITY_HEADING"] = function(_e, a) table.insert(log, string.format("face %.2f", if a == 0 then 0 else a)) end
+TEST.native["ENTITY::DELETE_ENTITY"] = function(buf) exists[buffer.tostring(buf)] = nil; table.insert(log, "delete") end
+vise.anim = { play = function(e, _dict, clip) table.insert(log, clip .. (if e == RODH then " on rod" else "")); return { status = "playing" } end }
+
+pos[PED] = { 0, -9, 1 }
+check(Store.begin(PED, BOX, FISH) == false and not Store.busy(), "a cooler out of reach is refused")
+pos[PED] = { 0, -3, 1 }
+check(Store.begin(PED, BOX, FISH) == true and Store.busy(), "a store begins")
+check(log[1] == "rod CCCA787D" and log[2] == "walk -0.12 -0.72", "the rod comes out, then the walk: " .. table.concat(log, " | "))
+check(Store.begin(PED, BOX, FISH) == false, "no second store while one runs")
+check(Store.tick(0.5) == nil and #log == 2, "nothing plays while walking")
+pos[PED] = { -0.1, -0.7, 1 }
+check(Store.tick(0.1) == nil, "arriving is not yet stored")
+check(table.concat(log, " | ", 3) == "clear | settle | face 0.00 | grab_pole_fishing_rod on rod | grab_pole_jason | grab_pole_fish | grab_pole_cooler_beer",
+    "on arrival: settle, then all four parts: " .. table.concat(log, " | ", 3))
+check(Store.tick(2.0) == nil and exists[FISH], "the fish is still there while the lid is open")
+check(Store.tick(0.4) == "stored" and not exists[FISH], "the fish goes once the lid has closed")
+check(Store.tick(1.0) == nil and Store.busy(), "the motion runs on")
+check(Store.tick(2.0) == "done" and not Store.busy(), "and ends")
+
+-- a rod already in hand is left alone; a walk that never arrives settles after 5 s
+log = {}
+exists[FISH] = true
+pos[PED] = { 0, -3, 1 }
+check(Store.begin(PED, BOX, FISH) and log[1] == "walk -0.12 -0.72", "no take-out when the rod is in hand")
+check(Store.tick(4.9) == nil and #log == 1, "still walking")
+Store.tick(0.2)
+check(log[2] == "clear" and log[3] == "settle", "settles anyway after five seconds")
+Store.cancel()
+check(not Store.busy() and exists[FISH], "cancel leaves the fish")
+
+-- the fish vanishing on the way ends the store
+check(Store.begin(PED, BOX, FISH), "begin again")
+exists[FISH] = nil
+check(Store.tick(0.1) == "failed" and not Store.busy(), "a lost fish fails the store")
