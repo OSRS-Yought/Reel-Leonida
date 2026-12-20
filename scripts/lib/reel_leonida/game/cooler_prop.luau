@@ -270,23 +270,22 @@ local function probe_find(ped: string, px: number, py: number, pz: number)
     probe_wait = 0
     local out: { string } = {}
     for _, name in { "VEHICLE::GET_CLOSEST_VEHICLE", "VEHICLE::GET_RANDOM_VEHICLE_IN_SPHERE" } do
-        local hits: { string } = {}
-        for bit = -1, 30 do
-            local flags = if bit < 0 then -1 else bit32.lshift(1, bit)
-            local ok, found = pcall(vise.native.call, name, "v3,f32,u64,i32->h", px, py, pz, 12.0, 0, flags)
-            if ok and valid(found) then table.insert(hits, tostring(bit)) end
+        -- 71 found the player's own car: 71 with one more bit, and every bit but one
+        local with, without = {}, {}
+        for bit = 0, 30 do
+            local one = bit32.lshift(1, bit)
+            local ok, found = pcall(vise.native.call, name, "v3,f32,u64,i32->h", px, py, pz, 12.0, 0, bit32.bor(71, one))
+            if ok and valid(found) then table.insert(with, tostring(bit)) end
+            ok, found = pcall(vise.native.call, name, "v3,f32,u64,i32->h", px, py, pz, 12.0, 0, 0x7FFFFFFF - one)
+            if ok and valid(found) then table.insert(without, tostring(bit)) end
         end
-        table.insert(out, name .. " bits [" .. table.concat(hits, ",") .. "]")
+        table.insert(out, name .. " 71+bit [" .. table.concat(with, ",") .. "] all-but-bit [" .. table.concat(without, ",") .. "]")
     end
     local okp, pt = pcall(vise.native.call, "PLAYER::_GET_PROMPT_TARGET_ENTITY", "->h")
     table.insert(out, "prompt target " .. (if okp then describe(pt) else "call failed"))
-    local okid, raw = pcall(vise.native.call, "PLAYER::PLAYER_ID", "->u64")
-    local pid = if okid then tonumber(tostring(raw)) else nil
-    if pid and pid >= 0 and pid < 64 then
-        local hb = buffer.create(0x20)
-        local oki, got = pcall(vise.native.call, "PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY", "i32,buf,b,b->b", pid, hb, true, true)
-        table.insert(out, "interaction target " .. tostring(oki) .. " " .. tostring(got) .. " " .. describe(buffer.readstring(hb, 0, 16)))
-    end
+    local hb = buffer.create(0x20)
+    local oki, got = pcall(vise.native.call, "PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY", "i32,buf,b,b->b", 0, hb, false, false)
+    table.insert(out, "interaction target " .. tostring(oki) .. " " .. tostring(got) .. " " .. describe(buffer.readstring(hb, 0, 16)))
     local text = table.concat(out, "; ")
     if text ~= probe_last then
         probe_last = text
@@ -317,6 +316,15 @@ local function behind(ped: string): (Spot?, string?)
         local ok, found = pcall(vise.native.call, "PLAYER::_GET_PROMPT_TARGET_ENTITY", "->h")
         if ok and valid(found) and call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", found) == true then
             veh, how = found, "the game's prompt target"
+        end
+    end
+    if not veh then
+        -- the entity the game says the player faces or engages (this is how buyers are read)
+        local hb = buffer.create(16)
+        local ok, got = pcall(vise.native.call, "PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY", "i32,buf,b,b->b", 0, hb, false, false)
+        local found = buffer.tostring(hb)
+        if ok and got == true and valid(found) and call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", found) == true then
+            veh, how = found, "the game's interaction target"
         end
     end
     if not veh then probe_find(ped, px, py, pz) end
