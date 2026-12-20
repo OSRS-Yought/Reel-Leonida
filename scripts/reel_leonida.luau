@@ -406,7 +406,10 @@ local research_label = 0
 
 local function cooler_tick(dt: number)
     local p = ped
-    if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true and p and CoolerProp.state() == "none" then
+        -- research: no rod needed, the first press sets the mod's cooler down
+        log("research: cooler asked for, " .. tostring(CoolerProp.place(p, 1.0, true)))
+    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
         research_label = research_label % #RESEARCH_LABELS + 1
         local label = RESEARCH_LABELS[research_label]
         local what = CoolerProp.research_label(label)
