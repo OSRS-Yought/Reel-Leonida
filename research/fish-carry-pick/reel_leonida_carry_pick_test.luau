@@ -346,8 +346,11 @@ local REACH: { { string } } = {
     { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish", "grab_pole_fish", "grab_pole_cool_box" },
 }
 local reach = 0
-local BOXES = { "prop_am_con_bag_player_fish_cooler_01a", "prop_am_coolbox_fish_01a", "prop_am_ice_cooler_01a",
-    "prop_am_coolbox_01a", "prop_am_coolbox_02a", "prop_am_ld_drugs_meth_cooler_01a" }
+local BOXES = { "prop_am_con_bag_player_fish_cooler_01a", "prop_am_coolbox_01a", "prop_am_coolbox_01b",
+    "prop_am_coolbox_02a", "prop_am_coolbox_02b", "prop_am_coolbox_03a", "prop_am_coolbox_04a", "prop_am_coolbox_04b",
+    "prop_am_coolbox_04c", "prop_am_coolbox_05a", "prop_am_coolbox_06a", "prop_am_coolbox_raptorade_01a",
+    "prop_am_coolbox_raptorade_02a", "prop_am_rob_veh_ext_coolbox_01a", "prop_am_cazafortunas_cooler_01a",
+    "prop_am_coolbox_fish_01a", "prop_am_ice_cooler_01a", "prop_am_icebox_01a", "prop_am_ld_drugs_meth_cooler_01a" }
 local box_kind = 0
 local reach_t: number? = nil   -- seconds since the cooler part started, for the position log
 local reach_next = 0.0
