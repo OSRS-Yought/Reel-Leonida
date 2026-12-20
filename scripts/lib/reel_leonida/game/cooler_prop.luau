@@ -131,6 +131,19 @@ function M.set_pickable(on: boolean)
     pickable = on
     local h = entity
     if not h or carried then return end
+    -- Clearing the carriable mark alone left the game's prompt up (in game 2026-12-19),
+    -- so the game is also told to hold back its interactions with the cooler. Signatures
+    -- from VISE's native sweep; whether this also takes the mod's own prompt is the test.
+    local function slots(): string
+        local t = {}
+        for i = 0, 3 do
+            table.insert(t, tostring(call("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", h, i)))
+        end
+        return table.concat(t, " ")
+    end
+    local before = slots()
+    call("ENTITY::_PREVENT_ENTITY_INTERACTION", "h,b->", h, not on)
+    vise.log(string.format("[reel] cooler interactions %s: slots %s -> %s", if on then "allowed" else "held back", before, slots()))
     if on then
         ready, style_for = false, 0.0   -- mark it carriable again
     else
