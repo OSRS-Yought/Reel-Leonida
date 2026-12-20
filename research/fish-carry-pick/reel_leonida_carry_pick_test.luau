@@ -1364,25 +1364,43 @@ local SWEEP: { { any } } = {
     { "Bluegill", 0x0962D042, { 0.002, -0.013, 0.02, 0, 0, 0 } }, -- alternatives from here on
     { "Tiger grouper", 0xC758F6C8, { -0.003, -0.053, -0.063, 5, 5, -5 } },
     { "Snook", 0x4815950F, { 0.002, -0.02, -0.005, 0, 0, 0 } },
-    -- Sweep 3: Yought says the tortoise set holds the fish in front of the belly, not under
-    -- the arm like the red snapper's accepted softshell tuck. The snapper as the reference,
-    -- then the thick fish on that same softshell hold and turn, no shift yet.
-    { "Northern red snapper", 0xF5C4C2BD, TUCK },
-    { "Saltwater fish", 0xF5C4C2BD, TUCK },
-    { "Black grouper", 0xF5C4C2BD, TUCK },
-    { "Hogfish", 0xF5C4C2BD, TUCK },
-    { "Red lionfish", 0xF5C4C2BD, TUCK },
-    { "Atlantic spadefish", 0xF5C4C2BD, TUCK },
-    { "Striped bass", 0xF5C4C2BD, TUCK },
+    -- Sweep 4: Yought found the softshell tuck worse than the tortoise's; he asked for thick
+    -- fish slung UNDER THE ARM. So: the real underarm family at pose 0 (pelican, goose, great
+    -- blue heron), then the tortoise tuck as the fallback. These run once each.
+    { "Saltwater fish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
+    { "Saltwater fish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
+    { "Saltwater fish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
+    { "Black grouper", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
+    { "Black grouper", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
+    { "Black grouper", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
+    { "Hogfish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
+    { "Hogfish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
+    { "Hogfish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
+    { "Red lionfish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
+    { "Red lionfish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
+    { "Red lionfish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
+    { "Atlantic spadefish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
+    { "Atlantic spadefish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
+    { "Atlantic spadefish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
+    { "Striped bass", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
+    { "Striped bass", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
+    { "Striped bass", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
+    { "Saltwater fish", 0x98FCBFD7, { 0.002, -0.003, 0.005, -59, -54, 26 }, true }, -- gopher tortoise tuck
+    { "Black grouper", 0x98FCBFD7, { -0.003, 0, 0.002, -59, -54, 26 }, true }, -- gopher tortoise tuck
+    { "Hogfish", 0x98FCBFD7, { -0.015, 0, -0.013, -59, -54, 26 }, true }, -- gopher tortoise tuck
+    { "Red lionfish", 0x98FCBFD7, { -0.015, 0.007, -0.025, -59, -54, 26 }, true }, -- gopher tortoise tuck
+    { "Atlantic spadefish", 0x98FCBFD7, { 0, 0, 0, -59, -54, 26 }, true }, -- gopher tortoise tuck
+    { "Striped bass", 0x98FCBFD7, { 0, 0.01, 0.005, -59, -54, 26 }, true }, -- gopher tortoise tuck
 }
--- Every entry runs twice: each spawn comes out a different size, and the fit needs the spread.
+-- The fitted holds run twice: each spawn comes out a different size, and the fit needs the
+-- spread. Entries with a true fourth field run once.
 do
-    local twice: { { any } } = {}
+    local runs: { { any } } = {}
     for _, entry in SWEEP do
-        table.insert(twice, entry)
-        table.insert(twice, entry)
+        table.insert(runs, entry)
+        if not entry[4] then table.insert(runs, entry) end
     end
-    SWEEP = twice
+    SWEEP = runs
 end
 local SWEEP_SETTLE = 4.0 -- 2.5 s caught two entries before the hands had settled
 type Sweep = { i: number, e: string?, t: number, stage: string, asks: number, held_t: number }
