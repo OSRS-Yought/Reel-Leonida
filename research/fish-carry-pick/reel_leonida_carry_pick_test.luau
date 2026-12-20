@@ -889,6 +889,7 @@ local sway_pos: { { number } } = {}
 local STRAIGHTEN = true
 local STRAIGHTEN_MAX = math.rad(60)
 local sway_fix = { 0, 0, 0 } -- model space, axis times angle
+local sway_bad = 0 -- seconds of skeleton reads that did not match the fish
 local function bone_index(e: string, name: string): number
     local okh, h = pcall(vise.anim.hash, name)
     if not okh or type(h) ~= "number" then return -1 end
@@ -953,6 +954,8 @@ local function sway_stop()
     sway_e, sway_ptr, sway_stage, sway_p = nil, nil, 0, nil
     sway_grip_t = 99
     sway_rest, sway_seen = nil, ""
+    sway_bad = 0
+    sway_fix = { 0, 0, 0 }
 end
 -- Where the hands hold: the ring of thumb and index finger of each hand, in the fish's model
 -- space. A chain is held at the last of its bones that a ring is near.
@@ -1033,14 +1036,36 @@ local function sway_step(dt: number, ped: string, e: string?)
             sway_seen = text
             return
         end
-        sway_rest = block
-        sway_pos = {}
+        -- Trust the block only if it is this fish's pose: every chain bone where the game
+        -- itself says that bone is (sweep 4: a block read too early, or through an address
+        -- left from the fish before, held NaNs and 1e30s, and the straightener turned a tail
+        -- 130 degrees on it). Wrong: read again, and give up on this fish after 2 s.
+        local good = true
+        local read_pos: { { number } } = {}
         for _, c in sway_chains do
-            for j, bone in c.bones do
+            for _, bone in c.bones do
                 local o = bone * 0x30
-                sway_pos[bone] = { buffer.readf32(block, o + 16), buffer.readf32(block, o + 20), buffer.readf32(block, o + 24) }
+                local q = { buffer.readf32(block, o + 16), buffer.readf32(block, o + 20), buffer.readf32(block, o + 24) }
+                read_pos[bone] = q
+                local w = bone_world(e, bone)
+                local mm = if w then to_model(e, w[1], w[2], w[3]) else nil
+                if not mm then good = false break end
+                local d = (q[1] - mm[1]) ^ 2 + (q[2] - mm[2]) ^ 2 + (q[3] - mm[3]) ^ 2
+                if d ~= d or d > 0.08 ^ 2 then good = false break end
             end
+            if not good then break end
         end
+        if not good then
+            sway_seen = ""
+            sway_bad += dt
+            if sway_bad > 2 then
+                sway_stage = 3
+                table.insert(out_lines, "sw off: the skeleton read never matched this fish")
+            end
+            return
+        end
+        sway_rest = block
+        sway_pos = read_pos
         sway_fix = { 0, 0, 0 }
         local tb, fb = sway_chains[1].bones, sway_chains[2].bones
         if STRAIGHTEN and #tb >= 2 and #fb >= 1 then
@@ -1054,7 +1079,8 @@ local function sway_step(dt: number, ped: string, e: string?)
                 local cx, cy, cz = ty * fz - tz * fy, tz * fx - tx * fz, tx * fy - ty * fx
                 local sn = math.sqrt(cx * cx + cy * cy + cz * cz)
                 local ang = math.min(math.atan2(sn, tx * fx + ty * fy + tz * fz), STRAIGHTEN_MAX)
-                if sn > 0.0001 and ang > math.rad(3) then
+                -- A carried pose folds a tail up to about 45 degrees; more is not a fold to undo.
+                if sn > 0.0001 and ang > math.rad(3) and math.atan2(sn, tx * fx + ty * fy + tz * fz) < math.rad(70) then
                     sway_fix = { cx / sn * ang, cy / sn * ang, cz / sn * ang }
                 end
                 table.insert(out_lines, string.format("sw straighten: tail bent %.1f deg, turn %.2f %.2f %.2f", math.deg(math.atan2(sn, tx * fx + ty * fy + tz * fz)),
