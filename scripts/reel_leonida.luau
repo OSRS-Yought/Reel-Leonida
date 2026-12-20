@@ -441,15 +441,15 @@ local function entity_prompts_drop()
     table.clear(entity_prompts)
 end
 
--- Round seven. Keys at +0x04 either land on D-pad left (0xD8565365, 0x6333B706) or show
--- nothing; +0x08 and a lone +0x60 give no interaction of their own. So: keep the default
--- button and make PICK UP differ from OPEN COOLER some other way.
+-- Round eight. The button is the input slot of the PLAYER ACTION a prompt resolves to
+-- (research thread, from playeractions): 0xD8565365 names the action "Radio", hence D-pad
+-- left. These name the trunk's own entries and actions: Pick Up on Y, Storage on X.
 local RESEARCH_WAYS: { any } = {
-    "standalone",                 -- ringed standalone PICK UP beside the entity OPEN COOLER
-    { 0x54, 1 },                  -- a flag bit, only to make the block differ
-    { 0x04, 0x86466347 },         -- the plain Y prompt key
-    { 0x04, 0x1837D675 },         -- the catch card's key
-    { 0x50, 0x3F800000 },         -- the float, 1.0
+    { pick = { 0x60, 0x35BF351F }, hold = false, open = { 0x60, 0xD84800EA } },   -- actions only
+    { pick = { 0x04, 0x42A63EC7 }, hold = false, open = { 0x04, 0xA4E4CCC4 } },   -- entries only
+    { pick = { 0x04, 0x42A63EC7, 0x60, 0x35BF351F }, hold = false, open = { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA } },
+    { pick = { 0x04, 0x6A05048A }, hold = false, open = { 0x04, 0xAC37E4DE } },   -- the entries' twins
+    { pick = {}, hold = true, open = { 0x04, 0xA4E4CCC4 } },                      -- ringed default + Storage entry
 }
 local research_way = 0
 local research_pick: number? = nil
@@ -490,16 +490,8 @@ local function cooler_tick(dt: number)
             -- pick-up's prompt key or its action key, in the three places it may belong.
             research_way = research_way % #RESEARCH_WAYS + 1
             local w = RESEARCH_WAYS[research_way]
-            research_open = entity_prompt(h, "OPEN COOLER", false)
-            if w == "standalone" then
-                research_pick = Ui.prompt_on(h, "PICK UP")
-                if research_pick then
-                    table.insert(entity_prompts, research_pick)
-                    pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", research_pick, HOLD)
-                end
-            else
-                research_pick = entity_prompt(h, "PICK UP", true, w)
-            end
+            research_open = entity_prompt(h, "OPEN COOLER", false, w.open)
+            research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick)
         end
         log(string.format("research: entity prompts way %d, pick %s open %s", research_way, tostring(research_pick), tostring(research_open)))
         pcall(vise.subtitle.show, string.format("Cooler entity prompts %d of %d", research_way, #RESEARCH_WAYS), 4000)
