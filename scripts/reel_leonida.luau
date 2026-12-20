@@ -598,7 +598,9 @@ local function cooler_tick(dt: number)
         local d2 = (at.x - px) ^ 2 + (at.y - py) ^ 2
         if state == "none" and d2 < Tuning.COOLER_SHOWN ^ 2 then
             if not CoolerProp.place_at(at.x, at.y, at.z, at.heading) then log("the game did not take the cooler request") end
-        elseif state == "down" and d2 > Tuning.COOLER_HIDDEN ^ 2 then
+        elseif state == "down" and d2 > Tuning.COOLER_HIDDEN ^ 2 and not CoolerProp.loaded() then
+            -- (a cooler in a vehicle is never left behind: it was removed 120 m into a drive
+            -- because its noted place is not followed while the player is seated, 2026-12-20)
             close_list()
             drop_cooler_prompt()
             CoolerProp.remove()
@@ -644,7 +646,7 @@ local function cooler_tick(dt: number)
         local said = CoolerProp.fasten(p)
         if said then log(said) end
     end
-    if follow_wait <= 0 and cooler_prompt and not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
+    if follow_wait <= 0 and (cooler_prompt or CoolerProp.loaded()) and not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
         follow_wait = 0.4
         local x, y, z = CoolerProp.pos()
         if x and y and z then
