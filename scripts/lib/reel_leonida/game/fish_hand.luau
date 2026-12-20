@@ -94,6 +94,7 @@ function M.new(): any
         picked = nil :: Carry.Pick?,
         serial = 0,                    -- a fish that turns up for an older request is removed
         tries = 0,
+        hold = false,                  -- made ready but not handed over until go()
         rod = false,                   -- take the rod out again once the fish is in the hand
     }, Hand)
 end
@@ -138,7 +139,9 @@ end
 -- Starts putting a fish of `model` (its ID as "0x..." text) into the player's hand. With
 -- `rod`, the rod is taken out again afterwards (one-hand carries only). False when the
 -- game would not take the request. A fish this object already has is removed first.
-function Hand.give(self: any, ped: string, model: string, rod: boolean?): boolean
+-- With `at` (x, y, z) the fish is made there instead of behind the player, and waits,
+-- ready, until go() is called: for a fish that comes out of a cooler.
+function Hand.give(self: any, ped: string, model: string, rod: boolean?, at: { number }?): boolean
     self:remove()
     if not director then
         local ok, d = pcall(function() return NpcDirector.Director.new({ default_cleanup_mode = "delete" }) end)
@@ -152,10 +155,12 @@ function Hand.give(self: any, ped: string, model: string, rod: boolean?): boolea
     self.model = model
     self.stage, self.stage_for, self.age = "coming", 0.0, 0.0
     self.killed, self.fitted, self.shown, self.picked = false, false, false, nil
-    self.tries, self.rod = 0, rod == true
+    self.tries, self.rod, self.hold = 0, rod == true, at ~= nil
+    local sx, sy, sz = x - fx * BEHIND, y - fy * BEHIND, z
+    if at then sx, sy, sz = at[1], at[2], at[3] end
     local mine = self.serial
     local ok = pcall(function()
-        director:spawn_async({ model = model, x = x - fx * BEHIND, y = y - fy * BEHIND, z = z, snap_ground = false,
+        director:spawn_async({ model = model, x = sx, y = sy, z = sz, snap_ground = false,
             search_radius = 3.0, timeout_ms = 8000 },
             function(h: string?, _err: string?)
                 if not h then return end
@@ -176,6 +181,11 @@ function Hand.give(self: any, ped: string, model: string, rod: boolean?): boolea
         return false
     end
     return true
+end
+
+-- Lets a fish made with `at` go to the hand (as soon as it is ready).
+function Hand.go(self: any)
+    self.hold = false
 end
 
 -- Measures the fish, picks its carry and tells the plugin.
@@ -253,7 +263,7 @@ function Hand.tick(self: any, dt: number, ped: string?): string?
             fit(self, f, ped)
         end
         local p = self.picked
-        if p and self.age >= HAND_AT then
+        if p and self.age >= HAND_AT and not self.hold then
             local got = M.carried(ped) == f
                 or (self.tries > 0 and self.stage_for >= CARRY_SETTLE and held(self, f, ped))
             if got then

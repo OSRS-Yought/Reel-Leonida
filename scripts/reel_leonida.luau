@@ -15,6 +15,7 @@ local Ui = require("reel_leonida/game/ui")
 local CoolerProp = require("reel_leonida/game/cooler_prop")
 local FishHand = require("reel_leonida/game/fish_hand")
 local CoolerStore = require("reel_leonida/game/cooler_store")
+local CoolerTake = require("reel_leonida/game/cooler_take")
 local FishTap = require("reel_leonida/catch/fish_tap")
 local Weight = require("reel_leonida/catch/weight")
 local Flow = require("reel_leonida/catch/flow")
@@ -69,7 +70,8 @@ local list_page = 1
 -- reload puts them back into the cooler while there is room.
 local out: { any } = {}
 local storing_entry: any? = nil    -- the one the character is putting into the cooler
-local give_hand: (entry: any) -> ()
+local taking_entry: any? = nil     -- the one the character is reaching into the cooler for
+local give_hand: (entry: any, from_cooler: boolean?) -> ()
 
 local hand: any = { capacity = 1 }
 function hand.count(_self: any): number return #out end
@@ -102,6 +104,7 @@ local function forget(entry: any)
     local i = table.find(out, entry)
     if i then table.remove(out, i) end
     if storing_entry == entry then storing_entry = nil end
+    if taking_entry == entry then taking_entry = nil end
 end
 
 -- Whether any fish is still on its way to a hand.
@@ -134,9 +137,21 @@ end
 
 -- Puts the entry's fish into the player's hand. When the game will not do it, the fish
 -- goes into the cooler instead, as before.
-give_hand = function(entry: any)
+give_hand = function(entry: any, from_cooler: boolean?)
     local p = ped
     local s = Species.by_model[entry.rec.species]
+    -- Out of the cooler: the character walks up and reaches in (game/cooler_take), and
+    -- the fish, made unseen at the cooler, goes to the hand when the hand is in there.
+    local box = CoolerProp.entity()
+    if from_cooler and p and s and box and not CoolerStore.busy() and CoolerTake.begin(p, box) then
+        local bx, by, bz = CoolerProp.pos()
+        if bx and by and bz and entry.h:give(p, s.id, rod_out, { bx, by, bz + 0.3 }) then
+            taking_entry = entry
+            log("taking out: walking to the cooler")
+            return
+        end
+        CoolerTake.cancel()
+    end
     if p and s and entry.h:give(p, s.id, rod_out) then return end
     log("the fish could not be put in the hand")
     if not store_fish(entry, "no hand") then
@@ -171,6 +186,15 @@ local function hand_tick(dt: number)
         log("storing: the fish or the cooler went away")
     elseif stored == "done" then
         storing_entry = nil
+    end
+    local took = CoolerTake.tick(dt)
+    local te = taking_entry
+    if took == "reach" and te then
+        te.h:go()
+        log("taking out: hand in the cooler")
+    elseif took == "failed" or took == "done" then
+        if te then te.h:go() end   -- never leave a fish waiting
+        taking_entry = nil
     end
     FishHand.tick_all(dt)
     local p = ped
@@ -300,7 +324,7 @@ local function on_pick(row: number)
     elseif r.kind == "fish" then
         -- taking a fish out: it goes to the hand, like a beer from one of the game's coolers
         -- one at a time on the way out; fish already out (in a hand, on the ground) stay
-        if fish_coming() then return open_list("inside") end
+        if fish_coming() or CoolerTake.busy() or CoolerStore.busy() then return open_list("inside") end
         local f = cooler:remove(r.index)
         if not f then return open_list("inside") end
         local entry = { rec = f, h = FishHand.new() }
@@ -308,7 +332,7 @@ local function on_pick(row: number)
         log(string.format("took out %s cooler=%d/%d", Fish.weight_text(f), cooler:count(), cooler.capacity))
         save()
         close_list()
-        give_hand(entry)
+        give_hand(entry, true)
     end
 end
 
@@ -423,7 +447,7 @@ local function cooler_tick(dt: number)
     local id = cooler_prompt
     if not id or state ~= "down" then return end
     -- With a fish in the hand the cooler takes it: one press, no tap or hold.
-    local storing = fish_to_store() ~= nil and cooler:free() > 0 and not CoolerStore.busy()
+    local storing = fish_to_store() ~= nil and cooler:free() > 0 and not CoolerStore.busy() and not CoolerTake.busy()
     local text = if storing then "STORE FISH" else "OPEN COOLER"
     if text ~= cooler_prompt_text then
         Ui.prompt_text(id, text)
@@ -531,6 +555,7 @@ vise.on_unload(function()
     Ui.close_all()
     -- the fish in the hand is not in the save: back into the cooler when there is room
     CoolerStore.cancel()
+    CoolerTake.cancel()
     for i = #out, 1, -1 do
         local e = out[i]
         if not select(2, pcall(store_fish, e, "reload")) then e.h:remove() end
