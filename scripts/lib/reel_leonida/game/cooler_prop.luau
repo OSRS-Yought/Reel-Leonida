@@ -66,6 +66,8 @@ local ready = false                      -- the cooler has been marked carriable
 local style_for = 0.0
 local carried_for = 0.0
 local handing: number? = nil             -- seconds since the cooler was marked for a pick-up
+local from_trunk: any? = nil             -- the trunk spot the cooler is being lifted out of
+local lid_shut: any? = nil               -- { spot, t }: the lid to shut a moment after the lift
 local lift_base = false                  -- the second clip of the bend has been started
 local resting: number? = nil             -- seconds since a carried cooler was put down
 local fastened: string? = nil            -- the vehicle the cooler is fastened to (see M.fasten)
@@ -453,7 +455,12 @@ function M.set_style(style: number)
     ready, style_for = false, 0.0   -- load the new style and mark the cooler again
 end
 
+-- Out of a trunk: the game's own remove-from-storage motion (rf_enter 0.67 s, rf_base 4.27 s).
+local TRUNK_LIFT = "gameplay@interaction_prop@veh_storage@storage@no_tg_60cm@med_box_no_handles@remove@stand@lh"
+local TRUNK_GRAB, TRUNK_ENTER_FOR, LID_SHUT_AFTER = 1.6, 0.67, 1.2   -- grab and shut times are guesses
+
 local function lift(): (string, number)
+    if from_trunk then return TRUNK_LIFT, TRUNK_GRAB end
     local w = WAYS[STYLE]
     if w then return w.dict, w.grab end
     return LIFT_DICT, GRAB
@@ -508,7 +515,9 @@ end
 function M.pick_up(ped: string): boolean
     local h = entity
     if not h or carried or not ready or handing then return false end
-    M.unfasten()
+    -- in a trunk it stays fastened (and hidden) until the hand takes it; the lid opens first
+    from_trunk = if load and load.hide ~= nil and fastened then load else nil
+    if from_trunk then M.trunk_lid(from_trunk, true, ped) else M.unfasten() end
     call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     if Guard.off("TASK::TASK_CARRIABLE") then return false end
@@ -517,7 +526,7 @@ function M.pick_up(ped: string): boolean
     -- face it, then bend down for it
     local cx, cy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
     local px, py = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
-    if type(cx) == "number" and type(px) == "number" then
+    if not from_trunk and type(cx) == "number" and type(px) == "number" then
         call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, math.atan2(-(cx - px), cy - py))
     end
     Guard.try("anim.play", vise.anim.play, ped, (lift()), LIFT_ENTER, { blend_in = 0.2, blend_out = 0.0, auto_request = true })
@@ -604,17 +613,30 @@ function M.tick(dt: number, ped: string?): string?
     if h and ped then
         make_ready(dt, ped)
         if carried and WAYS[STYLE] then run_fade(dt, ped) end
+        local ls = lid_shut
+        if ls then
+            ls.t -= dt
+            if ls.t <= 0 then
+                lid_shut = nil
+                M.trunk_lid(ls.spot, false, nil)
+            end
+        end
         local hd = handing
         if hd then
             hd += dt
             handing = hd
-            if not lift_base and hd >= LIFT_ENTER_FOR then
+            if not lift_base and hd >= (if from_trunk then TRUNK_ENTER_FOR else LIFT_ENTER_FOR) then
                 lift_base = true
                 Guard.try("anim.play", vise.anim.play, ped, (lift()), LIFT_BASE, { blend_in = 0.0, blend_out = 0.3, auto_request = true })
             end
             if hd >= math.max(HAND_AFTER, select(2, lift())) then
                 handing = nil
                 Guard.try("anim.stop", vise.anim.stop, ped, (lift()), LIFT_BASE, 0.3)
+                if from_trunk then
+                    lid_shut = { spot = from_trunk, t = LID_SHUT_AFTER }
+                    from_trunk = nil
+                    M.unfasten()
+                end
                 call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, true)
                 call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, ped, 0, 0)
                 carried, carried_for = true, 0.0
