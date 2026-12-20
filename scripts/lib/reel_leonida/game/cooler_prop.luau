@@ -22,7 +22,9 @@ local M = {}
 -- 2026-12-19 this was prop_am_con_bag_player_fish_cooler_01a, which has no ice and no clips.
 local MODEL = "prop_am_coolbox_02b"   -- research may swap it, see set_model
 local FEET = 1.0                      -- the player's position is this far above the ground
-local STYLE = 0x0D46CA60              -- the two-hands-in-front carry
+-- The tackle box's one-hand carry (Yought, 2026-12-20: the two-hands-in-front carry
+-- 0x0D46CA60 cannot run, jump or swim). Being tried in game.
+local STYLE = 0x61097DE2
 -- The game's carry table (research/carry-internals) gives the old fish-cooler prop a carry of its own,
 -- 0x2DF6A720, most likely the "med_fish_cooler" animations. Untried in game.
 M.STYLE_BOX, M.STYLE_OWN = 0x0D46CA60, 0x2DF6A720
@@ -37,6 +39,16 @@ local LIFT_DICT = "gameplay@interaction_prop@pickup@med_box_light@default@stand@
 local LIFT_ENTER, LIFT_BASE = "rf_enter", "rf_base"
 local LIFT_ENTER_FOR = 0.80
 local GRAB = 1.5
+-- One-hand carries bend down with the tackle box's own pick-up (clip list read from the
+-- game files 2026-12-20: lf_enter 0.70 s, rf_base 3.10 s; rf_enter's length is assumed).
+-- "set" is the carry's animation set (carrydata, read 2026-12-20): the fish-carry plugin
+-- shifts what is carried there. Untried on a prop.
+local ONE_HAND_LIFT = "gameplay@interaction_prop@pickup@med_tacklebox@ground@lh"
+local WAYS: { [number]: { dict: string, grab: number, set: number? } } = {
+    [0x61097DE2] = { dict = ONE_HAND_LIFT, grab = 1.2, set = 0x24E5868F },   -- tackle box
+    [0x2DF6A720] = { dict = ONE_HAND_LIFT, grab = 1.2, set = 0xA19499DC },   -- fish cooler's own
+}
+local drop = 0.0                      -- metres the carried cooler is shifted (research)
 local REST = 2.0                      -- seconds after a put-down before the cooler is swapped
 local CARRY_SETTLE = 1.5              -- seconds after a pick-up before "not carrying" counts
 
@@ -235,6 +247,29 @@ function M.set_style(style: number)
     ready, style_for = false, 0.0   -- load the new style and mark the cooler again
 end
 
+local function lift(): (string, number)
+    local w = WAYS[STYLE]
+    if w then return w.dict, w.grab end
+    return LIFT_DICT, GRAB
+end
+
+-- Research: the carried cooler sits this much higher (metres, negative = lower) in a
+-- one-hand carry. False when the style has no known animation set.
+function M.set_drop(z: number): boolean
+    local w = WAYS[STYLE]
+    if not w or not w.set then return false end
+    drop = z
+    for slot = 0, 5 do
+        Guard.try("events.emit", vise.events.emit, "reel_leonida.fish_carry.pose",
+            string.format("0x%08X %d 0.000 0.000 %.3f 0 0 0", w.set, slot, z))
+    end
+    return true
+end
+
+function M.drop(): number
+    return drop
+end
+
 function M.style(): number
     return STYLE
 end
@@ -259,7 +294,7 @@ function M.pick_up(ped: string): boolean
     if type(cx) == "number" and type(px) == "number" then
         call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, math.atan2(-(cx - px), cy - py))
     end
-    Guard.try("anim.play", vise.anim.play, ped, LIFT_DICT, LIFT_ENTER, { blend_in = 0.2, blend_out = 0.0, auto_request = true })
+    Guard.try("anim.play", vise.anim.play, ped, (lift()), LIFT_ENTER, { blend_in = 0.2, blend_out = 0.0, auto_request = true })
     return true
 end
 
@@ -345,11 +380,11 @@ function M.tick(dt: number, ped: string?): string?
             handing = hd
             if not lift_base and hd >= LIFT_ENTER_FOR then
                 lift_base = true
-                Guard.try("anim.play", vise.anim.play, ped, LIFT_DICT, LIFT_BASE, { blend_in = 0.0, blend_out = 0.3, auto_request = true })
+                Guard.try("anim.play", vise.anim.play, ped, (lift()), LIFT_BASE, { blend_in = 0.0, blend_out = 0.3, auto_request = true })
             end
-            if hd >= math.max(HAND_AFTER, GRAB) then
+            if hd >= math.max(HAND_AFTER, select(2, lift())) then
                 handing = nil
-                Guard.try("anim.stop", vise.anim.stop, ped, LIFT_DICT, LIFT_BASE, 0.3)
+                Guard.try("anim.stop", vise.anim.stop, ped, (lift()), LIFT_BASE, 0.3)
                 call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, true)
                 call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, ped, 0, 0)
                 carried, carried_for = true, 0.0
