@@ -103,6 +103,23 @@ function M.set_model(name: string)
     MODEL = name
 end
 
+-- Research (2026-12-19): mark the cooler carriable now, which brings up the game's own
+-- unlabelled pick-up on it, and give that prompt (interaction slot 2) a label by hash, to
+-- find out whether it can be the PICK UP of a stacked pair like a body's.
+function M.research_label(label: number): string
+    local h = entity
+    if not h or carried then return "no cooler down" end
+    call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
+    call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
+    resting = nil
+    local t = {}
+    for slot = 0, 3 do
+        table.insert(t, tostring(call("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", h, slot)))
+    end
+    if label ~= 0 then call("ENTITY::_SET_ENTITY_INTERACTION_PROMPT", "h,i32,u32->", h, 2, label) end
+    return "slots " .. table.concat(t, " ")
+end
+
 -- Research: carry the cooler with another style from the next pick-up on.
 function M.set_style(style: number)
     if style == STYLE then return end

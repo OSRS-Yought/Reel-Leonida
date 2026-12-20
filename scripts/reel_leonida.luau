@@ -377,17 +377,21 @@ local function prompt_cooler()
     end
 end
 
--- TEMPORARY research switch (Num 1): carry the cooler with the carry the game's own
--- table gives this prop (0x2DF6A720) instead of the two-hand box carry, from the next
--- pick-up on. Remove before release.
+-- TEMPORARY research key (Num 1): mark the cooler carriable, which brings up the game's
+-- own unlabelled pick-up, and put the next label on it. 0 = no label; the others are the
+-- label hashes the game was seen setting on people (carry-loot recording); what they read
+-- is not known. Remove before release.
+local RESEARCH_LABELS = { 0, 0xDE9414A9, 0x267A1B80, 0xD76C500E, 0x06EC1D85 }
+local research_label = 0
 
 local function cooler_tick(dt: number)
     local p = ped
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
-        local own = CoolerProp.style() ~= CoolerProp.STYLE_OWN
-        CoolerProp.set_style(if own then CoolerProp.STYLE_OWN else CoolerProp.STYLE_BOX)
-        log("research switch: cooler carry " .. (if own then "the game's own for this prop" else "two-hand box"))
-        pcall(vise.subtitle.show, if own then "Cooler carry: the game's own fish-cooler carry" else "Cooler carry: two-hand box", 4000)
+        research_label = research_label % #RESEARCH_LABELS + 1
+        local label = RESEARCH_LABELS[research_label]
+        local what = CoolerProp.research_label(label)
+        log(string.format("research: cooler marked, pick-up label %d of %d = 0x%08X, %s", research_label, #RESEARCH_LABELS, label, what))
+        pcall(vise.subtitle.show, string.format("Cooler pick-up label %d of %d", research_label, #RESEARCH_LABELS), 4000)
     end
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
