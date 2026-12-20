@@ -14,7 +14,6 @@
 -- What is in the cooler lives in inventory/cooler and the save. This file is only the box.
 
 local Guard = require("reel_leonida/game/guard")
-local Vehicles = require("reel_leonida/data/vehicles")
 
 local M = {}
 
@@ -172,11 +171,12 @@ local function apply_load(): string?
         l.right, l.ahead, l.up, 0.0, 0.0, if l.front then math.pi else 0.0, false, false, true, false, 2)
     local held = call("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", h, l.veh)
     if held == true then fastened = l.veh end
+    if l.hide then call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false) end
     return string.format("cooler loaded into a vehicle: fastened %s at right %.2f ahead %.2f up %.2f",
         tostring(held), l.right, l.ahead, l.up)
 end
 
-export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean? }
+export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean?, hide: boolean? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
 -- A named bone of a vehicle in the vehicle's own frame (right, ahead, up), nil when it has none.
@@ -193,27 +193,58 @@ local function bone_at(veh: string, name: string): (number?, number?, number?)
     return lx, ly, lz
 end
 
-local ENGINE_BEHIND = -0.3   -- metres behind the middle at which an engine counts as rear (a guess)
-local ends: { [string]: string } = {}   -- by model, so the bones are read once per kind of car
+-- Where a vehicle takes the cooler, read from the vehicle itself (Yought, 2026-12-20: "where the
+-- cooler should be loaded from, and where it should sit, in every car", and no motorcycles).
+-- In game (log, a mid-engined car): the `boot` bone is the hinge of the STORAGE lid wherever it
+-- is (ahead +1.26 on that car, its front), `bonnet` is the engine cover, and the lid is door 5
+-- at either end. So: a car with a boot bone loads at the boot's end; anything else takes no cooler.
+--   lid trunk: the cooler sits past the hinge toward that end, under the lid, and is hidden
+--     while it is in there (a shallow trunk cannot hold it without it showing through).
+--   tailgate (the hinge is at the very end of the model): on the bed just inside it, in view.
+export type Place = { sign: number, ahead: number, up: number, hide: boolean }
+local LID_IN, LID_DOWN = 0.45, 0.40     -- metres past the hinge and below it (guesses)
+local BED_IN, BED_UP = 0.55, 0.05       -- metres inside a tailgate and above its hinge (guesses)
+local GATE_AT = 0.45                    -- a hinge this close to the model's end is a tailgate
+local places: { [string]: Place | false } = {}   -- by model: read once per kind of car
 
--- "none", "back", "front" or "either" (the model does not say).
-function M.trunk_end(veh: string): string
+local function model_ends(model: any): (number?, number?)
+    local lo, hi = buffer.create(0x20), buffer.create(0x20)
+    local ok = pcall(vise.native.call, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, lo, hi)
+    if not ok then return nil, nil end
+    local back, front = buffer.readf32(lo, 4), buffer.readf32(hi, 4)
+    if back ~= back or front ~= front or back > -0.5 or front < 0.5 or back < -15 or front > 15 then return nil, nil end
+    return back, front
+end
+
+function M.trunk_place(veh: string): (Place?, string)
     local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
     local key = tostring(model)
-    local known = ends[key]
-    if known then return known end
-    local kind = Vehicles.kind(model)
-    local found = "either"
-    if kind == "none" then
-        found = "none"
-    elseif kind == "bed" or kind == "van" then
-        found = "back"
+    local known = places[key]
+    if known ~= nil then return (if known then known else nil), "known" end
+    local why = "read"
+    local place: Place? = nil
+    if call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", model) ~= true then
+        why = "not a car"
     else
-        local _, ey = bone_at(veh, "engine")
-        if ey then found = if ey < ENGINE_BEHIND then "front" else "back" end
+        local _, by, bz = bone_at(veh, "boot")
+        if not by or not bz or math.abs(by) < 0.3 then
+            why = "no trunk lid on this model"
+        else
+            local sign = if by > 0 then 1 else -1
+            local back, front = model_ends(model)
+            local to_end = if back and front then math.abs((if sign > 0 then front else back) - by) else nil
+            if to_end and to_end < GATE_AT then
+                place = { sign = sign, ahead = by - sign * BED_IN, up = bz + BED_UP, hide = false }
+                why = string.format("tailgate at %.2f, %.2f from the end", by, to_end)
+            else
+                local inward = if to_end then math.min(LID_IN, to_end * 0.5) else LID_IN
+                place = { sign = sign, ahead = by + sign * inward, up = bz - LID_DOWN, hide = true }
+                why = string.format("lid hinge at %.2f, %s from the end", by, if to_end then string.format("%.2f", to_end) else "?")
+            end
+        end
     end
-    ends[key] = found
-    return found
+    places[key] = place or false
+    return place, why
 end
 
 local function behind(ped: string): (Spot?, string?)
@@ -230,18 +261,10 @@ local function behind(ped: string): (Spot?, string?)
     if math.abs(ahead) < LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
         return nil, string.format("the player is not at an end of the vehicle (right %.2f ahead %.2f)", right, ahead)
     end
-    local front = ahead > 0
-    -- Which end takes a cooler (Yought, 2026-12-20: "where the cooler should be loaded from ... in
-    -- every car", and no motorcycles). No end for a vehicle with nowhere to put one; the back for
-    -- a load bed or a box body; otherwise the end away from the engine, when the model says
-    -- where its engine is. Either end when it does not.
-    local want = M.trunk_end(veh)
-    if want == "none" then return nil, "this kind of vehicle takes no cooler" end
-    if (want == "front") ~= front and want ~= "either" then
-        return nil, "the trunk of this vehicle is at the other end (" .. want .. ")"
-    end
-    return { veh = veh, right = right * 0.3, ahead = if front then ahead - LOAD_IN else ahead + LOAD_IN,
-        up = pz - FEET - vz + LOAD_UP, front = front }, nil
+    local place = M.trunk_place(veh)
+    if not place then return nil, "this vehicle takes no cooler" end
+    if (ahead > 0) ~= (place.sign > 0) then return nil, "the trunk of this vehicle is at the other end" end
+    return { veh = veh, right = 0.0, ahead = place.ahead, up = place.up, front = place.sign > 0, hide = place.hide }, nil
 end
 
 -- Call when the player has put the cooler down. Nil when it stays where it is.
@@ -284,7 +307,7 @@ function M.vehicle_bones(veh: string): string
         end
     end
     local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
-    return "model " .. tostring(model) .. " kind " .. Vehicles.kind(model) .. " end " .. M.trunk_end(veh) .. ": " .. (if #out > 0 then table.concat(out, "; ") else "no bone by these names")
+    return "model " .. tostring(model) .. " place " .. select(2, M.trunk_place(veh)) .. ": " .. (if #out > 0 then table.concat(out, "; ") else "no bone by these names")
 end
 
 -- While the cooler is carried: the trunk spot of the vehicle the player stands behind.
@@ -293,13 +316,13 @@ function M.trunk_spot(ped: string): Spot?
     return (behind(ped))
 end
 
--- The trunk lid (door 5 at the back, 4 at the front, as in earlier games: a guess here) opened or shut, and the
+-- The storage lid (door 5 at whichever end it is: seen in game on a front trunk) opened or shut, and the
 -- player turned to face the way the vehicle faces.
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
     if open then
-        call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, if spot.front then 4 else 5, false, false)
+        call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, 5, false, false)
     else
-        call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, if spot.front then 4 else 5, false)
+        call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, 5, false)
     end
     if ped then
         local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", spot.veh)
@@ -385,6 +408,7 @@ end
 function M.unfasten()
     local h = entity
     if h and fastened then call("ENTITY::DETACH_ENTITY", "h,b,b->", h, true, true) end
+    if h and load and load.hide then call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, true) end
     fastened, load = nil, nil
 end
 
@@ -608,6 +632,7 @@ function M.tick(dt: number, ped: string?): string?
         end
         if not carried and call("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped) == h then
             carried, carried_for, resting = true, CARRY_SETTLE, nil
+            if load and load.hide then call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, true) end
             fastened, load = nil, nil
             return "picked_up"
         end
