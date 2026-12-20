@@ -1339,7 +1339,62 @@ end
 -- else puts the character in the lid's path and it is knocked off.
 local store_walk: { ped: string, x: number, y: number, z: number, h: number, t: number }? = nil
 
+-- Jeff 2026-12-19: the keep-fish clip sets a rod aside and takes it up again, so rather than
+-- cut the clip, put a rod in the right hand for it. Two ways, tried in turn (odd stores:
+-- the player's own rod is equipped; even stores: a rod prop). Both get the clip's rod part.
+local ROD_WEAPON = 0xF71EAF88            -- weapon_sports_fishingrod
+local ROD_MODEL = "w_sports_fishingrod_01"
+local rod_mode = 0
+local rod_prop: string? = nil
+
+local function rod_begin(ped: string, x: number, y: number, z: number)
+    rod_mode = rod_mode % 2 + 1
+    if rod_mode == 1 then
+        local ok, err = pcall(vise.native.call, "WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->",
+            ped, ROD_WEAPON, true, 0, false, false, 4)
+        log("reach rod: equip own rod -> " .. tostring(ok) .. " " .. tostring(err))
+        say("Store with your own rod in hand")
+    else
+        local ok, r = pcall(vise.native.call, "VISE::_CREATE_OBJECT", "u64,v3,b->i32", vise.mm3_64(ROD_MODEL), x, y, z, true)
+        log("reach rod: prop asked -> " .. tostring(ok) .. " " .. tostring(r))
+        say("Store with a rod prop")
+    end
+end
+
+local function rod_play(ped: string)
+    local rod: string? = nil
+    if rod_mode == 1 then
+        local ok, h = pcall(vise.native.call, "WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX", "h,i32->h", ped, 0)
+        if ok and type(h) == "string" and vise.native.handle_valid(h) then rod = h end
+    elseif rod_mode == 2 then
+        local okp, px, py, pz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+        if okp and type(px) == "number" then
+            for _, mission in { true, false } do
+                local ok, h = pcall(vise.native.call, "OBJECT::GET_CLOSEST_OBJECT_OF_TYPE", "v3,f32,u64,u64,b->h",
+                    px, py, pz, 4.0, vise.mm3_64(ROD_MODEL), 0, mission)
+                if ok and type(h) == "string" and vise.native.handle_valid(h) then rod = h break end
+            end
+        end
+        rod_prop = rod
+    end
+    local okr, r1, r2 = false, nil, nil
+    if rod then
+        okr, r1, r2 = pcall(vise.anim.play, rod, REACH_KEEP, "grab_pole_fishing_rod",
+            { blend_in = 0.25, blend_out = 0.25, auto_request = true })
+    end
+    log(string.format("reach rod play: mode %d, rod %s, clip %s %s %s", rod_mode, tostring(rod ~= nil),
+        tostring(okr), tostring(r1), tostring(r2)))
+end
+
+local function rod_end()
+    if rod_prop then
+        pcall(vise.native.call, "ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(rod_prop))
+        rod_prop = nil
+    end
+end
+
 local function store_play(ped: string)
+    rod_play(ped)
     local okp, ok1, res = pcall(vise.anim.play, ped, REACH_KEEP, "grab_pole_jason",
         { blend_in = 0.25, blend_out = 0.25, auto_request = true })
     local okh, e = pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
@@ -1379,6 +1434,7 @@ local function store_begin(ped: string)
     local sx, sy = bx - cx * STORE_AT - cy * STORE_RIGHT, by - cy * STORE_AT + cx * STORE_RIGHT
     reach_h = math.atan2(-cx, cy)
     store_walk = { ped = ped, x = sx, y = sy, z = pz, h = reach_h, t = 0.0 }
+    rod_begin(ped, sx, sy, pz - 1.0)
     local okg, errg = pcall(vise.native.call, "TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
         ped, sx, sy, pz, 1.0, string.rep("\0", 16), "0x0000000000000000", 786603, -1.0)
     log(string.format("reach walk: %.2f m from the cooler, spot %.2f %.2f, heading %.2f rad, task %s %s",
@@ -1443,6 +1499,7 @@ vise.on_tick(function(dt: number)
                 local oks, ress = pcall(vise.anim.stop, box, REACH_KEEP, "grab_pole_cool_box", 0.25)
                 log("reach box stop -> " .. tostring(oks) .. " " .. tostring(ress))
             end
+            rod_end()
             reach_t, reach_fish = nil, nil
         end
     end
@@ -1545,6 +1602,7 @@ end)
 
 vise.on_unload(function()
     CoolerProp.remove()
+    rod_end()
     remove_all()
     pcall(vise.events.emit, EV_CLEAR, "all")
     pcall(vise.events.emit, EV_KINDS, "animal")
