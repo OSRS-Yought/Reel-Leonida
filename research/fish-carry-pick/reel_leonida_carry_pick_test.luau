@@ -1350,7 +1350,7 @@ local SWEEP: { { any } } = {
     { "Bluegill", 0x2ACBC2B7, { 0, 0, 0.005, 25, 0, 0 } }, -- sanderling
     { "Koi carp", 0x44B16C54, { 0.002, -0.005, -0.005, 0, 0, 0 } },
     { "Channel catfish", 0x44B16C54, { 0.002, -0.03, -0.008, -25, 25, -15 } },
-    { "Lake chubsucker", 0x2ACBC2B7, { 0, 0, 0, 0, 0, 0 } },
+    { "Lake chubsucker", 0x2ACBC2B7, { 0, 0, 0, 25, 0, 10 } },
     { "Frankenfish", 0x4815950F, { 0, 0, 0, 0, 0, 0 } }, -- monk parakeet
     { "Tiger grouper", 0x44B16C54, { 0.002, -0.006, -0.015, -25, 5, -5 } },
     { "Bluestriped grunt", 0x2ACBC2B7, { 0, 0, 0, 30, 0, 10 } },
