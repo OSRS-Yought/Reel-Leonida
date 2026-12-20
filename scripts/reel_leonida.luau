@@ -689,8 +689,29 @@ end
 
 FishTap.start()
 
+-- TEMPORARY (2026-12-20, frame-time spikes): the slowest run of each part of the tick,
+-- logged every 5 s when any part took over 2 ms. Remove before release.
+local cost: { [string]: number } = {}
+local cost_wait = 5.0
+local function timed(name: string, f: (...any) -> (), ...: any)
+    local t0 = vise.time.clock()
+    f(...)
+    local ms = (vise.time.clock() - t0) * 1000
+    if ms > (cost[name] or 0) then cost[name] = ms end
+end
+
 vise.on_tick(function(dt: number)
     running_for += dt
+    cost_wait -= dt
+    if cost_wait <= 0 then
+        cost_wait = 5.0
+        local parts = {}
+        for name, ms in cost do
+            if ms > 2 then table.insert(parts, string.format("%s %.1f", name, ms)) end
+        end
+        if #parts > 0 then log("slow (ms, worst in 5 s): " .. table.concat(parts, ", ")) end
+        cost = {}
+    end
     Ui.tick()
     local state = store:poll()
     if state then take_state(state) end
@@ -703,7 +724,7 @@ vise.on_tick(function(dt: number)
     if poll_wait <= 0 then
         local step = Tuning.POLL_EVERY - poll_wait
         poll_wait = Tuning.POLL_EVERY
-        poll(step)
+        timed("poll", poll, step)
     end
 
     if keep_wait and flow.held ~= nil and flow.held_for >= Tuning.KEEP_AFTER then show_view() end
@@ -716,10 +737,10 @@ vise.on_tick(function(dt: number)
         if not ok then log("keep refused: " .. tostring(why)) end
     end
 
-    hand_tick(dt)
-    cooler_tick(dt)
-    sell_tick(dt)
-    card_tick(dt)
+    timed("hand", hand_tick, dt)
+    timed("cooler", cooler_tick, dt)
+    timed("sell", sell_tick, dt)
+    timed("card", card_tick, dt)
 end)
 
 vise.on_unload(function()
