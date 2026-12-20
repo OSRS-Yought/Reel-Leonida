@@ -1,7 +1,7 @@
 -- reel_leonida/game/cooler_prop: the cooler as an object in the world.
 -- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
 --
--- The prop is the game's own player fish cooler. Tried in game 2026-12-18
+-- The prop is a cooler of the game's own (see MODEL). Tried in game 2026-12-18
 -- (research/cooler-prop): VISE's create call queues the object and gives no handle, so it
 -- is found again by model near the spot; a prompt on it shows on Y and reads.
 --
@@ -17,10 +17,13 @@ local Guard = require("reel_leonida/game/guard")
 
 local M = {}
 
-local MODEL = "prop_am_con_bag_player_fish_cooler_01a"   -- research may swap it, see set_model
+-- The fishing hangout's cooler: lidded, full of ice, and the one the keep-fish clips are
+-- written for (game/cooler_store). 02a is the same cooler in another finish. Before
+-- 2026-12-19 this was prop_am_con_bag_player_fish_cooler_01a, which has no ice and no clips.
+local MODEL = "prop_am_coolbox_02b"   -- research may swap it, see set_model
 local FEET = 1.0                      -- the player's position is this far above the ground
 local STYLE = 0x0D46CA60              -- the two-hands-in-front carry
--- The game's carry table (research/carry-internals) gives this prop a carry of its own,
+-- The game's carry table (research/carry-internals) gives the old fish-cooler prop a carry of its own,
 -- 0x2DF6A720, most likely the "med_fish_cooler" animations. Untried in game.
 M.STYLE_BOX, M.STYLE_OWN = 0x0D46CA60, 0x2DF6A720
 local NO_ONE = string.rep("\0", 16)

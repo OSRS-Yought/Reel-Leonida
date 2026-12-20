@@ -335,7 +335,7 @@ local EV_RESOLVED = "reel_leonida.fish_carry.resolved"
 -- only sets a cooler down and starts a store. The clips are written for the coolbox_02
 -- coolers; the earlier candidates (beer and meth cooler reach clips, other props) are in
 -- this file's history and in the project notes.
-local BOXES = { "prop_am_coolbox_02a", "prop_am_coolbox_02b" }
+local BOXES = { "prop_am_coolbox_02b" }   -- Yought's pick of the two (02a fits the clips too)
 local box_kind = 0
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
