@@ -173,7 +173,9 @@ end
 -- Whether the button a prop's prompt sits on (pad Y) is down right now.
 function M.prompt_button_down(): boolean
     local ok, down = pcall(vise.input.pad_is_down, "Y")
-    return ok and down == true
+    if ok and down == true then return true end
+    local ok_key, key = pcall(vise.input.is_down, "F")
+    return ok_key and key == true
 end
 
 function M.keep_pressed(): boolean

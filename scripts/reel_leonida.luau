@@ -32,6 +32,7 @@ local Save = require("reel_leonida/persist/save")
 local Store = require("reel_leonida/persist/store")
 local CatchCard = require("reel_leonida/ui/catch_card")
 local CoolerList = require("reel_leonida/ui/cooler_list")
+local TapHold = require("reel_leonida/ui/tap_hold")
 local BuyerCard = require("reel_leonida/ui/buyer_card")
 
 local VERSION = "0.1.0-dev"
@@ -64,11 +65,13 @@ local poll_wait = 0.0
 local running_for = 0.0
 local plugin_told: string? = nil
 
--- The cooler's two lines, like a car trunk's (Yought's design, 2026-12-20): PICK UP on Y,
--- STORAGE (n/12) on X, which reads STOW <FISH> while a fish is in the hand.
-local pick_prompt: number? = nil
-local store_prompt: number? = nil
+-- The cooler's one line, on Y, like a safe's (Yought, 2026-12-20): tap for what is inside,
+-- hold to pick it up. It reads STORAGE (n/12), or STOW <FISH> while a fish is in the hand.
+-- A car-trunk pair (PICK UP on Y, STORAGE on X) was tried first: the game hides the trunk's
+-- X line while the rod is out, and X then kicks the cooler.
+local cooler_prompt: number? = nil
 local store_text = ""
+local tap_hold = TapHold.new(Tuning.HOLD_TO_CARRY)
 local cooler_locked = false   -- the cooler's pick-up is off while a fish is in the hand
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
@@ -389,9 +392,9 @@ open_list = function(mode: string)
 end
 
 local function drop_cooler_prompt()
-    if pick_prompt then Ui.prompt_remove(pick_prompt) end
-    if store_prompt then Ui.entity_prompt_remove(store_prompt) end
-    pick_prompt, store_prompt = nil, nil
+    if cooler_prompt then Ui.prompt_remove(cooler_prompt) end
+    cooler_prompt = nil
+    tap_hold:reset()
 end
 
 -- The game does the carry, and its own PUT DOWN and THROW prompts end it.
@@ -414,17 +417,13 @@ local function storage_text(): string
     return string.format("STORAGE (%d/%d)", cooler:count(), cooler.capacity)
 end
 
--- PICK UP first, then STORAGE: made in that order they show as two lines (in game
--- 2026-12-20). With a fish in the hand there is no PICK UP.
 local function prompt_cooler()
     drop_cooler_prompt()
     local h = CoolerProp.entity()
     if not h then return end
-    if not cooler_locked then pick_prompt = Ui.prompt_on(h, "PICK UP") end
     store_text = storage_text()
-    -- Ui.ON_X_ANY_SIDE made no line at all (in game 2026-12-20), so the trunk entry stays.
-    store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_STORAGE)
-    if not store_prompt then log("the cooler's STORAGE prompt was not made") end
+    cooler_prompt = Ui.prompt_on(h, store_text)
+    if not cooler_prompt then log("the cooler's prompt was not made") end
 end
 
 local function cooler_tick(dt: number)
@@ -453,7 +452,6 @@ local function cooler_tick(dt: number)
         cooler_locked = fish_held
         CoolerProp.set_pickable(not fish_held)
         log("cooler pick-up " .. (if fish_held then "off (fish in hand)" else "on"))
-        if pick_prompt or store_prompt then prompt_cooler() end   -- PICK UP goes or comes back
     end
 
     local state = CoolerProp.state()
@@ -478,7 +476,7 @@ local function cooler_tick(dt: number)
     -- not draw on the catch card while the cooler's prompt was up near by (2026-12-18;
     -- whether that is the cause is being tested).
     local holding = flow ~= nil and flow.held ~= nil
-    local up = pick_prompt ~= nil or store_prompt ~= nil
+    local up = cooler_prompt ~= nil
     if holding and up then
         close_list()
         drop_cooler_prompt()
@@ -487,16 +485,24 @@ local function cooler_tick(dt: number)
     end
     if state ~= "down" then return end
 
+    local id = cooler_prompt
+    if not id then return end
     local text = storage_text()
-    if store_prompt and text ~= store_text then
-        Ui.entity_prompt_text(store_prompt, text)
+    if text ~= store_text then
+        Ui.prompt_text(id, text)
         store_text = text
     end
-    if pick_prompt and Ui.prompt_pressed(pick_prompt) then
-        carry_cooler(p)
-        return
+    -- With a fish in the hand the cooler stays put, so the press acts at once.
+    local what: string? = nil
+    if cooler_locked then
+        tap_hold:reset()
+        if Ui.prompt_pressed(id) then what = "tap" end
+    else
+        what = tap_hold:step(dt, Ui.prompt_pressed(id), Ui.prompt_button_down())
     end
-    if store_prompt and Ui.entity_prompt_pressed(store_prompt) then
+    if what == "hold" then
+        carry_cooler(p)
+    elseif what == "tap" then
         local free_hands_or_full = fish_to_store() == nil or cooler:free() == 0
         if not free_hands_or_full and not CoolerStore.busy() and not CoolerTake.busy() then
             close_list()
