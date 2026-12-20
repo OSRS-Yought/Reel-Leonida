@@ -107,6 +107,12 @@ end
 -- +0x24 kind, 2 = an entity); B = settings (+0x04 prompt entry, +0x60 player action).
 -- Two calls with the same blocks give the same id.
 M.ON_X_STORAGE = { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA }
+-- The trunk's Storage entry is only offered from one side of the thing (the cooler's line
+-- showed from its front only, in game 2026-12-20). In the prompt table its conditions are
+-- those of entry 0x9816E5D3 (a "Stow" line, same button and press) plus two of one kind
+-- (type 0xD0BEDCFA) that only the trunk entries have: read as the side rule. Same action,
+-- so still X. To try in game.
+M.ON_X_ANY_SIDE = { 0x04, 0x9816E5D3, 0x60, 0xD84800EA }
 
 local entity_prompts: { [number]: boolean } = {}
 local entity_was_done: { [number]: boolean } = {}
