@@ -48,7 +48,7 @@ local WAYS: { [number]: { dict: string, grab: number, set: number? } } = {
     [0x61097DE2] = { dict = ONE_HAND_LIFT, grab = 1.2, set = 0x24E5868F },   -- tackle box
     [0x2DF6A720] = { dict = ONE_HAND_LIFT, grab = 1.2, set = 0xA19499DC },   -- fish cooler's own
 }
-local drop = 0.0                      -- metres the carried cooler is shifted (research)
+local shift = { 0.0, 0.0, 0.0 }        -- metres the carried cooler is shifted (research)
 local REST = 2.0                      -- seconds after a put-down before the cooler is swapped
 local CARRY_SETTLE = 1.5              -- seconds after a pick-up before "not carrying" counts
 
@@ -255,19 +255,19 @@ end
 
 -- Research: the carried cooler sits this much higher (metres, negative = lower) in a
 -- one-hand carry. False when the style has no known animation set.
-function M.set_drop(z: number): boolean
+function M.set_drop(x: number, y: number, z: number): boolean
     local w = WAYS[STYLE]
     if not w or not w.set then return false end
-    drop = z
+    shift = { x, y, z }
     for slot = 0, 5 do
         Guard.try("events.emit", vise.events.emit, "reel_leonida.fish_carry.pose",
-            string.format("0x%08X %d 0.000 0.000 %.3f 0 0 0", w.set, slot, z))
+            string.format("0x%08X %d %.3f %.3f %.3f 0 0 0", w.set, slot, x, y, z))
     end
     return true
 end
 
-function M.drop(): number
-    return drop
+function M.drop(): (number, number, number)
+    return shift[1], shift[2], shift[3]
 end
 
 function M.style(): number

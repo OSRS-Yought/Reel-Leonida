@@ -89,7 +89,7 @@ local CARRY_WAYS: { any } = {
     { "box under the arm", 0xDB25C84A }, { "duffle bag", 0xF381087C },
 }
 local carry_way = 1
-local COOLER_DROP = -0.15          -- first guess: the hand on the raised handle
+local COOLER_DROP = -0.33          -- Yought's height in game 2026-12-20 (the hand at the raised handle)
 local drop_sent = false
 local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
 local list_mode: string? = nil     -- "inside" while the list is open
@@ -530,15 +530,18 @@ local function cooler_tick(dt: number)
     end
     if not drop_sent then
         drop_sent = true
-        log("cooler in the hand " .. COOLER_DROP .. " m, sent " .. tostring(CoolerProp.set_drop(COOLER_DROP)))
+        log("cooler in the hand " .. COOLER_DROP .. " m, sent " .. tostring(CoolerProp.set_drop(0, 0, COOLER_DROP)))
     end
-    -- TEMPORARY research (Num 2 / Num 8): the carried cooler 3 cm lower / higher in the hand.
-    for key, step in { NUMPAD2 = -0.03, NUMPAD8 = 0.03 } do
+    -- TEMPORARY research: the carried cooler moved in the hand. Num 2 / Num 8 = 3 cm lower /
+    -- higher, Num 4 / Num 6 = 2 cm along x, Num 0 / Num 5 = 2 cm along y.
+    for key, step in { NUMPAD2 = { 0, 0, -0.03 }, NUMPAD8 = { 0, 0, 0.03 }, NUMPAD4 = { -0.02, 0, 0 },
+        NUMPAD6 = { 0.02, 0, 0 }, NUMPAD0 = { 0, -0.02, 0 }, NUMPAD5 = { 0, 0.02, 0 } } :: { [string]: { number } } do
         if select(2, pcall(vise.input.just_pressed, key)) == true then
-            local z = CoolerProp.drop() + step
-            local ok = CoolerProp.set_drop(z)
-            log(string.format("research: cooler in the hand %.2f m, sent %s", z, tostring(ok)))
-            pcall(vise.subtitle.show, string.format("Cooler height %.0f cm", z * 100), 3000)
+            local x, y, z = CoolerProp.drop()
+            x, y, z = x + step[1], y + step[2], z + step[3]
+            local ok = CoolerProp.set_drop(x, y, z)
+            log(string.format("research: cooler in the hand %.2f %.2f %.2f m, sent %s", x, y, z, tostring(ok)))
+            pcall(vise.subtitle.show, string.format("Cooler %.0f, %.0f, %.0f cm", x * 100, y * 100, z * 100), 3000)
         end
     end
     -- TEMPORARY test key (Num 7): the cooler is set down beside the player, wherever it was.
