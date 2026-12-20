@@ -80,6 +80,8 @@ local list_page = 1
 local out: { any } = {}
 local storing_entry: any? = nil    -- the one the character is putting into the cooler
 local taking_entry: any? = nil     -- the one the character is reaching into the cooler for
+local idles_off = false            -- the player's idle motions are switched off (fish in hand)
+local idle_t = 0
 local give_hand: (entry: any, from_cooler: boolean?) -> ()
 
 local hand: any = { capacity = 1 }
@@ -232,8 +234,20 @@ local function hand_tick(dt: number)
     end
     -- The fish in the hand hangs straight and swings; not while the game plays its own
     -- motion on it (into or out of the cooler).
-    local held = if storing_entry == nil and taking_entry == nil then fish_to_store() else nil
+    local in_hand = fish_to_store()
+    local held = if storing_entry == nil and taking_entry == nil then in_hand else nil
     FishSway.step(dt, p, if held then held.h:entity() else nil)
+    -- A man carrying a dead animal does not scratch his face or cross his arms; with a fish
+    -- he did (Yought, 2026-12-20). The game's own switch for those idle motions, off while a
+    -- fish is in the hand. Asked again every second in case the game put it back.
+    idle_t += dt
+    local want_off = in_hand ~= nil
+    if p and (want_off ~= idles_off or (want_off and idle_t > 1)) then
+        idle_t = 0
+        World.idle_motions(p, not want_off)
+        if want_off ~= idles_off then log(if want_off then "idle motions off (fish in hand)" else "idle motions back on") end
+        idles_off = want_off
+    end
 end
 
 -- ---------------------------------------------------------------- catch card
@@ -790,6 +804,7 @@ end)
 vise.on_unload(function()
     Ui.close_all()
     FishSway.stop()
+    if idles_off and ped then World.idle_motions(ped, true) end
     card_clear()
     -- the fish in the hand is not in the save: back into the cooler when there is room
     buyers:cleanup()

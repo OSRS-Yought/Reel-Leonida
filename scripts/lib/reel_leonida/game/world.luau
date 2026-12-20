@@ -10,6 +10,12 @@ local M = {}
 local WALLET = 0x96F2DE61
 local MAX_PAY = 100000
 
+-- The player's idle motions (face scratch, crossed arms), on or off. Signature from VISE's
+-- sweep of the ped natives; whether it stops those motions is untried (2026-12-20).
+function M.idle_motions(ped: string, on: boolean)
+    Guard.call("PED::SET_PED_CAN_PLAY_AMBIENT_ANIMS", "h,b->", ped, on)
+end
+
 function M.player_pos(ped: string): (number?, number?, number?)
     local x, y, z = Guard.call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then return nil, nil, nil end
