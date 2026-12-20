@@ -454,7 +454,14 @@ local function prompt_cooler()
         store_entity = Ui.entity_prompt_on(h, store_text, {})
     else
         local at = (w and w.store_at) or { nil, nil, nil }
-        cooler_prompt = Ui.prompt_on(h, store_text, at[1], at[2], at[3])
+        local x, y, z = CoolerProp.pos()
+        if not w and x and y and z then
+            -- a spot in the world at the box, not the cooler itself: a prompt on the cooler
+            -- rode up with the lid as it opened (in game 2026-12-20)
+            cooler_prompt = Ui.prompt_at(x, y, z + 0.2, store_text)
+        else
+            cooler_prompt = Ui.prompt_on(h, store_text, at[1], at[2], at[3])
+        end
     end
     local masks: { string }? = nil
     if w and w.animal then
