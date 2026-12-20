@@ -258,16 +258,16 @@ local FIND_REACH = 7.0
 -- RESEARCH 2026-12-20: no lookup finds a parked car that is not the player's. Every 2 s with
 -- no vehicle found: which single search flag (bit 0..30, and all bits) makes either search
 -- answer, and what the game's prompt and interaction targets are. Logged when it changes.
-local probe_wait, probe_last = 0.0, ""
+local probe_wait, probe_last = 6, ""
 local function describe(h: any): string
     if not valid(h) then return "none" end
     local isv = call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", h)
     return "entity, vehicle " .. tostring(isv) .. ", model " .. tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", h))
 end
 local function probe_find(ped: string, px: number, py: number, pz: number)
-    local now = os.clock()
-    if now < probe_wait then return end
-    probe_wait = now + 2.0
+    probe_wait += 1          -- called about three times a second
+    if probe_wait < 7 then return end
+    probe_wait = 0
     local out: { string } = {}
     for _, name in { "VEHICLE::GET_CLOSEST_VEHICLE", "VEHICLE::GET_RANDOM_VEHICLE_IN_SPHERE" } do
         local hits: { string } = {}
