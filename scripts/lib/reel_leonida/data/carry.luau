@@ -42,33 +42,14 @@ local OWN: { [string]: { hold: number, pose: { number } } } = {
     ["0xB6E532E2CA5A44DB"] = { hold = M.RAT, pose = { -0.05, -0.14, -0.08, -15, 0, -19 } }, -- vise-validate: model-hash
     ["0x150551C453EA7AF1"] = { hold = M.SOFTSHELL, pose = { 0, 0, 0, -59, -54, 26 } }, -- vise-validate: model-hash
 }
--- Holds fitted per species from the hands-free sweeps (research/fish-carry-pick, sweeps 1
--- to 4, 2026-12-20): every one-hand row was measured twice in game with no finger inside
--- the fish and the nose level or up; the thick fish go under the arm on the pelican's or
--- the heron's carry. These apply below BIG_FROM only; a bigger one of the species goes on
--- two arms like any big fish. The values go to every slot as they are (not mirrored): that
--- is how the sweeps sent them.
+-- Holds given per species. These apply below BIG_FROM only; a bigger one of the species
+-- goes on two arms like any big fish. The values go to every slot as they are (not mirrored).
 local FITTED: { [string]: { hold: number, pose: { number } } } = {
-    ["0x394D5729078711DB"] = { hold = 0x42C055F4, pose = { -0.01, -0.008, 0, 45, 0, 10 } }, -- Rock sea bass, jay; vise-validate: model-hash
-    ["0x31A72D634EE06CFC"] = { hold = 0x44B16C54, pose = { -0.001, -0.063, -0.045, -30, -5, -20 } }, -- Striped bass, owl; vise-validate: model-hash
-    ["0x7EFE132328B8A025"] = { hold = 0x2ACBC2B7, pose = { 0, 0, 0.005, 25, 0, 0 } }, -- Bluegill, sanderling; vise-validate: model-hash
-    ["0x7EB1764F767D6DB6"] = { hold = 0x44B16C54, pose = { 0.002, -0.005, -0.005, 0, 0, 0 } }, -- Koi carp, owl; vise-validate: model-hash
-    ["0x7DB8AF74BA896E37"] = { hold = 0x44B16C54, pose = { 0.002, -0.03, -0.008, -25, 25, -15 } }, -- Channel catfish, owl; vise-validate: model-hash
-    ["0xF2ECFE4F3DADC788"] = { hold = 0x2ACBC2B7, pose = { 0, 0, 0, 25, 0, 10 } }, -- Lake chubsucker, sanderling; vise-validate: model-hash
-    ["0x0D8BB09A64DBF5F9"] = { hold = 0x4815950F, pose = { 0, 0, 0, 0, 0, 0 } }, -- Frankenfish, parakeet; vise-validate: model-hash
-    ["0xB6A3DAC55A48CBAF"] = { hold = 0x44B16C54, pose = { 0.002, -0.006, -0.015, -25, 5, -5 } }, -- Tiger grouper, owl; vise-validate: model-hash
-    ["0x20A01E0A3DFB74DF"] = { hold = 0x2ACBC2B7, pose = { 0, 0, 0, 30, 0, 10 } }, -- Bluestriped grunt, sanderling; vise-validate: model-hash
-    ["0xD2EB9FFBE65A59E4"] = { hold = 0x0962D042, pose = { 0, 0, 0, 0, 0, 0 } }, -- Atlantic thread herring, frog; vise-validate: model-hash
-    ["0x55583DCC6F7F4F4D"] = { hold = 0xC758F6C8, pose = { 0.002, 0.002, -0.003, 0, 0, 0 } }, -- Stoplight parrotfish, pigeon; vise-validate: model-hash
-    ["0x04739EA95782A9C9"] = { hold = 0x2ACBC2B7, pose = { -0.008, 0.005, -0.005, 25, 0, 5 } }, -- Redfin pickerel, sanderling; vise-validate: model-hash
-    ["0x16F688DD327AB1AF"] = { hold = 0x4815950F, pose = { -0.005, 0.005, -0.008, 0, 0, 0 } }, -- Yellowtail snapper, parakeet; vise-validate: model-hash
-    ["0xA7CF530F0F0C474F"] = { hold = 0x0962D042, pose = { 0, 0, 0, 0, 0, 0 } }, -- Redbreast sunfish, frog; vise-validate: model-hash
-    ["0x763AEC56FEF02612"] = { hold = 0xC758F6C8, pose = { 0, -0.003, 0.005, 0, 0, 0 } }, -- Largemouth bass, pigeon; vise-validate: model-hash
-    -- Atlantic Spanish mackerel: not here. The killdeer hold clamps the hand over its head with
-    -- a fin through the fingers (Yought, 2026-12-20: "a bad hold"); it keeps the iguana hold he
-    -- took to in game on 2026-12-19.
-    -- Snook: not here either. The parakeet hold clamps its head the same way (Yought,
-    -- 2026-12-20: "tf is this?"); iguana hold.
+    -- Only the thick fish, under the arm (Yought, 2026-12-20: "looked good, def good enough").
+    -- The one-hand bird holds fitted from the sweeps are gone: measured clean, they clamped
+    -- the head and folded the body in real play (mackerel "a bad hold", snook "built like a
+    -- seahorse"). Those fish hang from the iguana's hold, or the frog's when small, until one
+    -- is seen to fail there in game.
     ["0x6BF3296CA050F086"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Black grouper, brown pelican under the arm; vise-validate: model-hash
     ["0xF9E6D0D00315F95F"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Hogfish, brown pelican under the arm; vise-validate: model-hash
     ["0x43593B465A4CAEE5"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Red lionfish, brown pelican under the arm; vise-validate: model-hash

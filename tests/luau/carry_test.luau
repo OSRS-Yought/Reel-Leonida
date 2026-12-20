@@ -34,12 +34,12 @@ check(len == 0 and nose == 0, "no bones measures as nothing")
 -- holds fitted per species from the sweeps
 local BASS, GROUPER, SALT = "0x31A72D634EE06CFC", "0x6BF3296CA050F086", "0x9C2151090FF80B2A"
 p = Carry.pick(BASS, 0.72, 0.3)
-check(p.kind == "fitted" and p.config == 0x44B16C54 and p.action == 0xBB74205B and p.pose[2] == -0.063 and p.pose[4] == -30,
-    "a striped bass under 80 cm gets its fitted barn owl hold")
+check(p.kind == "hand" and p.config == Carry.IGUANA, "a striped bass under 80 cm hangs from the iguana's hold (the fitted bird holds are gone)")
 check(Carry.pick(BASS, 0.85, 0.35).config == Carry.TURTLE, "a bigger one goes on two arms")
 p = Carry.pick(GROUPER, 0.6, 0.25)
 check(p.config == 0xFBC1556C and p.action == 0xC7B0CB9D, "a black grouper goes under the arm on the pelican's carry")
 check(Carry.pick(SALT, 0.5, 0.2).config == 0x1AFF408D, "the salt fish on the heron's")
-check(Carry.pick("0x7EFE132328B8A025", 0.18, 0.07).config == 0x2ACBC2B7, "a fitted small fish keeps its fitted hold, not the frog's")
-msgs = Carry.pose_messages(p.action, Carry.pick(BASS, 0.72, 0.3).pose)
+check(Carry.pick("0x7EFE132328B8A025", 0.18, 0.07).config == Carry.FROG, "a small bluegill is on the frog's hold")
+p = Carry.pick(GROUPER, 0.6, 0.25)
+msgs = Carry.pose_messages(p.action, { 0.01, 0.02, 0.03, 0, 0, 0 })
 check(msgs[1] == msgs[2]:gsub(" 1 ", " 0 ", 1), "a fitted pose is sent the same to every slot")
