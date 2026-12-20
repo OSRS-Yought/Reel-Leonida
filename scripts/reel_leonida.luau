@@ -412,10 +412,17 @@ local HOLD = 0x9AE074FF
 local entity_prompts: { number } = {}
 
 -- `writes`: u32s written into the settings block, as offset, value, offset, value...
-local function entity_prompt(h: string, text: string, hold: boolean, writes: { number }?): number?
+-- `at`: an offset from the entity, in metres (target kind 3), so two prompts sit at two spots
+-- the way the trunk's do.
+local function entity_prompt(h: string, text: string, hold: boolean, writes: { number }?, at: { number }?): number?
     local a, b = buffer.create(0x40), buffer.create(0x100)
     buffer.writestring(a, 0, h)
-    buffer.writeu32(a, 0x24, 2)
+    buffer.writeu32(a, 0x24, if at then 3 else 2)
+    if at then
+        buffer.writef32(a, 0x10, at[1])
+        buffer.writef32(a, 0x14, at[2])
+        buffer.writef32(a, 0x18, at[3])
+    end
     if writes then
         for i = 1, #writes, 2 do buffer.writeu32(b, writes[i], writes[i + 1]) end
     end
@@ -441,15 +448,16 @@ local function entity_prompts_drop()
     table.clear(entity_prompts)
 end
 
--- Round eight. The button is the input slot of the PLAYER ACTION a prompt resolves to
+-- Round nine. The button is the input slot of the PLAYER ACTION a prompt resolves to
 -- (research thread, from playeractions): 0xD8565365 names the action "Radio", hence D-pad
--- left. These name the trunk's own entries and actions: Pick Up on Y, Storage on X.
+-- left. The trunk's entries (Pick Up 0x42A63EC7, Storage 0xA4E4CCC4) gave two POINTS on the
+-- cooler, the second hard to aim at, so these set the two apart the way the trunk does.
+local PICK, STORE = { 0x04, 0x42A63EC7, 0x60, 0x35BF351F }, { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA }
 local RESEARCH_WAYS: { any } = {
-    { pick = { 0x60, 0x35BF351F }, hold = false, open = { 0x60, 0xD84800EA } },   -- actions only
-    { pick = { 0x04, 0x42A63EC7 }, hold = false, open = { 0x04, 0xA4E4CCC4 } },   -- entries only
-    { pick = { 0x04, 0x42A63EC7, 0x60, 0x35BF351F }, hold = false, open = { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA } },
-    { pick = { 0x04, 0x6A05048A }, hold = false, open = { 0x04, 0xAC37E4DE } },   -- the entries' twins
-    { pick = {}, hold = true, open = { 0x04, 0xA4E4CCC4 } },                      -- ringed default + Storage entry
+    { pick = PICK, pick_at = { 0, 0, 0.35 }, hold = false, open = STORE },
+    { pick = { 0x04, 0x42A63EC7 }, pick_at = { 0, 0, 0.35 }, hold = false, open = { 0x04, 0xA4E4CCC4 } },
+    { pick = PICK, pick_at = { 0.35, 0, 0.1 }, hold = false, open = STORE, open_at = { 0, 0, 0.3 } },
+    { pick = {}, pick_at = { 0, 0, 0.35 }, hold = true, open = {} },   -- both on the default button
 }
 local research_way = 0
 local research_pick: number? = nil
@@ -490,8 +498,8 @@ local function cooler_tick(dt: number)
             -- pick-up's prompt key or its action key, in the three places it may belong.
             research_way = research_way % #RESEARCH_WAYS + 1
             local w = RESEARCH_WAYS[research_way]
-            research_open = entity_prompt(h, "OPEN COOLER", false, w.open)
-            research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick)
+            research_open = entity_prompt(h, "OPEN COOLER", false, w.open, w.open_at)
+            research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick, w.pick_at)
         end
         log(string.format("research: entity prompts way %d, pick %s open %s", research_way, tostring(research_pick), tostring(research_open)))
         pcall(vise.subtitle.show, string.format("Cooler entity prompts %d of %d", research_way, #RESEARCH_WAYS), 4000)
