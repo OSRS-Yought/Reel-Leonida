@@ -552,10 +552,10 @@ local function cooler_tick(dt: number)
             if why then log("trunk: no LOAD COOLER: " .. why) end
         end
         local was = trunk_spot
-        if (spot and spot.veh) ~= (was and was.veh) or (spot and spot.front) ~= (was and was.front) then
+        if (spot and spot.veh) ~= (was and was.veh) or (spot and spot.key) ~= (was and was.key) then
             if trunk_prompt then Ui.prompt_remove(trunk_prompt) end
-            trunk_prompt = if spot then Ui.prompt_on(spot.veh, "LOAD COOLER", spot.right, spot.ahead + (if spot.front then 0.6 else -0.6), spot.up + 0.4) else nil
-            log("trunk: " .. (if spot then "LOAD COOLER offered, prompt " .. tostring(trunk_prompt) else "no longer behind a vehicle"))
+            trunk_prompt = if spot then Ui.prompt_on(spot.veh, "LOAD COOLER", spot.pr or 0.0, spot.pa or spot.ahead, spot.pu or (spot.up + 0.4)) else nil
+            log("trunk: " .. (if spot then "LOAD COOLER offered (" .. tostring(spot.key) .. "), prompt " .. tostring(trunk_prompt) else "no longer behind a vehicle"))
             if spot then log("research: vehicle bones, " .. CoolerProp.vehicle_bones(spot.veh)) end
         end
         trunk_spot = spot

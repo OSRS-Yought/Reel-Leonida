@@ -70,6 +70,9 @@ local from_trunk: any? = nil             -- the trunk spot the cooler is being l
 local lid_shut: any? = nil               -- { spot, t }: the lid to shut a moment after the lift
 local lift_base = false                  -- the second clip of the bend has been started
 local resting: number? = nil             -- seconds since a carried cooler was put down
+-- A cooler made anew gets a push down to wake it; on open ground one went "under the earth"
+-- (Yought, 2026-12-20). For a few seconds its height is watched and a fall puts it back.
+local watch: { x: number, y: number, z: number, t: number }? = nil
 local fastened: string? = nil            -- the vehicle the cooler is fastened to (see M.fasten)
 local fasten_said: string? = nil
 local pickable = true                    -- false while the game must not offer to pick it up
@@ -178,7 +181,10 @@ local function apply_load(): string?
         tostring(held), l.right, l.ahead, l.up)
 end
 
-export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean?, hide: boolean? }
+-- side = reached over the side of an open bed; lower = the mod lowers (and raises) the tailgate;
+-- key names the offer (the prompt is remade when it changes); pr, pa, pu = where the prompt goes.
+export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean?, hide: boolean?,
+    side: boolean?, lower: boolean?, key: string?, pr: number?, pa: number?, pu: number? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
 -- A named bone of a vehicle in the vehicle's own frame (right, ahead, up), nil when it has none.
@@ -253,6 +259,25 @@ end
 
 local RAY_REACH = 5.0
 local GATE_DOWN = 0.5   -- how far open (0..1) a tailgate counts as down
+-- Beside an open bed the cooler goes over the side (Yought, 2026-12-20). All guesses: how far
+-- from the centre line the player stands, how far along the bed from the tailgate hinge.
+local SIDE_MIN, SIDE_MAX, BED_LONG = 0.6, 2.4, 2.2
+local SIDE_IN_MIN, SIDE_IN_MAX, SIDE_RIGHT = 0.45, 1.3, 0.4
+
+-- Where the player stands in the vehicle's own frame: right, ahead.
+local function stands(ped: string, veh: string): (number?, number?)
+    local px, py = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local vx, vy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
+    if type(px) ~= "number" or type(vx) ~= "number" or type(fx) ~= "number" then return nil, nil end
+    local dx, dy = px - vx, py - vy
+    return dx * fy - dy * fx, dx * fx + dy * fy
+end
+
+local function gate_down(veh: string): boolean
+    local gate = call("VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO", "h,i32->f32", veh, 5)
+    return type(gate) == "number" and gate >= GATE_DOWN
+end
 local UNSEEN_BELOW = 6.0
 local lock_seen: any = nil
 
@@ -291,12 +316,23 @@ local function behind(ped: string): (Spot?, string?)
     if type(vx) ~= "number" or type(fx) ~= "number" then return nil, nil end
     local dx, dy = px - vx, py - vy
     local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
-    if math.abs(ahead) < LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
-        return nil, string.format("the player is not at an end of the vehicle (right %.2f ahead %.2f)", right, ahead)
-    end
     local place, read = M.trunk_place(veh)
     if not place then
         return nil, "this vehicle takes no cooler (" .. read .. "; model " .. tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) .. ")"
+    end
+    -- Beside an open bed: over the side, tailgate left alone (Yought, 2026-12-20).
+    if not place.hide then
+        local hinge = place.ahead + place.sign * BED_IN
+        local along = (hinge - ahead) * place.sign    -- metres into the bed from the hinge
+        if math.abs(right) >= SIDE_MIN and math.abs(right) <= SIDE_MAX and along > -0.2 and along < BED_LONG then
+            local s = if right > 0 then 1 else -1
+            local at = hinge - place.sign * math.clamp(along, SIDE_IN_MIN, SIDE_IN_MAX)
+            return { veh = veh, right = s * SIDE_RIGHT, ahead = at, up = place.up, front = place.sign > 0, hide = false,
+                side = true, key = "side" .. tostring(s), pr = s * 0.9, pa = at, pu = place.up + 0.5 }, nil
+        end
+    end
+    if math.abs(ahead) < LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
+        return nil, string.format("the player is not at an end of the vehicle or beside its bed (right %.2f ahead %.2f)", right, ahead)
     end
     if (ahead > 0) ~= (place.sign > 0) then return nil, "the trunk of this vehicle is at the other end" end
     -- A locked car keeps its trunk shut; an open bed takes the cooler whatever the locks say
@@ -307,18 +343,22 @@ local function behind(ped: string): (Spot?, string?)
         lock_seen = lock
         vise.log("[reel] research: door lock status of the vehicle ahead: " .. tostring(lock))
     end
-    -- An open bed takes the cooler only over a lowered tailgate, which the player lowers with the
-    -- game's own OPEN; the mod leaves the gate as it finds it (Yought, 2026-12-20).
-    if not place.hide then
-        local gate = call("VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO", "h,i32->f32", veh, 5)
-        if type(gate) == "number" and gate < GATE_DOWN then
-            return nil, string.format("the tailgate is up (open %.2f)", gate)
-        end
-    end
     if place.hide and (lock == 2 or lock == 3 or lock == 4 or lock == 7 or lock == 10) then
         return nil, "this vehicle is locked (status " .. tostring(lock) .. ")"
     end
-    return { veh = veh, right = 0.0, ahead = place.ahead, up = place.up, front = place.sign > 0, hide = place.hide }, nil
+    local out = if place.sign > 0 then 0.6 else -0.6
+    if not place.hide then
+        -- Behind a bed: the mod lowers a raised tailgate for the load and raises it after. Over a
+        -- gate that is already down the game's own CLOSE line took the button (Yought's
+        -- screenshot), so there the line sits out past the gate's edge, nearer the player: a try.
+        local down = gate_down(veh)
+        local hinge = place.ahead + place.sign * BED_IN
+        return { veh = veh, right = 0.0, ahead = place.ahead, up = place.up, front = place.sign > 0, hide = false,
+            lower = not down, key = if down then "gate down" else "gate up",
+            pr = 0.0, pa = if down then hinge + place.sign * 0.9 else place.ahead + out, pu = place.up + (if down then 0.3 else 0.4) }, nil
+    end
+    return { veh = veh, right = 0.0, ahead = place.ahead, up = place.up, front = place.sign > 0, hide = place.hide,
+        key = "trunk", pr = 0.0, pa = place.ahead + out, pu = place.up + 0.4 }, nil
 end
 
 -- Call when the player has put the cooler down. Nil when it stays where it is.
@@ -373,8 +413,9 @@ end
 -- The storage lid (door 5 at whichever end it is: seen in game on a front trunk) opened or shut, and the
 -- player turned to face the way the vehicle faces.
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
-    if spot.hide == false then
-        -- a tailgate is the player's to lower and raise
+    if spot.side then return end   -- over the side of a bed: nothing to open, the player faces it already
+    if spot.hide == false and not spot.lower then
+        -- a tailgate that was already down stays down
     elseif open then
         call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, 5, false, false)
     else
@@ -472,6 +513,16 @@ function M.fasten(ped: string): string?
     local dx, dy, dz = x - vx, y - vy, z - vz
     local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
     local turn = ch - vh
+    -- A cooler standing on the ground against a car is not on it (it was fastened under a
+    -- lowered tailgate, Yought's screenshot 2026-12-20): on a car it must sit up on something.
+    if dz < 0.2 and call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) == true then
+        local said = string.format("it stands on the ground beside a car (up %.2f)", dz)
+        if said ~= fasten_said then
+            fasten_said = said
+            return "cooler not fastened: " .. said
+        end
+        return nil
+    end
     call("ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", h, veh, -1,
         right, ahead, dz, 0.0, 0.0, turn, false, false, true, false, 2)
     local held = call("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", h, veh)
@@ -590,6 +641,15 @@ function M.pick_up(ped: string): boolean
     if not h or carried or not ready or handing then return false end
     -- in a trunk it stays fastened (and hidden) until the hand takes it; the lid opens first
     from_trunk = if load and load.hide ~= nil and fastened then load else nil
+    if from_trunk and from_trunk.hide == false then
+        -- out of a bed: from behind over the tailgate (lowered for it if up), else over the side
+        local right, ahead = stands(ped, from_trunk.veh)
+        local at_end = right ~= nil and ahead ~= nil and math.abs(right) <= LOAD_ASIDE
+            and math.abs(ahead) >= LOAD_BEHIND and (ahead > 0) == (from_trunk.front == true)
+        from_trunk.side = not at_end
+        from_trunk.lower = at_end and not gate_down(from_trunk.veh)
+        vise.log("[reel] cooler out of a bed: " .. (if at_end then (if from_trunk.lower then "over the tailgate, lowered for it" else "over the lowered tailgate") else "over the side"))
+    end
     if from_trunk then M.trunk_lid(from_trunk, true, ped) else M.unfasten() end
     call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
@@ -668,7 +728,12 @@ function M.tick(dt: number, ped: string?): string?
                 if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
                 -- A new cooler hangs where it was made until something touches it (seen in
                 -- game 2026-12-20, a hand's width above the ground): a push down wakes it.
-                if load then apply_load() else call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, 0.0, 0.0, -1.0) end
+                if load then
+                    apply_load()
+                else
+                    call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, 0.0, 0.0, -1.0)
+                    watch = { x = a.x, y = a.y, z = a.z, t = 4.0 }
+                end
                 return "found"
             end
         end
@@ -682,6 +747,21 @@ function M.tick(dt: number, ped: string?): string?
     if h and call("ENTITY::DOES_ENTITY_EXIST", "h->b", h) == false then
         entity, carried, ready = nil, false, false
         return "lost"
+    end
+    local w = watch
+    if h and w then
+        w.t -= dt
+        if carried or fastened or w.t <= 0 then
+            watch = nil
+        else
+            local _, _, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+            if type(z) == "number" and z < w.z - 0.5 then
+                watch = nil
+                call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", h, w.x, w.y, w.z + 0.05, false, false, false, 0.0)
+                call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, 0.0, 0.0, 0.0)
+                vise.log(string.format("[reel] cooler fell through the ground (%.2f below where it was made): put back", w.z - z))
+            end
+        end
     end
     if h and ped then
         make_ready(dt, ped)
