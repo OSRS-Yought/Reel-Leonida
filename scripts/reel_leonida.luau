@@ -731,7 +731,35 @@ local function best_buyer_icon(catch: any)
     end
 end
 
+-- TEMPORARY (Num 1): candidate icons for the cooler's map icon, numbered, on the Rusty
+-- Anchor's map card, for Yought to pick from. Remove once picked.
+local ICONS = {
+    "STYLE_PERSONAL_VEHICLE_STASH_BAG", "STYLE_AMBIENT_BAG", "AMBIENT_SAFEHOUSE_STASH", "AMBIENT_TREASURE_CHEST",
+    "AMBIENT_GROCERY_BAG", "AMBIENT_COLLECTIBLE", "AMBIENT_ACTIVITY_FISHING", "STYLE_ACTIVITY_FISHING",
+    "EMOJI_SNOWFLAKE", "AMBIENT_WEAPON_LOCKER", "AMBIENT_SAFE", "BAG_CASH",
+    "STYLE_NEW_ITEM", "STYLE_OBJECTIVE", "AMBIENT_WARDROBE", "EMOJI_BEER",
+    "STYLE_CASH_TYPE_STASH", "INDEX_PERSONAL", "AMBIENT_INFO", "STYLE_COLLECTIBLE_NEW",
+    "AMBIENT_BAR", "BOAT", "STYLE_PARKING_SPOT", "AMBIENT_PICKUP_AMMO",
+}
+local ICONS_PER_PAGE = 8
+local icon_page = 0
+local function icon_sheet(): (string, string)
+    local parts = { [[<font size="44">]] }
+    local first = (icon_page - 1) * ICONS_PER_PAGE
+    for i = first + 1, math.min(first + ICONS_PER_PAGE, #ICONS) do
+        table.insert(parts, string.format("%d ~BLIP_%s~&#9;", i, ICONS[i]))
+        if (i - first) % 4 == 0 then table.insert(parts, "<br>") end
+    end
+    table.insert(parts, "</font>")
+    return string.format("ICONS PAGE %d OF %d", icon_page, math.ceil(#ICONS / ICONS_PER_PAGE)), table.concat(parts)
+end
+
 local function card_tick(dt: number)
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
+        icon_page = (icon_page + 1) % (math.ceil(#ICONS / ICONS_PER_PAGE) + 1)
+        card_wait = 0
+        log("icon sheet page " .. icon_page)
+    end
     if not loaded then return end
     card_wait -= dt
     if card_wait > 0 then return end
@@ -748,6 +776,7 @@ local function card_tick(dt: number)
             salt = { level = market:demand(point.id, "salt", day), amount = Sell.quote(catch, market, point, day, "salt").total },
             fresh = { level = market:demand(point.id, "fresh", day), amount = Sell.quote(catch, market, point, day, "fresh").total },
         })
+        if icon_page > 0 and point.id == "rusty_anchor" then title, desc = icon_sheet() end
         if card_shown[point.id] == title .. desc then continue end
         -- A card that was already looked at kept its old words when new ones were written
         -- over them (Anakala Sam's, 2026-12-20). So the old words are taken away first and

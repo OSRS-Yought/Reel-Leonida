@@ -53,18 +53,17 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
     local fish = cooler:list()
     if #fish == 0 then
         return {
-            { text = "Empty. Catch something.", enabled = false, kind = "empty" },
             { text = "PICK UP COOLER", kind = "carry" },
+            { text = "Empty. Catch something.", enabled = false, kind = "empty" },
         }
     end
-    local rows: { Row } = {}
+    -- the first row (Yought, 2026-12-20), since the cooler has no line of its own for it
+    local rows: { Row } = { { text = "PICK UP COOLER", kind = "carry" } }
     fish_rows(rows, fish, page or 1, function(f)
         local s = Species.by_model[f.species]
         local price = Price.quote(f, s, 1.0, market:reference(f.species, day))
         return string.format("%s · %s · $%d", name_of(f), Fish.weight_text(f), price)
     end)
-    -- the last row (Yought, 2026-12-20: fine here if the cooler cannot have a line for it)
-    table.insert(rows, { text = "PICK UP COOLER", kind = "carry" })
     return rows
 end
 
