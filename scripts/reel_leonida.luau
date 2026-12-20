@@ -84,6 +84,14 @@ local cooler_at: any = nil
 local cooler_blip: number? = nil
 local follow_wait, moved_save, fasten_wait = 0.0, 0.0, 0.0
 local ride_wait, riding = 0.0, false
+-- Loading the carried cooler into a vehicle (Yought, 2026-12-20: a trunk interaction with
+-- the cooler in hand, the trunk opening, not a put-down from a distance). FIRST TRY.
+local trunk_wait = 0.0
+local trunk_spot: any? = nil       -- the vehicle the player stands behind, cooler in hand
+local trunk_prompt: number? = nil
+local trunk_run: any? = nil        -- { spot, t, stage } while the cooler is going in
+local STOW_DICT = "gameplay@interaction_prop@veh_storage@storage@no_tg_60cm@med_box_no_handles@stow@stand@lh"
+local STOW_ENTER_FOR, STOW_IN_AT, STOW_END = 0.70, 1.6, 3.0   -- seconds; the last two are guesses
 -- Yought's fit in game 2026-12-20: the walking hand on the raised handle.
 local COOLER_DROP = { 0.0, -0.04, -0.33 }
 local drop_sent = false
@@ -516,6 +524,46 @@ local function cooler_tick(dt: number)
     end
 
     local state = CoolerProp.state()
+    -- the cooler on its way into a trunk
+    local run = trunk_run
+    if run then
+        run.t += dt
+        if run.stage == 1 and run.t >= STOW_ENTER_FOR then
+            run.stage = 2
+            pcall(vise.anim.play, p, STOW_DICT, "rf_base", { blend_in = 0.0, blend_out = 0.3, auto_request = true })
+        elseif run.stage == 2 and run.t >= STOW_IN_AT then
+            run.stage = 3
+            log("cooler into the trunk: " .. tostring(CoolerProp.load_now(run.spot)))
+        elseif run.stage == 3 and run.t >= STOW_END then
+            pcall(vise.anim.stop, p, STOW_DICT, "rf_base", 0.3)
+            CoolerProp.trunk_lid(run.spot, false, nil)
+            trunk_run = nil
+        end
+        return
+    end
+    trunk_wait -= dt
+    if trunk_wait <= 0 then
+        trunk_wait = 0.3
+        local spot = if state == "carried" and not riding then CoolerProp.trunk_spot(p) else nil
+        local was = trunk_spot
+        if (spot and spot.veh) ~= (was and was.veh) then
+            if trunk_prompt then Ui.prompt_remove(trunk_prompt) end
+            trunk_prompt = if spot then Ui.prompt_on(spot.veh, "LOAD COOLER", spot.right, spot.ahead - 0.6, spot.up + 0.4) else nil
+            log("trunk: " .. (if spot then "LOAD COOLER offered, prompt " .. tostring(trunk_prompt) else "no longer behind a vehicle"))
+        end
+        trunk_spot = spot
+    end
+    local tp = trunk_prompt
+    if tp and trunk_spot and Ui.prompt_pressed(tp) then
+        Ui.prompt_remove(tp)
+        trunk_prompt = nil
+        trunk_run = { spot = trunk_spot, t = 0.0, stage = 1 }
+        trunk_spot = nil
+        CoolerProp.trunk_lid(trunk_run.spot, true, p)
+        pcall(vise.anim.play, p, STOW_DICT, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
+        log("trunk: LOAD COOLER pressed")
+        return
+    end
     -- TEMPORARY research (Num 9): the cooler on the stash bag's carry and back, to see whether
     -- a trunk offers STOW for that carry (grey for the box and tackle box carries, 2026-12-20).
     if select(2, pcall(vise.input.just_pressed, "NUMPAD9")) == true then

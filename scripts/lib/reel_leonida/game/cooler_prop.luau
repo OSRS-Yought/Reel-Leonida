@@ -156,7 +156,7 @@ end
 -- behind a vehicle is taken into it: fastened a step in from where the player stands, at
 -- about trunk-floor height, facing the way the vehicle faces. How far in and how high are
 -- guesses, the same for every vehicle.
-local LOAD_REACH, LOAD_BEHIND, LOAD_ASIDE = 6.0, 1.2, 1.6
+local LOAD_REACH, LOAD_BEHIND, LOAD_ASIDE = 4.5, 1.2, 1.3
 local LOAD_IN, LOAD_UP = 1.0, 0.5
 local load: { veh: string, right: number, ahead: number, up: number }? = nil
 
@@ -175,24 +175,67 @@ local function apply_load(): string?
         tostring(held), l.right, l.ahead, l.up)
 end
 
--- Call when the player has put the cooler down. Nil when it stays where it is.
-function M.try_load(ped: string): string?
-    if not entity or carried then return nil end
+export type Spot = { veh: string, right: number, ahead: number, up: number }
+
+-- The place in the vehicle the player stands behind, or nil and why not.
+local function behind(ped: string): (Spot?, string?)
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
-    if type(px) ~= "number" then return nil end
+    if type(px) ~= "number" then return nil, nil end
     local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", px, py, pz, LOAD_REACH, 0, 71)
-    if not ok or not valid(veh) then return "cooler not loaded: no vehicle near the player" end
-    if call("PED::IS_PED_ON_SPECIFIC_VEHICLE", "h,h->b", ped, veh) == true then return nil end   -- a deck: see fasten
+    if not ok or not valid(veh) then return nil, "no vehicle near the player" end
+    if call("PED::IS_PED_ON_SPECIFIC_VEHICLE", "h,h->b", ped, veh) == true then return nil, nil end   -- a deck: see fasten
     local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
     local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
-    if type(vx) ~= "number" or type(fx) ~= "number" then return nil end
+    if type(vx) ~= "number" or type(fx) ~= "number" then return nil, nil end
     local dx, dy = px - vx, py - vy
     local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
     if ahead > -LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
-        return string.format("cooler not loaded: the player is not behind the vehicle (right %.2f ahead %.2f)", right, ahead)
+        return nil, string.format("the player is not behind the vehicle (right %.2f ahead %.2f)", right, ahead)
     end
-    load = { veh = veh, right = right * 0.3, ahead = ahead + LOAD_IN, up = pz - FEET - vz + LOAD_UP }
+    return { veh = veh, right = right * 0.3, ahead = ahead + LOAD_IN, up = pz - FEET - vz + LOAD_UP }, nil
+end
+
+-- Call when the player has put the cooler down. Nil when it stays where it is.
+function M.try_load(ped: string): string?
+    if not entity or carried then return nil end
+    local spot, why = behind(ped)
+    if not spot then return if why then "cooler not loaded: " .. why else nil end
+    load = spot
     return apply_load()
+end
+
+-- While the cooler is carried: the trunk spot of the vehicle the player stands behind.
+function M.trunk_spot(ped: string): Spot?
+    if not entity or not carried then return nil end
+    return (behind(ped))
+end
+
+-- The trunk lid (door 5, as in earlier games: a guess here) opened or shut, and the
+-- player turned to face the way the vehicle faces.
+function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
+    if open then
+        call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, 5, false, false)
+    else
+        call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, 5, false)
+    end
+    if ped then
+        local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", spot.veh)
+        if type(vh) == "number" then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, vh) end
+    end
+end
+
+-- The carried cooler goes from the hand into the vehicle: a new cooler is made at the
+-- spot and fastened there when it turns up (tick gives "found").
+function M.load_now(spot: Spot): boolean
+    local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", spot.veh, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", spot.veh)
+    local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", spot.veh)
+    if type(vx) ~= "number" or type(fx) ~= "number" then return false end
+    local x = vx + spot.right * fy + spot.ahead * fx
+    local y = vy - spot.right * fx + spot.ahead * fy
+    if not M.place_at(x, y, vz + spot.up, if type(vh) == "number" then vh else nil) then return false end
+    load = spot
+    return true
 end
 
 function M.loaded(): boolean
