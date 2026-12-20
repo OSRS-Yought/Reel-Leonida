@@ -207,6 +207,40 @@ function M.try_load(ped: string): string?
     return apply_load()
 end
 
+-- RESEARCH 2026-12-20: where a vehicle's trunk is. A mid-engined car has it at the front,
+-- and a cooler loaded at the back sat through the engine cover (Yought's screenshot). This
+-- lists the vehicle's bones that answer to likely names, in the vehicle's own frame
+-- (right, ahead, up), for the log.
+local BONE_NAMES = { "boot", "bonnet", "trunk", "frunk", "storage", "storage_boot", "storage_trunk", "storage_bonnet",
+    "boot_storage", "trunk_storage", "luggage", "cargo", "bed", "tailgate", "engine", "petrolcap", "petroltank",
+    "exhaust", "chassis", "bodyshell", "seat_dside_f", "seat_pside_f", "seat_dside_r", "door_dside_f", "bumper_f",
+    "bumper_r", "windscreen", "windscreen_r", "wheel_lf", "wheel_lr", "misc_a", "misc_b", "extra_1", "platelight",
+    "overheat", "interiorlight", "attach_male", "attach_female", "storage_1", "storage_01", "inventory", "stash" }
+function M.vehicle_bones(veh: string): string
+    local out: { string } = {}
+    for _, name in BONE_NAMES do
+        local okh, hash = pcall(vise.anim.hash, name)
+        if okh and type(hash) == "number" then
+            if hash >= 0x80000000 then hash -= 0x100000000 end
+            local idx = call("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", veh, hash)
+            if type(idx) == "number" and idx >= 0 then
+                local x, y, z = call("ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE", "h,i32->v3", veh, idx)
+                local lx, ly, lz = nil, nil, nil
+                if type(x) == "number" then
+                    lx, ly, lz = call("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", "h,v3->v3", veh, x, y, z)
+                end
+                if type(lx) == "number" and type(ly) == "number" and type(lz) == "number" then
+                    table.insert(out, string.format("%s#%d %.2f %.2f %.2f", name, idx, lx, ly, lz))
+                else
+                    table.insert(out, string.format("%s#%d ?", name, idx))
+                end
+            end
+        end
+    end
+    local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
+    return "model " .. tostring(model) .. ": " .. (if #out > 0 then table.concat(out, "; ") else "no bone by these names")
+end
+
 -- While the cooler is carried: the trunk spot of the vehicle the player stands behind.
 function M.trunk_spot(ped: string): Spot?
     if not entity or not carried then return nil end
