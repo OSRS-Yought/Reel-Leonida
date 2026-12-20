@@ -1345,6 +1345,8 @@ local store_walk: { ped: string, x: number, y: number, z: number, h: number, t: 
 local ROD_WEAPON = 0xF71EAF88            -- weapon_sports_fishingrod
 local ROD_MODEL = "w_sports_fishingrod_01"
 local rod_mode = 0
+local ROD_HASHES = { 0xCCCA787D, ROD_WEAPON }
+local rod_try = 0
 local rod_prop: string? = nil
 
 local function rod_begin(ped: string, x: number, y: number, z: number)
@@ -1352,11 +1354,21 @@ local function rod_begin(ped: string, x: number, y: number, z: number)
     -- blocks the character, so only the player's own rod is tried now.
     rod_mode = 1
     if rod_mode == 1 then
-        local okh, has = pcall(vise.native.call, "WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, ROD_WEAPON, 0, false)
-        log("reach rod: has rod -> " .. tostring(okh) .. " " .. tostring(has))
-        local ok, err = pcall(vise.native.call, "WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->",
-            ped, ROD_WEAPON, true, 0, false, false, 4)
-        log("reach rod: equip own rod -> " .. tostring(ok) .. " " .. tostring(err))
+        -- Seen in game: with the rod in hand, "has weapon" by the weapon name's hash says no
+        -- and equipping by it does nothing. VISE's notes list a second name for the rod, the
+        -- catalog item weaponspec_sports_fishingrod_default. Each store tries the next hash.
+        local have, cur = pcall(vise.native.call, "WEAPON::GET_CURRENT_PED_WEAPON_ENTITY_INDEX", "h,i32->h", ped, 0)
+        local out = have and type(cur) == "string" and vise.native.handle_valid(cur)
+        rod_try = rod_try % #ROD_HASHES + 1
+        local hash = ROD_HASHES[rod_try]
+        local okh, has = pcall(vise.native.call, "WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, hash, 0, false)
+        local ok, err = true, nil
+        if not out then
+            ok, err = pcall(vise.native.call, "WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->",
+                ped, hash, true, 0, false, false, 4)
+        end
+        log(string.format("reach rod: already out %s, hash 0x%08X, has %s %s, equip %s %s", tostring(out), hash,
+            tostring(okh), tostring(has), tostring(ok), tostring(err)))
         say("Store with your own rod in hand")
     else
         local ok, r = pcall(vise.native.call, "VISE::_CREATE_OBJECT", "u64,v3,b->i32", vise.mm3_64(ROD_MODEL), x, y, z, true)
