@@ -252,6 +252,7 @@ function M.trunk_place(veh: string): (Place?, string)
 end
 
 local RAY_REACH = 5.0
+local GATE_DOWN = 0.5   -- how far open (0..1) a tailgate counts as down
 local UNSEEN_BELOW = 6.0
 local lock_seen: any = nil
 
@@ -305,6 +306,14 @@ local function behind(ped: string): (Spot?, string?)
     if lock ~= lock_seen then
         lock_seen = lock
         vise.log("[reel] research: door lock status of the vehicle ahead: " .. tostring(lock))
+    end
+    -- An open bed takes the cooler only over a lowered tailgate, which the player lowers with the
+    -- game's own OPEN; the mod leaves the gate as it finds it (Yought, 2026-12-20).
+    if not place.hide then
+        local gate = call("VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO", "h,i32->f32", veh, 5)
+        if type(gate) == "number" and gate < GATE_DOWN then
+            return nil, string.format("the tailgate is up (open %.2f)", gate)
+        end
     end
     if place.hide and (lock == 2 or lock == 3 or lock == 4 or lock == 7 or lock == 10) then
         return nil, "this vehicle is locked (status " .. tostring(lock) .. ")"
@@ -364,7 +373,9 @@ end
 -- The storage lid (door 5 at whichever end it is: seen in game on a front trunk) opened or shut, and the
 -- player turned to face the way the vehicle faces.
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
-    if open then
+    if spot.hide == false then
+        -- a tailgate is the player's to lower and raise
+    elseif open then
         call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, 5, false, false)
     else
         call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, 5, false)
