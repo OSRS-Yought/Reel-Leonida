@@ -702,7 +702,7 @@ local function send_pose(a: number, v: { number })
     for slot = 0, SLOTS - 1 do
         local d = (if add then add[slot] else nil) or { 0, 0, 0, 0, 0, 0 }
         local m = if ONE_HAND[a] and slot == 0 then -1 else 1
-        vise.events.emit(EV_POSE, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", a, slot,
+        vise.events.emit(EV_POSE, string.format("0x%08X %d %.3f %.3f %.3f %.0f %.0f %.0f", a, slot,
             m * v[1] + d[1], v[2] + d[2], v[3] + d[3], v[4] + d[4], m * v[5] + d[5], m * v[6] + d[6]))
     end
 end
@@ -1308,39 +1308,40 @@ end
 -- fish bone go to the log in player-local coordinates ("sw" lines), then the fish is deleted
 -- and the next entry starts. Sway and the watcher are off during the sweep, so the dump is the
 -- hold itself. Stand still on open, flat ground with empty hands. End again stops it.
+-- Poses: sweep 2 values (project files hold-sweep/fits-sweep1.csv), worked out from sweep 1.
 -- Holds: Yought's picks from the hold-mapper sheets (2026-12-19/20), unnudged; tucks on the
 -- gopher tortoise hold with the snapper's turn; then the alternative holds to compare.
 local TUCK = { 0, 0, 0, -59, -54, 26 }
 local SWEEP: { { any } } = {
-    { "Rock sea bass", 0x42C055F4 }, -- blue jay
-    { "Striped bass", 0x44B16C54 }, -- barn owl
-    { "Bluegill", 0x2ACBC2B7 }, -- sanderling
-    { "Koi carp", 0x44B16C54 },
-    { "Channel catfish", 0x44B16C54 },
-    { "Lake chubsucker", 0x2ACBC2B7 },
-    { "Frankenfish", 0x4815950F }, -- monk parakeet
-    { "Tiger grouper", 0x44B16C54 },
-    { "Bluestriped grunt", 0x2ACBC2B7 },
-    { "Atlantic thread herring", 0x0962D042 }, -- leopard frog
-    { "Stoplight parrotfish", 0xC758F6C8 }, -- rock pigeon
-    { "Redfin pickerel", 0x2ACBC2B7 },
-    { "Yellowtail snapper", 0x4815950F },
-    { "Snook", 0x2D59FEF2 }, -- muskrat
-    { "Redbreast sunfish", 0x0962D042 },
-    { "Largemouth bass", 0xC758F6C8 },
-    { "Atlantic Spanish mackerel", 0x25E20C4C }, -- killdeer
-    { "Atlantic Spanish mackerel", 0xF0B34B1B }, -- iguana (accepted earlier)
-    { "Saltwater fish", 0x98FCBFD7, TUCK }, -- gopher tortoise tuck
-    { "Black grouper", 0x98FCBFD7, TUCK },
-    { "Hogfish", 0x98FCBFD7, TUCK },
-    { "Red lionfish", 0x98FCBFD7, TUCK },
-    { "Atlantic spadefish", 0x98FCBFD7, TUCK },
-    { "Bluegill", 0x0962D042 }, -- alternatives from here on
-    { "Tiger grouper", 0xC758F6C8 },
-    { "Snook", 0x4815950F },
-    { "Striped bass", 0x98FCBFD7, TUCK },
+    { "Rock sea bass", 0x42C055F4, { -0.01, -0.01, 0.005, 45, 0, 10 } }, -- blue jay
+    { "Striped bass", 0x44B16C54, { 0.002, -0.03, -0.03, 0, 0, 0 } }, -- barn owl
+    { "Bluegill", 0x2ACBC2B7, { 0, 0, 0, 25, 0, 0 } }, -- sanderling
+    { "Koi carp", 0x44B16C54, { 0, 0, 0, 0, 0, 0 } },
+    { "Channel catfish", 0x44B16C54, { 0.002, 0.002, -0.055, 0, 0, 0 } },
+    { "Lake chubsucker", 0x2ACBC2B7, { 0, 0, 0, 0, 0, 0 } },
+    { "Frankenfish", 0x4815950F, { 0, 0, 0, 0, 0, 0 } }, -- monk parakeet
+    { "Tiger grouper", 0x44B16C54, { 0.002, 0.002, -0.005, 0, 0, 0 } },
+    { "Bluestriped grunt", 0x2ACBC2B7, { 0, 0, 0, 30, 0, 10 } },
+    { "Atlantic thread herring", 0x0962D042, { 0, 0, 0, 0, 0, 0 } }, -- leopard frog
+    { "Stoplight parrotfish", 0xC758F6C8, { -0.005, 0.005, 0, 0, 0, 0 } }, -- rock pigeon
+    { "Redfin pickerel", 0x2ACBC2B7, { 0, 0, 0, 0, 0, 0 } },
+    { "Yellowtail snapper", 0x4815950F, { 0, 0, 0, 0, 0, 0 } },
+    -- dropped after sweep 1 (hang hold, nose down): { "Snook", 0x2D59FEF2 }, -- muskrat
+    { "Redbreast sunfish", 0x0962D042, { 0, 0, 0, 0, 0, 0 } },
+    { "Largemouth bass", 0xC758F6C8, { 0, 0, 0, 0, 0, 0 } },
+    { "Atlantic Spanish mackerel", 0x25E20C4C, { 0, 0, 0, 20, 0, 0 } }, -- killdeer
+    -- dropped after sweep 1 (hang hold, nose down): { "Atlantic Spanish mackerel", 0xF0B34B1B }, -- iguana (accepted earlier)
+    { "Saltwater fish", 0x98FCBFD7, { 0.002, -0.003, 0.005, -59, -54, 26 } }, -- gopher tortoise tuck
+    { "Black grouper", 0x98FCBFD7, { -0.003, 0, 0.002, -59, -54, 26 } },
+    { "Hogfish", 0x98FCBFD7, { -0.015, 0, -0.013, -59, -54, 26 } },
+    { "Red lionfish", 0x98FCBFD7, { -0.015, 0.007, -0.025, -59, -54, 26 } },
+    { "Atlantic spadefish", 0x98FCBFD7, { 0, 0, 0, -59, -54, 26 } },
+    { "Bluegill", 0x0962D042, { 0.002, -0.005, 0.02, 0, 0, 0 } }, -- alternatives from here on
+    { "Tiger grouper", 0xC758F6C8, { 0.002, -0.02, -0.025, 0, 0, 0 } },
+    { "Snook", 0x4815950F, { 0, 0, 0, 0, 0, 0 } },
+    { "Striped bass", 0x98FCBFD7, { 0, 0.01, 0.005, -59, -54, 26 } },
 }
-local SWEEP_SETTLE = 2.5
+local SWEEP_SETTLE = 4.0 -- 2.5 s caught two entries before the hands had settled
 type Sweep = { i: number, e: string?, t: number, stage: string, asks: number, held_t: number }
 local sweep: Sweep? = nil
 
@@ -1371,7 +1372,7 @@ local function sweep_dump(entry: { any }, e: string, ped: string)
         end
     end
     local v = best_carry(e)
-    local head = string.format("%d/%d %s %s carry 0x%08X %s set 0x%08X pose %.2f %.2f %.2f %d %d %d len %.3f", (sweep :: Sweep).i, #SWEEP,
+    local head = string.format("%d/%d %s %s carry 0x%08X %s set 0x%08X pose %.3f %.3f %.3f %d %d %d len %.3f", (sweep :: Sweep).i, #SWEEP,
         tostring(sweep_model(entry[1])), entry[1], entry[2], carry_name(entry[2]), a or 0,
         pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], len)
     table.insert(out_lines, "sw begin " .. head .. string.format(" game_pick %s", if v then string.format("0x%08X", v) else "?"))
@@ -1460,6 +1461,10 @@ local function sweep_tick(dt: number)
     if not ped then return end
     if s.stage == "next" then
         if #out_lines > 0 then return end -- let the last dump reach the log first
+        -- The deleted fish can count as carried for a moment (sweep 1: the next fish
+        -- "never reached the hand (hands full)"): wait for empty hands, 3 s at most.
+        local still = select(2, pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped))
+        if valid(still) and s.t < 3.0 then return end
         s.i += 1
         if s.i > #SWEEP then
             sweep = nil
