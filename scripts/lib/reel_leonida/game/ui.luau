@@ -111,7 +111,7 @@ M.ON_X_STORAGE = { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA }
 -- showed from its front only, in game 2026-12-20). In the prompt table its conditions are
 -- those of entry 0x9816E5D3 (a "Stow" line, same button and press) plus two of one kind
 -- (type 0xD0BEDCFA) that only the trunk entries have: read as the side rule. Same action,
--- so still X. To try in game.
+-- so still X. TRIED 2026-12-20: no line showed at all with it. Kept as a record.
 M.ON_X_ANY_SIDE = { 0x04, 0x9816E5D3, 0x60, 0xD84800EA }
 
 local entity_prompts: { [number]: boolean } = {}

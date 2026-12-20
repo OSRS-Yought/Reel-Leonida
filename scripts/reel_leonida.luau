@@ -422,9 +422,8 @@ local function prompt_cooler()
     if not h then return end
     if not cooler_locked then pick_prompt = Ui.prompt_on(h, "PICK UP") end
     store_text = storage_text()
-    store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_ANY_SIDE)
-    if not store_prompt then store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_STORAGE) end
-    log("cooler storage prompt " .. tostring(store_prompt))
+    -- Ui.ON_X_ANY_SIDE made no line at all (in game 2026-12-20), so the trunk entry stays.
+    store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_STORAGE)
     if not store_prompt then log("the cooler's STORAGE prompt was not made") end
 end
 
