@@ -679,6 +679,15 @@ local function card_tick(dt: number)
             fresh = { level = market:demand(point.id, "fresh", day), amount = Sell.quote(catch, market, point, day, "fresh").total },
         })
         if card_shown[point.id] == title .. desc then continue end
+        -- A card that was already looked at kept its old words when new ones were written
+        -- over them (Anakala Sam's, 2026-12-20). So the old words are taken away first and
+        -- the new ones written on the next pass.
+        if card_shown[point.id] ~= nil and card_shown[point.id] ~= "" then
+            Ui.label_clear(card.desc)
+            for _, key in card.names do Ui.label_clear(key) end
+            card_shown[point.id] = ""
+            continue
+        end
         local ok = Ui.label_set(card.desc, desc)
         for _, key in card.names do ok = Ui.label_set(key, title) and ok end
         card_shown[point.id] = title .. desc
