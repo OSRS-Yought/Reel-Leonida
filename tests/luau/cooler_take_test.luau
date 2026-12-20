@@ -55,3 +55,13 @@ check(Take.tick(0.3) == nil and #log == 1, "standing still, not yet")
 Take.tick(0.2)
 check(log[2] == "clear" and log[3] == "settle", "standing still counts as arrived")
 Take.cancel()
+
+-- a player on the cooler's other side: the cooler is turned to them, the spot is on their side
+log = {}
+pos[PED] = { 0, -3, 1 }
+check(Take.begin(PED, BOX), "begin from behind the cooler")
+check(log[1] == "face" and log[2] == "walk 0.00 -0.52", "the cooler turns, the walk goes to the player's side: " .. table.concat(log, " | "))
+-- stuck far from the spot: no jump onto it
+local stuck
+for _ = 1, 60 do stuck = Take.tick(0.1) or stuck end
+check(stuck == "failed" and not Take.busy() and not table.find(log, "settle"), "no jump onto a spot that was never reached")

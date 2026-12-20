@@ -76,3 +76,12 @@ check(Store.tick(0.3) == nil and #log == 1, "standing still, not yet")
 Store.tick(0.2)
 check(log[2] == "clear" and log[3] == "settle", "standing still counts as arrived: " .. table.concat(log, " | "))
 Store.cancel()
+
+-- a player in front of the cooler: the cooler is turned so its back is to them
+log = {}
+exists[FISH] = true
+pos[PED] = { 0, 3, 1 }
+check(Store.begin(PED, BOX, FISH), "begin from in front of the cooler")
+check(log[1] == "face 3.14" or log[1] == "face -3.14", "the cooler is turned: " .. table.concat(log, " | "))
+check(log[2] == "walk 0.12 0.72", "and the walk goes to the player's side: " .. tostring(log[2]))
+Store.cancel()

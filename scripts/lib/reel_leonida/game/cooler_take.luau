@@ -27,6 +27,8 @@ local WALK_FOR = 5.0                  -- seconds of walking before settling anyw
 -- which left the character standing the whole five seconds (in game 2026-12-19). Standing
 -- still this long on the way counts as arrived.
 local STILL_FOR, STILL_STEP = 0.4, 0.02
+local FACING = 0.7                    -- cosine: the cooler is left as it stands within about 45 degrees
+local SNAP = 1.0                      -- never moved onto the spot from further away than this
 local HAND_IN = 0.8                   -- the hand is at its lowest in the cooler
 local STOP_AT = 1.6                   -- lid shut; before the drink is lifted
 local NO_ONE = string.rep("\0", 16)
@@ -68,6 +70,20 @@ function M.begin(ped: string, cooler: string): boolean
     local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", cooler)
     if type(px) ~= "number" or type(bx) ~= "number" or type(fx) ~= "number" then return false end
     if math.sqrt((bx - px) ^ 2 + (by - py) ^ 2) > REACH then return false end
+    -- The standing spot is on one side of the cooler (its front), and that side can be
+    -- off a pier's edge or against a wall: the walk then took the character round the
+    -- cooler and into the water (in game 2026-12-19). The player's own side is ground
+    -- they can stand on, so a cooler that shows them another side is turned to them.
+    local dx, dy = (px - bx) * 1, (py - by) * 1
+    local dn = math.sqrt(dx * dx + dy * dy)
+    if dn > 0.3 then
+        dx, dy = dx / dn, dy / dn
+        local fn = math.sqrt(fx * fx + fy * fy)
+        if fn < 1e-6 or (fx * dx + fy * dy) / fn < FACING then
+            fx, fy = dx, dy
+            call("ENTITY::SET_ENTITY_HEADING", "h,f32->", cooler, math.atan2(-fx, fy))
+        end
+    end
     local sx, sy, heading = M.spot(bx, by, fx, fy)
     call("TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
         ped, sx, sy, pz, 1.0, NO_ONE, "0x0000000000000000", 786603, -1.0)
@@ -104,6 +120,10 @@ function M.tick(dt: number): string?
         end
         if d > NEAR and r.t < WALK_FOR and r.still < STILL_FOR then return nil end
         call("TASK::CLEAR_PED_TASKS", "h,b->", r.ped, true)
+        if d > SNAP then
+            run = nil
+            return "failed"
+        end
         call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.ped, r.x, r.y, r.z, false, false, false, 0.0)
         call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.ped, r.heading)
         Guard.try("anim.play", vise.anim.play, r.ped, DICT, CLIP_PERSON, BLEND)

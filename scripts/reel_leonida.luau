@@ -183,7 +183,7 @@ local function hand_tick(dt: number)
         if not store_fish(se, "stored by hand") then forget(se) end
     elseif stored == "failed" then
         storing_entry = nil
-        log("storing: the fish or the cooler went away")
+        log("storing: could not get to the cooler, or the fish or the cooler went away")
     elseif stored == "done" then
         storing_entry = nil
     end
