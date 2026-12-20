@@ -58,4 +58,20 @@ function M.commit(cooler: any, market: any, mods: { salt: number, fresh: number 
     return q.total, nil
 end
 
+-- Sells the one fish at cooler slot `index`, at what it fetches as the next fish sold.
+-- Returns the amount paid and the fish, or nil and "empty" or "wallet".
+function M.commit_one(cooler: any, market: any, mods: { salt: number, fresh: number }, day: number,
+    pay: (amount: number) -> number?, index: number): (number?, any)
+    local fish = cooler:list()[index]
+    if not fish then return nil, "empty" end
+    local water = M.water_of(fish.species)
+    local rate = if water == "fresh" then mods.fresh else mods.salt
+    local price = Price.quote(fish, Species.by_model[fish.species], rate, market:multiplier(fish.species, water, day))
+    local ok, answer = pcall(pay, price)
+    if not ok or answer == nil then return nil, "wallet" end
+    cooler:remove(index)
+    market:sold(water)
+    return price, fish
+end
+
 return M

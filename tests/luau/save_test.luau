@@ -64,3 +64,15 @@ local odd = Save.empty()
 table.insert(odd.cooler.fish, fish("bad|name\nwith breaks", 20))
 local odd_back = Save.decode(Save.encode(odd))
 check(odd_back ~= nil and #odd_back.cooler.fish == 1 and odd_back.cooler.fish[1].oz == 20, "a field with separators in it still loads")
+
+-- the player's record per species
+local rec = Save.empty()
+rec.tally = { [longest] = { caught = 7, sold = 3 }, crf_a = { caught = 1, sold = 0 } }
+local rec_text = Save.encode(rec)
+check(string.find(rec_text, "\nT|crf_a|1|0\nT|" .. longest .. "|7|3\n", 1, true) ~= nil, "tally lines are written in name order")
+local rec_back = Save.decode(rec_text)
+check(rec_back.tally[longest].caught == 7 and rec_back.tally[longest].sold == 3 and rec_back.tally.crf_a.caught == 1, "and come back")
+check(next(Save.decode("RL|1\nC|12\n").tally) == nil, "a save from before the tally loads with an empty one")
+check(select(2, Save.decode("RL|1\nC|12\nT|crf_a|x|1\n")) == "bad_line 3", "a tally count that is not a number")
+for _, s in Species.list do big.tally[s.model] = { caught = 99999, sold = 99999 } end
+check(#Save.encode(big) < 4096, "a full cooler plus every species' record fits in 4,096 bytes (" .. #Save.encode(big) .. ")")

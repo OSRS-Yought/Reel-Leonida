@@ -59,3 +59,14 @@ check(market:trend("salt") == -1, "and counts as saltwater")
 cooler, market = setup({ fish(P, 257) })
 paid, why = Sell.commit(cooler, market, EVEN, day, function() error("boom") end)
 check(paid == nil and why == "wallet" and cooler:count() == 1, "a pay that fails outright sells nothing")
+
+-- one fish from the list
+cooler, market = setup({ fish(P, 257), fish(BASS, 48), fish(P, 257) })
+local one, sold_fish = Sell.commit_one(cooler, market, EVEN, day, function(a) return a end, 3)
+check(one == 233 and sold_fish.species == P and cooler:count() == 2 and cooler:list()[2].species == BASS,
+    "one fish sells at the first-fish price and the others stay in order")
+check(market:trend("salt") == -1 and market:trend("fresh") == 0, "and moves only its own market")
+one, why = Sell.commit_one(cooler, market, EVEN, day, function(a) return a end, 9)
+check(one == nil and why == "empty" and cooler:count() == 2, "a slot with no fish sells nothing")
+one, why = Sell.commit_one(cooler, market, EVEN, day, function() return nil end, 1)
+check(one == nil and why == "wallet" and cooler:count() == 2, "a refused payment keeps the fish")

@@ -9,6 +9,7 @@
 --   F|species|oz|g|size class|lure|x|y|z|day|hour|unix     one fish (g = game, e = estimated)
 --   M|4012                       the market's last day
 --   m|salt|850                   a water category's multiplier x 1000
+--   T|species|caught|sold        the player's record for one species (fish weighed, fish sold)
 --
 -- A line that starts with a letter this version does not know is kept and written back
 -- unchanged, so an older build does not destroy what a newer build of the same version
@@ -32,6 +33,7 @@ function M.empty(): any
         version = M.VERSION,
         cooler = { capacity = Tuning.COOLER_CAPACITY, fish = {} },
         market = { last_day = 0, mult = {} },
+        tally = {},   -- [species] = { caught = n, sold = n }
     }
 end
 
@@ -59,6 +61,13 @@ function M.encode(state: any): string
     for _, water in WATERS do
         local v = state.market.mult[water]
         if v ~= nil then table.insert(lines, "m|" .. water .. "|" .. whole(math.floor(v * 1000 + 0.5))) end
+    end
+    local species = {}
+    for name in state.tally or {} do table.insert(species, name) end
+    table.sort(species)
+    for _, name in species do
+        local t = state.tally[name]
+        table.insert(lines, table.concat({ "T", clean(name), whole(t.caught or 0), whole(t.sold or 0) }, "|"))
     end
     for _, raw in state.extra or {} do table.insert(lines, raw) end
     return table.concat(lines, "\n") .. "\n"
@@ -128,6 +137,10 @@ function M.decode(text: any): (any?, string?)
                 local thousandths = int(f[3])
                 if thousandths == nil or (f[2] ~= "salt" and f[2] ~= "fresh") then return nil, bad end
                 state.market.mult[f[2]] = thousandths / 1000
+            elseif kind == "T" then
+                local caught, sold = int(f[3]), int(f[4])
+                if f[2] == nil or f[2] == "" or caught == nil or sold == nil or caught < 0 or sold < 0 then return nil, bad end
+                state.tally[f[2]] = { caught = caught, sold = sold }
             elseif string.match(line, "^%a") then
                 table.insert(extra, line)   -- something a later build wrote: keep it as it is
             else

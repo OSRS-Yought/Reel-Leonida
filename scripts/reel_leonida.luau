@@ -23,6 +23,10 @@ local Fish = require("reel_leonida/inventory/fish")
 local Cooler = require("reel_leonida/inventory/cooler")
 local Market = require("reel_leonida/economy/market")
 local Price = require("reel_leonida/economy/price")
+local Sell = require("reel_leonida/economy/sell")
+local SellPoints = require("reel_leonida/data/sell_points")
+local Buyers = require("reel_leonida/game/buyers")
+local SellScreen = require("reel_leonida/ui/sell_screen")
 local Save = require("reel_leonida/persist/save")
 local Store = require("reel_leonida/persist/store")
 local CatchCard = require("reel_leonida/ui/catch_card")
@@ -42,6 +46,8 @@ for _, s in Species.list do table.insert(pool, s.model) end
 local store = Store.new()
 local cooler = Cooler.new(Tuning.COOLER_CAPACITY)
 local market = Market.new(nil, pool)
+local tally: { [string]: { caught: number, sold: number } } = {}   -- the player's record per species
+local counted_fish: string? = nil   -- the held fish already counted as caught
 local flow: any = nil
 local loaded = false          -- a save (or "no save yet") has been read
 local view: any = nil         -- what the catch card shows; nil for nothing
@@ -94,6 +100,7 @@ local function save()
         version = Save.VERSION,
         cooler = { capacity = cooler.capacity, fish = cooler:list() },
         market = market:state(),
+        tally = tally,
     })
     if ok then log("saved mode=" .. store:mode()) else log("not saved: " .. tostring(why)) end
 end
@@ -272,6 +279,15 @@ local function make_flow(snapshot: any?)
             if v == nil then
                 log("no fish in hand")
             elseif v.weight then
+                -- the record: every fish landed and weighed counts once, kept or not
+                local held = flow and flow.held
+                local row = flow and flow.model and Species.by_id[flow.model]
+                if held and row and held ~= counted_fish then
+                    counted_fish = held
+                    local t = tally[row.model] or { caught = 0, sold = 0 }
+                    t.caught += 1
+                    tally[row.model] = t
+                end
                 log(string.format("weighed %s %s source=%s", v.species_name, Fish.oz_text(v.weight.weight_oz), v.weight.source))
             else
                 log(string.format("held %s %s", v.species_name, tostring(flow and flow.model)))
@@ -290,6 +306,7 @@ make_flow(nil)
 local function take_state(state: any)
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
     market = Market.new(state.market, pool)
+    tally = state.tally or {}
     loaded = true
     make_flow(if flow then flow:snapshot() else nil)
     log(string.format("loaded mode=%s cooler=%d/%d%s", store:mode(), cooler:count(), cooler.capacity,
@@ -479,6 +496,116 @@ local function cooler_tick(dt: number)
     end
 end
 
+-- ---------------------------------------------------------------- selling
+
+local buyers = Buyers.new(SellPoints.list, {
+    focus = Ui.focus_target, model = World.model, pos = World.player_pos,
+    row_add = Ui.row_add, row_pressed = Ui.row_pressed, row_remove = Ui.row_remove,
+})
+local sell_point: any = nil
+local sell_rows: { any } = {}
+local open_sell: (point: any) -> ()
+
+local function is_top(point: any, water: string): boolean
+    return Market.top_buyer(day, water :: any, SellPoints.ids()) == point.id
+end
+
+-- What this buyer pays per water today: their own rate, more where they are the day's
+-- top buyer.
+local function mods_for(point: any): { salt: number, fresh: number }
+    local function rate(water: string): number
+        return point.buyer_mod * (if is_top(point, water) then Tuning.TOP_BONUS else 1)
+    end
+    return { salt = rate("salt"), fresh = rate("fresh") }
+end
+
+local function count_sold(fish: { any })
+    for _, f in fish do
+        local t = tally[f.species] or { caught = 0, sold = 0 }
+        t.sold += 1
+        tally[f.species] = t
+    end
+end
+
+-- Sells everything the quote lists (one water with `only`). True when money changed hands.
+local function sell_all(point: any, only: string?, why: string): boolean
+    local q = Sell.quote(cooler, market, mods_for(point), day, only :: any)
+    local sold = {}
+    for _, line in q.lines do table.insert(sold, line.fish) end
+    local paid, err = Sell.commit(cooler, market, mods_for(point), day, World.pay, only :: any)
+    if not paid then
+        if err ~= "empty" then log("no sale at " .. point.id .. ": " .. tostring(err)) end
+        return false
+    end
+    count_sold(sold)
+    log(string.format("sold n=%d total=%d at=%s (%s)", #sold, paid, point.id, why))
+    save()
+    return true
+end
+
+local function on_sell_pick(row: number)
+    local r, point = sell_rows[row], sell_point
+    log(string.format("sell pick row=%d kind=%s", row, tostring(r and r.kind)))
+    list_mode = nil   -- a pick closes the list; it is opened again where it should stay
+    if not r or not point then return end
+    if r.kind == "all" then
+        sell_all(point, nil, "sell all")
+    elseif r.kind == "fish" then
+        local paid, fish = Sell.commit_one(cooler, market, mods_for(point), day, World.pay, r.index)
+        if paid then
+            count_sold({ fish })
+            log(string.format("sold n=1 total=%d at=%s (one fish)", paid, point.id))
+            save()
+        else
+            log("no sale at " .. point.id .. ": " .. tostring(fish))
+        end
+        if cooler:count() > 0 then open_sell(point) end
+    end
+end
+
+-- The SELL FISH press. A buyer paying the day's top price for a water takes every fish of
+-- that water at once, as the game's own buyers do with goods at HIGHEST; the list opens
+-- for what is left.
+open_sell = function(point: any)
+    close_list()
+    sell_point = point
+    for _, water in { "salt", "fresh" } do
+        if is_top(point, water) then sell_all(point, water, "top price, " .. water) end
+    end
+    if cooler:count() == 0 then return end
+    local demand = {
+        salt = if is_top(point, "salt") then "HIGHEST" else market:demand("salt"),
+        fresh = if is_top(point, "fresh") then "HIGHEST" else market:demand("fresh"),
+    }
+    sell_rows = SellScreen.rows(Sell.quote(cooler, market, mods_for(point), day), demand)
+    if Ui.list_open(sell_rows, on_sell_pick, function()
+        list_mode = nil
+        log("sell list closed")
+    end) then
+        list_mode = "sell"
+        log(string.format("sell list open at=%s rows=%d", point.id, #sell_rows))
+    else
+        -- the game would not lend the list: sell the lot rather than nothing
+        log("sell list did not open")
+        sell_all(point, nil, "no list")
+    end
+end
+
+local function sell_tick(dt: number)
+    if not loaded then return end
+    local point = buyers:tick(dt, ped, in_mission)
+    if point then
+        log("SELL FISH pressed at " .. point.id)
+        if cooler:count() == 0 then
+            log("nothing to sell")
+        elseif not World.wallet_ready() then
+            log("no sale: the wallet call is not available")
+        else
+            open_sell(point)
+        end
+    end
+end
+
 -- ---------------------------------------------------------------- fish-tap is required
 
 local function plugin_tick()
@@ -556,11 +683,13 @@ vise.on_tick(function(dt: number)
 
     hand_tick(dt)
     cooler_tick(dt)
+    sell_tick(dt)
 end)
 
 vise.on_unload(function()
     Ui.close_all()
     -- the fish in the hand is not in the save: back into the cooler when there is room
+    buyers:cleanup()
     CoolerStore.cancel()
     CoolerTake.cancel()
     for i = #out, 1, -1 do
