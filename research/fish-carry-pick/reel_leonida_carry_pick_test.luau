@@ -1456,7 +1456,10 @@ vise.on_tick(function(dt: number)
                 local dx, dy = bx - px, by - py
                 local d = math.sqrt(dx * dx + dy * dy)
                 if d > 0.05 and d < 3.0 then
-                    reach_h = math.deg(math.atan2(-dx, dy))
+                    -- Seen in game: with the plain heading toward the cooler the character plays the
+                    -- clip facing AWAY from it, so turn half a circle (cause not yet known: the
+                    -- clip's own facing, or the heading convention; the log's fwd lines will say).
+                    reach_h = (math.deg(math.atan2(-dx, dy)) + 180) % 360
                     pcall(vise.native.call, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", ped,
                         bx - dx / d * STORE_AT, by - dy / d * STORE_AT, pz, false, false, false, 0.0)
                     pcall(vise.native.call, "ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, reach_h)
