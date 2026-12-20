@@ -252,7 +252,8 @@ function M.trunk_place(veh: string): (Place?, string)
 end
 
 local FIND_FLAGS = { 71, 70, 127, 100359, 7, 6, 4, 2, 0, 65535 }
-local found_with: number? = nil
+local found_with: string? = nil
+local FIND_REACH = 7.0
 
 local function behind(ped: string): (Spot?, string?)
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
@@ -261,16 +262,27 @@ local function behind(ped: string): (Spot?, string?)
     -- player" beside parked and traffic cars). The other values are tried in turn; the one that
     -- answers is logged so the list can be cut down.
     local veh: any = nil
-    for _, flags in FIND_FLAGS do
-        local ok, found = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", px, py, pz, LOAD_REACH, 0, flags)
-        if ok and valid(found) then
-            veh = found
-            if flags ~= found_with then
-                found_with = flags
-                vise.log("[reel] research: closest vehicle answered with search flags " .. tostring(flags))
+    local how = ""
+    for _, name in { "VEHICLE::GET_CLOSEST_VEHICLE", "VEHICLE::GET_RANDOM_VEHICLE_IN_SPHERE" } do
+        for _, flags in FIND_FLAGS do
+            local ok, found = pcall(vise.native.call, name, "v3,f32,u64,i32->h", px, py, pz, FIND_REACH, 0, flags)
+            if ok and valid(found) then
+                veh, how = found, name .. " flags " .. tostring(flags)
+                break
             end
-            break
         end
+        if veh then break end
+    end
+    if not veh then
+        -- the entity the game's own prompt is on (the trunk's OPEN, a door's ENTER)
+        local ok, found = pcall(vise.native.call, "PLAYER::_GET_PROMPT_TARGET_ENTITY", "->h")
+        if ok and valid(found) and call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", found) == true then
+            veh, how = found, "the game's prompt target"
+        end
+    end
+    if veh and how ~= found_with then
+        found_with = how
+        vise.log("[reel] research: vehicle found by " .. how)
     end
     if not veh then return nil, "no vehicle near the player" end
     if call("PED::IS_PED_ON_SPECIFIC_VEHICLE", "h,h->b", ped, veh) == true then return nil, nil end   -- a deck: see fasten
