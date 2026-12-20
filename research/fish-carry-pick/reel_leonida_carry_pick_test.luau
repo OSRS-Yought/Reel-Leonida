@@ -23,6 +23,7 @@
 --        subtitle line: it should name the current choice).
 -- Num 0: mark the current fish as looking wrong (review pass; goes to the log).
 -- Num 7: remove what this test made.
+-- End: hold sweep (every hold in SWEEP, hands-free, bones to the log as "sw" lines); End again stops.
 -- The choice is shown on the subtitle line. Log lines start with [reel-pick].
 
 local NpcDirector = require("npc_director")
@@ -1299,6 +1300,223 @@ local function watch(dt: number)
     if not valid(f) or (not carrying and f ~= last_fish) then watch_fish = nil end
 end
 
+
+-- Hold sweep (End key, 2026-12-20): an unattended pass over the hold table, so no one has to
+-- spawn, pick up and describe each fish. For each entry: a dead fish of that species is made in
+-- front of the player, given that hold (and pose, if the entry has one) and handed over by
+-- script; once it has hung in the hand for SWEEP_SETTLE seconds, both hands' bones and every
+-- fish bone go to the log in player-local coordinates ("sw" lines), then the fish is deleted
+-- and the next entry starts. Sway and the watcher are off during the sweep, so the dump is the
+-- hold itself. Stand still on open, flat ground with empty hands. End again stops it.
+-- Holds: Yought's picks from the hold-mapper sheets (2026-12-19/20), unnudged; tucks on the
+-- gopher tortoise hold with the snapper's turn; then the alternative holds to compare.
+local TUCK = { 0, 0, 0, -59, -54, 26 }
+local SWEEP: { { any } } = {
+    { "Rock sea bass", 0x42C055F4 }, -- blue jay
+    { "Striped bass", 0x44B16C54 }, -- barn owl
+    { "Bluegill", 0x2ACBC2B7 }, -- sanderling
+    { "Koi carp", 0x44B16C54 },
+    { "Channel catfish", 0x44B16C54 },
+    { "Lake chubsucker", 0x2ACBC2B7 },
+    { "Frankenfish", 0x4815950F }, -- monk parakeet
+    { "Tiger grouper", 0x44B16C54 },
+    { "Bluestriped grunt", 0x2ACBC2B7 },
+    { "Atlantic thread herring", 0x0962D042 }, -- leopard frog
+    { "Stoplight parrotfish", 0xC758F6C8 }, -- rock pigeon
+    { "Redfin pickerel", 0x2ACBC2B7 },
+    { "Yellowtail snapper", 0x4815950F },
+    { "Snook", 0x2D59FEF2 }, -- muskrat
+    { "Redbreast sunfish", 0x0962D042 },
+    { "Largemouth bass", 0xC758F6C8 },
+    { "Atlantic Spanish mackerel", 0x25E20C4C }, -- killdeer
+    { "Atlantic Spanish mackerel", 0xF0B34B1B }, -- iguana (accepted earlier)
+    { "Saltwater fish", 0x98FCBFD7, TUCK }, -- gopher tortoise tuck
+    { "Black grouper", 0x98FCBFD7, TUCK },
+    { "Hogfish", 0x98FCBFD7, TUCK },
+    { "Red lionfish", 0x98FCBFD7, TUCK },
+    { "Atlantic spadefish", 0x98FCBFD7, TUCK },
+    { "Bluegill", 0x0962D042 }, -- alternatives from here on
+    { "Tiger grouper", 0xC758F6C8 },
+    { "Snook", 0x4815950F },
+    { "Striped bass", 0x98FCBFD7, TUCK },
+}
+local SWEEP_SETTLE = 2.5
+type Sweep = { i: number, e: string?, t: number, stage: string, asks: number, held_t: number }
+local sweep: Sweep? = nil
+
+local function sweep_model(name: string): string?
+    for _, f in FISHES do
+        if f[2] == name then return f[1] end
+    end
+    return nil
+end
+
+local function sweep_dump(entry: { any }, e: string, ped: string)
+    local a = ACTION[entry[2]]
+    local pose = entry[3] or { 0, 0, 0, 0, 0, 0 }
+    -- Length from the fish's bones (the two farthest apart), as the review pass measures it.
+    local pts: { { number } } = {}
+    local missing = 0
+    for i = 0, 120 do
+        local v = local_bone(e, ped, i)
+        if v then missing = 0; table.insert(pts, v) else
+            missing += 1
+            if missing >= 8 then break end
+        end
+    end
+    local len = 0
+    for i = 1, #pts do
+        for k = i + 1, #pts do
+            len = math.max(len, math.sqrt((pts[i][1] - pts[k][1]) ^ 2 + (pts[i][2] - pts[k][2]) ^ 2 + (pts[i][3] - pts[k][3]) ^ 2))
+        end
+    end
+    local v = best_carry(e)
+    local head = string.format("%d/%d %s %s carry 0x%08X %s set 0x%08X pose %.2f %.2f %.2f %d %d %d len %.3f", (sweep :: Sweep).i, #SWEEP,
+        tostring(sweep_model(entry[1])), entry[1], entry[2], carry_name(entry[2]), a or 0,
+        pose[1], pose[2], pose[3], pose[4], pose[5], pose[6], len)
+    table.insert(out_lines, "sw begin " .. head .. string.format(" game_pick %s", if v then string.format("0x%08X", v) else "?"))
+    local function rng(tag: string, ent: string, from: number, to: number)
+        local line, on_line = "", 0
+        for i = from, to do
+            local p = local_bone(ent, ped, i)
+            if p then
+                line ..= string.format(" %d:%.3f,%.3f,%.3f", i, p[1], p[2], p[3])
+                on_line += 1
+                if on_line == 8 then
+                    table.insert(out_lines, "sw " .. tag .. line)
+                    line, on_line = "", 0
+                end
+            end
+        end
+        if on_line > 0 then table.insert(out_lines, "sw " .. tag .. line) end
+    end
+    rng("L", ped, 119, 181)
+    rng("R", ped, 327, 389)
+    rng("fish", e, 0, 199)
+    local ok, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", e, true)
+    if ok and type(x) == "number" then
+        local o = to_model(ped, x, y, z)
+        if o then table.insert(out_lines, string.format("sw origin %.3f,%.3f,%.3f", o[1], o[2], o[3])) end
+    end
+    table.insert(out_lines, "sw end " .. head)
+end
+
+local function sweep_drop(s: Sweep)
+    if s.e and valid(s.e) then native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(s.e)) end
+    s.e = nil
+end
+
+local function sweep_start_entry(s: Sweep)
+    local ped = player()
+    local entry = SWEEP[s.i]
+    local model = sweep_model(entry[1])
+    if not ped or not model then
+        log("sweep: skipped " .. entry[1] .. (if model then " (no player)" else " (model unknown)"))
+        s.stage = "next"
+        return
+    end
+    local a = ACTION[entry[2]]
+    vise.events.emit(EV_POSE_RESET)
+    poses = {}
+    if a then
+        local pose = table.clone(entry[3] or { 0, 0, 0, 0, 0, 0 })
+        poses[a] = pose
+        send_pose(a, pose)
+    end
+    vise.events.emit(EV_CLEAR, "all")
+    vise.events.emit(EV_SET, string.format("%s 0x%08X", model, entry[2]))
+    native("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", entry[2], ped)
+    choice = carry_index(entry[2])
+    local ok_c, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local ok_f, fx, fy = native("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if not ok_c or type(x) ~= "number" then s.stage = "next" return end
+    if not ok_f or type(fx) ~= "number" then fx, fy = 0, 1 end
+    s.stage, s.t, s.asks, s.held_t = "spawning", 0, 0, 0
+    say(string.format("Sweep %d of %d: %s, %s", s.i, #SWEEP, entry[1], carry_name(entry[2])))
+    director:spawn_async({ model = model, x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false, search_radius = 3.0, timeout_ms = 8000 },
+        function(h: string?, err: string?)
+            if sweep ~= s then
+                if h and valid(h) then native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h)) end
+                return
+            end
+            if not h then
+                log("sweep: " .. entry[1] .. " did NOT appear: " .. tostring(err))
+                s.stage = "next"
+                return
+            end
+            table.insert(made, h)
+            for _, i in FLAGS do
+                native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", h, bit(i), true)
+            end
+            s.e, s.t, s.stage = h, 0, "dying"
+        end)
+end
+
+local function sweep_tick(dt: number)
+    local s = sweep
+    if not s then return end
+    s.t += dt
+    local ped = player()
+    if not ped then return end
+    if s.stage == "next" then
+        if #out_lines > 0 then return end -- let the last dump reach the log first
+        s.i += 1
+        if s.i > #SWEEP then
+            sweep = nil
+            vise.events.emit(EV_POSE_RESET)
+            vise.events.emit(EV_CLEAR, "all")
+            poses = {}
+            say("Sweep done: the numbers are in the log")
+            return
+        end
+        sweep_start_entry(s)
+    elseif s.stage == "dying" then
+        if s.t >= 1.0 and s.e then
+            native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", s.e, 0,
+                "0x0000000000000000", "0x0000000000000000", false, false)
+            s.stage, s.t = "dead", 0
+        end
+    elseif s.stage == "dead" then
+        -- Hand-over 2 s after death (the mod's timing), up to three asks 2.5 s apart.
+        local held = select(2, pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped))
+        if valid(held) and held == s.e then
+            s.stage, s.t = "held", 0
+        elseif s.t >= 2.0 + 2.5 * s.asks then
+            if s.asks >= 3 then
+                log("sweep: " .. SWEEP[s.i][1] .. " never reached the hand" .. (if valid(held) then " (hands full)" else ""))
+                sweep_drop(s)
+                s.stage = "next"
+            elseif s.e then
+                s.asks += 1
+                pcall(vise.native.call, "TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", s.e, SWEEP[s.i][2], ped, 0, 0)
+            end
+        end
+    elseif s.stage == "held" then
+        if s.t >= SWEEP_SETTLE and s.e then
+            sweep_dump(SWEEP[s.i], s.e, ped)
+            sweep_drop(s)
+            s.stage, s.t = "next", 0
+        end
+    elseif s.stage == "spawning" and s.t > 10 then
+        log("sweep: spawn timed out for " .. SWEEP[s.i][1])
+        s.stage = "next"
+    end
+end
+
+local function sweep_toggle()
+    if sweep then
+        sweep_drop(sweep)
+        sweep = nil
+        vise.events.emit(EV_POSE_RESET)
+        poses = {}
+        say("Sweep stopped")
+        return
+    end
+    sway_stop()
+    sweep = { i = 0, e = nil, t = 0, stage = "next", asks = 0, held_t = 0 }
+    log(string.format("sweep: start, %d entries", #SWEEP))
+end
+
 local function remove_all()
     for _, h in made do
         if valid(h) then native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h)) end
@@ -1315,7 +1533,7 @@ vise.on_tick(function(dt: number)
     local stored = CoolerStore.tick(dt)
     if stored then log("store: " .. stored) end
     CoolerProp.tick(dt, player())
-    pcall(watch, dt)
+    if sweep then pcall(sweep_tick, dt) else pcall(watch, dt) end
     for _ = 1, math.min(8, #out_lines) do
         log(table.remove(out_lines, 1) :: string)
     end
@@ -1358,7 +1576,9 @@ vise.on_tick(function(dt: number)
             end
         end
     end
-    if pressed("NUMPAD9") then
+    if pressed("END") then
+        sweep_toggle()
+    elseif pressed("NUMPAD9") then
         spawn_fish()
     elseif pressed("NUMPAD3") then
         choice = choice % #CARRIES + 1
@@ -1440,4 +1660,4 @@ vise.on_unload(function()
 end)
 
 vise.events.emit(EV_QUERY)
-log("loaded: Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove; shift: Num 4 value, Num + / Num -, Num / cooler reach, Num . reset")
+log("loaded: End hold sweep, Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove; shift: Num 4 value, Num + / Num -, Num / cooler reach, Num . reset")
