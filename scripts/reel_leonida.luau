@@ -493,6 +493,8 @@ local function cooler_tick(dt: number)
         log("cooler picked up with the game's own prompt")
     elseif event == "put_down" then
         prompt_cooler()
+        local said = if p then CoolerProp.try_load(p) else nil
+        if said then log(said) end
         if loaded then cooler_seen() end
         log("cooler put down")
     elseif event == "lost" then

@@ -151,6 +151,54 @@ end
 -- The offset is worked out for a level vehicle; the turn is the difference of the two
 -- headings, given in radians as headings are in this game (how the attach native reads a
 -- turn is not known for certain: VISE's body_prop measures it rather than assume).
+-- FIRST TRY 2026-12-20, unseen in game. The game offers no STOW for a carried cooler at a
+-- trunk (greyed out with every carry and with a dead animal's flags), so a cooler put down
+-- behind a vehicle is taken into it: fastened a step in from where the player stands, at
+-- about trunk-floor height, facing the way the vehicle faces. How far in and how high are
+-- guesses, the same for every vehicle.
+local LOAD_REACH, LOAD_BEHIND, LOAD_ASIDE = 6.0, 1.2, 1.6
+local LOAD_IN, LOAD_UP = 1.0, 0.5
+local load: { veh: string, right: number, ahead: number, up: number }? = nil
+
+local function apply_load(): string?
+    local h, l = entity, load
+    if not h or not l then return nil end
+    if not valid(l.veh) or call("ENTITY::DOES_ENTITY_EXIST", "h->b", l.veh) == false then
+        load = nil
+        return "cooler's vehicle is gone"
+    end
+    call("ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", h, l.veh, -1,
+        l.right, l.ahead, l.up, 0.0, 0.0, 0.0, false, false, true, false, 2)
+    local held = call("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", h, l.veh)
+    if held == true then fastened = l.veh end
+    return string.format("cooler loaded into a vehicle: fastened %s at right %.2f ahead %.2f up %.2f",
+        tostring(held), l.right, l.ahead, l.up)
+end
+
+-- Call when the player has put the cooler down. Nil when it stays where it is.
+function M.try_load(ped: string): string?
+    if not entity or carried then return nil end
+    local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    if type(px) ~= "number" then return nil end
+    local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", px, py, pz, LOAD_REACH, 0, 71)
+    if not ok or not valid(veh) then return "cooler not loaded: no vehicle near the player" end
+    if call("PED::IS_PED_ON_SPECIFIC_VEHICLE", "h,h->b", ped, veh) == true then return nil end   -- a deck: see fasten
+    local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
+    if type(vx) ~= "number" or type(fx) ~= "number" then return nil end
+    local dx, dy = px - vx, py - vy
+    local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
+    if ahead > -LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
+        return string.format("cooler not loaded: the player is not behind the vehicle (right %.2f ahead %.2f)", right, ahead)
+    end
+    load = { veh = veh, right = right * 0.3, ahead = ahead + LOAD_IN, up = pz - FEET - vz + LOAD_UP }
+    return apply_load()
+end
+
+function M.loaded(): boolean
+    return load ~= nil
+end
+
 function M.fastened(): boolean
     return fastened ~= nil
 end
@@ -159,6 +207,7 @@ end
 function M.fasten(ped: string): string?
     local h = entity
     if not h or carried or handing or fastened then return nil end
+    if load then return apply_load() end   -- a swapped-in cooler goes back into the vehicle
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
     if type(x) ~= "number" then return nil end
     local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 15.0, 0, 71)
@@ -207,7 +256,7 @@ end
 function M.unfasten()
     local h = entity
     if h and fastened then call("ENTITY::DETACH_ENTITY", "h,b,b->", h, true, true) end
-    fastened = nil
+    fastened, load = nil, nil
 end
 
 function M.heading(): number?
@@ -384,7 +433,7 @@ function M.tick(dt: number, ped: string?): string?
                 if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
                 -- A new cooler hangs where it was made until something touches it (seen in
                 -- game 2026-12-20, a hand's width above the ground): a push down wakes it.
-                call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, 0.0, 0.0, -1.0)
+                if load then apply_load() else call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, 0.0, 0.0, -1.0) end
                 return "found"
             end
         end
@@ -430,6 +479,7 @@ function M.tick(dt: number, ped: string?): string?
         end
         if not carried and call("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped) == h then
             carried, carried_for, resting = true, CARRY_SETTLE, nil
+            fastened, load = nil, nil
             return "picked_up"
         end
         if carried then
