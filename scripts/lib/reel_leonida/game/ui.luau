@@ -128,7 +128,7 @@ end
 -- "entity + offset", from the same reading). Without it the prompt belongs to the thing's
 -- origin, and the cooler's STORAGE line then showed from its front side only (in game
 -- 2026-12-20).
-function M.entity_prompt_on(entity: string, text: string, writes: { number }, at: { number }?): number?
+function M.entity_prompt_on(entity: string, text: string, writes: { number }, at: { number }?, flags: { number }?): number?
     local a, b = buffer.create(0x40), buffer.create(0x100)
     buffer.writestring(a, 0, entity)
     buffer.writeu32(a, 0x24, 2)
@@ -144,6 +144,7 @@ function M.entity_prompt_on(entity: string, text: string, writes: { number }, at
     entity_prompts[id] = true
     entity_was_done[id] = nil
     pcall(vise.native.call, "VISE::_SET_INTERACTION_PROMPT_TEXT", "i32,buf->", id, c_text(text))
+    for _, f in flags or {} do pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", id, f) end
     pcall(vise.native.call, "PLAYER::_INCLUDE_INTERACTION", "i32->", id)
     pcall(vise.native.call, "PLAYER::_GRANT_INTERACTION", "i32->", id)
     return id
