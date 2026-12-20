@@ -332,7 +332,7 @@ local EV_RESOLVED = "reel_leonida.fish_carry.resolved"
 -- Candidates for storing a fish in the cooler: dictionaries read from the game's files
 -- (clip_interaction_prop.rpf), clip names from `openrage clips`. Num / plays the next one.
 local REACH_DICT = "gameplay@interaction_prop@ambient@cooler@"
-local REACH = {
+local REACH: { { string } } = {
     { "cooler_beer_02@stand@front@lh@ground", "rf_base", "beer cooler, left hand" },
     { "cooler_beer_02@stand@front@rh@ground", "rf_base", "beer cooler, right hand" },
     { "cooler_beer_02@stand@front@2h@ground", "rf_base", "beer cooler, both hands" },
@@ -341,7 +341,7 @@ local REACH = {
     { "cooler_beer_02@stand@back@rh@ground", "rf_base", "beer cooler from behind, right hand" },
     -- The fishing hangout's own "keep the fish" moment (story000 clip_hang_outs.rpf); it
     -- also has grab_pole_fish, grab_pole_cool_box, grab_pole_cooler_beer, grab_pole_fishing_rod.
-    { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish" },
+    { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish", "grab_pole_fish" },
 }
 local reach = 0
 
@@ -1393,6 +1393,18 @@ vise.on_tick(function(dt: number)
             { blend_in = 0.25, blend_out = 0.25, auto_request = true })
         local status = if ok and type(res) == "table" then tostring(res.status) else "error " .. tostring(res)
         log(string.format("reach %d %s %s -> %s", reach, r[1], r[2], status))
+        -- The hangout clip has a part for the fish: try it on whatever is carried.
+        if r[4] and ped then
+            local okh, e = pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped)
+            if okh and type(e) == "string" and vise.native.handle_valid(e) then
+                local okf, resf = pcall(vise.anim.play, e, string.sub(r[1], 2), r[4],
+                    { blend_in = 0.25, blend_out = 0.25, auto_request = true })
+                log(string.format("reach fish part %s -> %s", r[4],
+                    if okf and type(resf) == "table" then tostring(resf.status) else "error " .. tostring(resf)))
+            else
+                log("reach fish part: nothing carried")
+            end
+        end
         say(string.format("Reach %d of %d: %s (%s)", reach, #REACH, r[3], status))
     elseif pressed("DECIMAL") then
         poses = {}
