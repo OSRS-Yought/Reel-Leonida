@@ -345,10 +345,12 @@ local REACH: { { string } } = {
     { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish", "grab_pole_fish", "grab_pole_cool_box" },
 }
 local reach = 0
-local BOXES = { "prop_am_coolbox_fish_01a", "prop_am_ice_cooler_01a", "prop_am_con_bag_player_fish_cooler_01a",
+local BOXES = { "prop_am_con_bag_player_fish_cooler_01a", "prop_am_coolbox_fish_01a", "prop_am_ice_cooler_01a",
     "prop_am_coolbox_01a", "prop_am_coolbox_02a", "prop_am_ld_drugs_meth_cooler_01a" }
 local box_kind = 0
-local reach_t: number? = nil   -- seconds since the cooler part started, for one position log
+local reach_t: number? = nil   -- seconds since the cooler part started, for the position log
+local reach_next = 0.0
+local reach_fish: string? = nil
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
 local function say(s: string)
@@ -1325,12 +1327,21 @@ end
 vise.on_tick(function(dt: number)
     CoolerProp.tick(dt, player())
     if reach_t then
+        -- Where the fish is relative to the cooler through the clip, to find the moment
+        -- the hand is inside (when the fish can be taken away).
         reach_t += dt
-        if reach_t >= 2.5 then
-            reach_t = nil
+        if reach_t >= reach_next then
+            reach_next += 0.2
             local x, y, z = CoolerProp.pos()
-            log(string.format("reach box at 2.5 s: %.2f %.2f %.2f", x or 0, y or 0, z or 0))
+            local f = reach_fish
+            local okf, fx, fy, fz = false, 0, 0, 0
+            if f then okf, fx, fy, fz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", f, true) end
+            if x and y and z and okf and type(fx) == "number" then
+                log(string.format("reach t %.1f fish-box %.2f %.2f %.2f flat %.2f", reach_t, fx - x, fy - y, fz - z,
+                    math.sqrt((fx - x) ^ 2 + (fy - y) ^ 2)))
+            end
         end
+        if reach_t >= 5.4 then reach_t, reach_fish = nil, nil end
     end
     pcall(watch, dt)
     for _ = 1, math.min(8, #out_lines) do
@@ -1443,7 +1454,8 @@ vise.on_tick(function(dt: number)
                     if okb and type(resb) == "table" then tostring(resb.status) else "error " .. tostring(resb),
                     x or 0, y or 0, z or 0,
                     if okp and type(px) == "number" then string.format("%.2f %.2f %.2f", px, py, pz) else "?"))
-                reach_t = 0.0
+                reach_t, reach_next = 0.0, 0.0
+                reach_fish = if okh and type(e) == "string" and vise.native.handle_valid(e) then e else nil
             end
         end
         say(string.format("Reach %d of %d: %s (%s)", reach, #REACH, r[3], status))
