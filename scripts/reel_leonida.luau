@@ -514,6 +514,15 @@ local function cooler_tick(dt: number)
     end
 
     local state = CoolerProp.state()
+    -- TEMPORARY research (Num 9): the cooler on the stash bag's carry and back, to see whether
+    -- a trunk offers STOW for that carry (grey for the box and tackle box carries, 2026-12-20).
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD9")) == true then
+        local duffle = CoolerProp.style() ~= 0xF381087C
+        CoolerProp.set_style(if duffle then 0xF381087C else 0x61097DE2)
+        drop_sent = false
+        log("research: cooler carry " .. (if duffle then "duffle bag" else "tackle box"))
+        pcall(vise.subtitle.show, "Cooler carry: " .. (if duffle then "duffle bag" else "tackle box"), 4000)
+    end
     if not drop_sent then
         drop_sent = true
         log("cooler in the hand, shift sent " .. tostring(CoolerProp.set_drop(COOLER_DROP[1], COOLER_DROP[2], COOLER_DROP[3])))
