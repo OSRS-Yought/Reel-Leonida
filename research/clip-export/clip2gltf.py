@@ -146,6 +146,8 @@ def main():
     ap.add_argument("--positions", help="comma-separated bone names for --csv")
     ap.add_argument("--csv")
     ap.add_argument("--report", action="store_true", help="print which tracks matched and which did not")
+    ap.add_argument("--min-match", type=float, default=0.5,
+                    help="skip a clip unless this share of its bones is in the model (default 0.5; ignored for --clip)")
     a = ap.parse_args()
 
     doc, binc = read_glb(a.glb)
@@ -220,6 +222,11 @@ def main():
                     chosen.setdefault((node, SLOT[tr["track"]]), (part, an, tr))
             if not chosen:
                 print(f"{dump_path}: {clip['name']}: no track matches this model, skipped")
+                continue
+            hit = len({k[0] for k in chosen})
+            share = hit / max(1, hit + len(unmatched))
+            if not a.clip and share < a.min_match:
+                print(f"{dump_path}: {clip['name']}: only {hit} of {hit + len(unmatched)} bones in this model, skipped (written for another model)")
                 continue
             channels, samplers = [], []
             tin = add_floats(times, 1, minmax=True)
