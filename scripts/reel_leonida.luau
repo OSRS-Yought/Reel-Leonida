@@ -82,7 +82,6 @@ local storing_entry: any? = nil    -- the one the character is putting into the 
 local taking_entry: any? = nil     -- the one the character is reaching into the cooler for
 local idles_off = false            -- the player's idle motions are switched off (fish in hand)
 local idle_t = 0
-local turn_wait = 0
 local give_hand: (entry: any, from_cooler: boolean?) -> ()
 
 local hand: any = { capacity = 1 }
@@ -455,17 +454,6 @@ local function cooler_tick(dt: number)
         CoolerProp.set_pickable(not fish_held)
         log("cooler pick-up " .. (if fish_held then "off (fish in hand)" else "on"))
         if pick_prompt or store_prompt then prompt_cooler() end   -- PICK UP goes or comes back
-    end
-
-    -- The cooler keeps its back to whoever walks up: that is the side its STORAGE line shows
-    -- from and the side fish are stored from.
-    turn_wait -= dt
-    if turn_wait <= 0 then
-        turn_wait = 0.25
-        if not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
-            local tx, ty = World.player_pos(p)
-            if tx and ty and CoolerProp.back_to(tx, ty) then turn_wait = 1.0 end
-        end
     end
 
     local state = CoolerProp.state()

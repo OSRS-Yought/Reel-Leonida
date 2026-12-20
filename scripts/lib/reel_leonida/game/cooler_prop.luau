@@ -64,24 +64,6 @@ function M.entity(): string?
     return entity
 end
 
--- Turns the cooler so its back is to someone standing at (px, py), when it is not already
--- within about 50 degrees of that. The STORAGE line is a car trunk's and the game offers it
--- from behind the thing only (the cooler's showed from one side, in game 2026-12-20); the
--- storing motion is played from behind it too. True when it turned.
-function M.back_to(px: number, py: number): boolean
-    local h = entity
-    if not h or M.state() ~= "down" then return false end
-    local x, y = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
-    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", h)
-    if type(x) ~= "number" or type(fx) ~= "number" then return false end
-    local dx, dy = x - px, y - py
-    local dn, fn = math.sqrt(dx * dx + dy * dy), math.sqrt(fx * fx + fy * fy)
-    if dn < 0.9 or dn > 5.0 or fn < 1e-6 then return false end
-    if (fx * dx + fy * dy) / (dn * fn) > 0.64 then return false end
-    call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, math.atan2(-dx, dy))   -- radians, as game/cooler_store turns it
-    return true
-end
-
 -- Where the cooler is, or nil.
 function M.pos(): (number?, number?, number?)
     local h = entity
