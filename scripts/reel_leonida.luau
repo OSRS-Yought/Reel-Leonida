@@ -546,9 +546,9 @@ local function cooler_tick(dt: number)
         trunk_wait = 0.3
         local spot = if state == "carried" and not riding then CoolerProp.trunk_spot(p) else nil
         local was = trunk_spot
-        if (spot and spot.veh) ~= (was and was.veh) then
+        if (spot and spot.veh) ~= (was and was.veh) or (spot and spot.front) ~= (was and was.front) then
             if trunk_prompt then Ui.prompt_remove(trunk_prompt) end
-            trunk_prompt = if spot then Ui.prompt_on(spot.veh, "LOAD COOLER", spot.right, spot.ahead - 0.6, spot.up + 0.4) else nil
+            trunk_prompt = if spot then Ui.prompt_on(spot.veh, "LOAD COOLER", spot.right, spot.ahead + (if spot.front then 0.6 else -0.6), spot.up + 0.4) else nil
             log("trunk: " .. (if spot then "LOAD COOLER offered, prompt " .. tostring(trunk_prompt) else "no longer behind a vehicle"))
         end
         trunk_spot = spot

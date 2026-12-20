@@ -158,7 +158,7 @@ end
 -- guesses, the same for every vehicle.
 local LOAD_REACH, LOAD_BEHIND, LOAD_ASIDE = 4.5, 1.2, 1.3
 local LOAD_IN, LOAD_UP = 1.0, 0.5
-local load: { veh: string, right: number, ahead: number, up: number }? = nil
+local load: { veh: string, right: number, ahead: number, up: number, front: boolean? }? = nil
 
 local function apply_load(): string?
     local h, l = entity, load
@@ -168,14 +168,14 @@ local function apply_load(): string?
         return "cooler's vehicle is gone"
     end
     call("ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", h, l.veh, -1,
-        l.right, l.ahead, l.up, 0.0, 0.0, 0.0, false, false, true, false, 2)
+        l.right, l.ahead, l.up, 0.0, 0.0, if l.front then math.pi else 0.0, false, false, true, false, 2)
     local held = call("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", h, l.veh)
     if held == true then fastened = l.veh end
     return string.format("cooler loaded into a vehicle: fastened %s at right %.2f ahead %.2f up %.2f",
         tostring(held), l.right, l.ahead, l.up)
 end
 
-export type Spot = { veh: string, right: number, ahead: number, up: number }
+export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
 local function behind(ped: string): (Spot?, string?)
@@ -189,10 +189,13 @@ local function behind(ped: string): (Spot?, string?)
     if type(vx) ~= "number" or type(fx) ~= "number" then return nil, nil end
     local dx, dy = px - vx, py - vy
     local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
-    if ahead > -LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
-        return nil, string.format("the player is not behind the vehicle (right %.2f ahead %.2f)", right, ahead)
+    -- at either end: some cars have their trunk at the front (Yought, 2026-12-20)
+    if math.abs(ahead) < LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
+        return nil, string.format("the player is not at an end of the vehicle (right %.2f ahead %.2f)", right, ahead)
     end
-    return { veh = veh, right = right * 0.3, ahead = ahead + LOAD_IN, up = pz - FEET - vz + LOAD_UP }, nil
+    local front = ahead > 0
+    return { veh = veh, right = right * 0.3, ahead = if front then ahead - LOAD_IN else ahead + LOAD_IN,
+        up = pz - FEET - vz + LOAD_UP, front = front }, nil
 end
 
 -- Call when the player has put the cooler down. Nil when it stays where it is.
@@ -210,17 +213,19 @@ function M.trunk_spot(ped: string): Spot?
     return (behind(ped))
 end
 
--- The trunk lid (door 5, as in earlier games: a guess here) opened or shut, and the
+-- The trunk lid (door 5 at the back, 4 at the front, as in earlier games: a guess here) opened or shut, and the
 -- player turned to face the way the vehicle faces.
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
     if open then
-        call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, 5, false, false)
+        call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, if spot.front then 4 else 5, false, false)
     else
-        call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, 5, false)
+        call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, if spot.front then 4 else 5, false)
     end
     if ped then
         local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", spot.veh)
-        if type(vh) == "number" then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, vh) end
+        if type(vh) == "number" then
+            call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, if spot.front then vh + math.pi else vh)
+        end
     end
 end
 
@@ -233,7 +238,8 @@ function M.load_now(spot: Spot): boolean
     if type(vx) ~= "number" or type(fx) ~= "number" then return false end
     local x = vx + spot.right * fy + spot.ahead * fx
     local y = vy - spot.right * fx + spot.ahead * fy
-    if not M.place_at(x, y, vz + spot.up, if type(vh) == "number" then vh else nil) then return false end
+    local heading = if type(vh) == "number" then (if spot.front then vh + math.pi else vh) else nil
+    if not M.place_at(x, y, vz + spot.up, heading) then return false end
     load = spot
     return true
 end
