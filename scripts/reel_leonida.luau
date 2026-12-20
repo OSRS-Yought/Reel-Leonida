@@ -82,7 +82,7 @@ local cooler_locked = false   -- the cooler's pick-up is off while a fish is in 
 -- first one turns up beside them when the rod comes out). In the save.
 local cooler_at: any = nil
 local cooler_blip: number? = nil
-local follow_wait, moved_save = 0.0, 0.0
+local follow_wait, moved_save, fasten_wait = 0.0, 0.0, 0.0
 local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
@@ -549,6 +549,12 @@ local function cooler_tick(dt: number)
     -- place goes with it. The save is written at most every few seconds.
     follow_wait -= dt
     moved_save -= dt
+    fasten_wait -= dt
+    if fasten_wait <= 0 then
+        fasten_wait = 1.5
+        local said = CoolerProp.fasten()
+        if said then log(said) end
+    end
     if follow_wait <= 0 and cooler_prompt and not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
         follow_wait = 0.4
         local x, y, z = CoolerProp.pos()

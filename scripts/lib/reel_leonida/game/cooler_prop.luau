@@ -52,6 +52,7 @@ local carried_for = 0.0
 local handing: number? = nil             -- seconds since the cooler was marked for a pick-up
 local lift_base = false                  -- the second clip of the bend has been started
 local resting: number? = nil             -- seconds since a carried cooler was put down
+local fastened: string? = nil            -- the vehicle the cooler is fastened to (see M.fasten)
 local pickable = true                    -- false while the game must not offer to pick it up
 
 local function valid(h: any): boolean
@@ -88,6 +89,7 @@ function M.remove()
         call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h))
     end
     entity, carried, asked, ready = nil, false, nil, false
+    fastened = nil
 end
 
 -- Asks the game for a cooler on the ground `ahead` metres in front of the player (to the
@@ -124,6 +126,47 @@ function M.research_flags(masks: { string }, on: boolean): boolean
         call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", h, m, on)
     end
     return true
+end
+
+-- FIRST TRY 2026-12-20, unseen in game. A cooler set down on a boat's deck rides along by
+-- physics alone and rattles about (Yought: "rickety, at best"), so a cooler that rests on a
+-- vehicle is fastened to it where it stands, and let go for a pick-up.
+-- The offset is worked out for a level vehicle; the turn is the difference of the two
+-- headings, given in radians as headings are in this game (how the attach native reads a
+-- turn is not known for certain: VISE's body_prop measures it rather than assume).
+function M.fastened(): boolean
+    return fastened ~= nil
+end
+
+-- Returns nil when there is nothing to do, else a line for the log.
+function M.fasten(): string?
+    local h = entity
+    if not h or carried or handing or fastened then return nil end
+    local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+    if type(x) ~= "number" then return nil end
+    local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 8.0, 0, 71)
+    if not ok or not valid(veh) then return nil end
+    if call("ENTITY::IS_ENTITY_TOUCHING_ENTITY", "h,h->b", h, veh) ~= true then return nil end
+    local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
+    local ch = call("ENTITY::GET_ENTITY_HEADING", "h->f32", h)
+    local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", veh)
+    if type(vx) ~= "number" or type(fx) ~= "number" or type(ch) ~= "number" or type(vh) ~= "number" then return nil end
+    local dx, dy, dz = x - vx, y - vy, z - vz
+    local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
+    local turn = ch - vh
+    call("ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", h, veh, -1,
+        right, ahead, dz, 0.0, 0.0, turn, false, false, true, false, 2)
+    local held = call("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", h, veh)
+    if held == true then fastened = veh end
+    return string.format("cooler on a vehicle: fastened %s at right %.2f ahead %.2f up %.2f turn %.2f rad",
+        tostring(held), right, ahead, dz, turn)
+end
+
+function M.unfasten()
+    local h = entity
+    if h and fastened then call("ENTITY::DETACH_ENTITY", "h,b,b->", h, true, true) end
+    fastened = nil
 end
 
 function M.heading(): number?
@@ -179,6 +222,7 @@ end
 function M.pick_up(ped: string): boolean
     local h = entity
     if not h or carried or not ready or handing then return false end
+    M.unfasten()
     call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     if Guard.off("TASK::TASK_CARRIABLE") then return false end
@@ -251,6 +295,7 @@ function M.tick(dt: number, ped: string?): string?
                 a.x, a.y, a.z, 3.0, key(), 0, mission)
             if ok and valid(h) and not dead[h] then
                 entity, asked, carried, ready, style_for = h, nil, false, false, 0.0
+                fastened = nil
                 handing, resting = nil, nil
                 if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
                 return "found"
