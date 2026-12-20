@@ -401,7 +401,7 @@ end
 -- Seen in game 2026-12-19 (Yought): these pick the prompt's button and ring, not its text.
 -- 0xDE9414A9 = left trigger with a ring (the focus on a person); 0x267A1B80 and 0x06EC1D85
 -- = no interaction at all; 0xD76C500E = an interaction with no button shown.
-local RESEARCH_LABELS = { 0, 0x05434E68, 0xA0C35D47 }
+local RESEARCH_LABELS = { 0xD8565365, 0x6333B706, 0xAA6DA7B8, 0x923D4ACE }
 local research_label = 0
 
 local function cooler_tick(dt: number)
