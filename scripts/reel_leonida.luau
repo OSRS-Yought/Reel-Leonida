@@ -401,20 +401,35 @@ end
 -- Seen in game 2026-12-19 (Yought): these pick the prompt's button and ring, not its text.
 -- 0xDE9414A9 = left trigger with a ring (the focus on a person); 0x267A1B80 and 0x06EC1D85
 -- = no interaction at all; 0xD76C500E = an interaction with no button shown.
-local RESEARCH_LABELS = { 0xD8565365, 0x6333B706, 0xAA6DA7B8, 0x923D4ACE }
+-- Round three (2026-12-20): the hold comes from a modifier put on the prompt with
+-- _ADD_INTERACTION_OPTION_FLAG (keys of the game's playeractionmodifiers table), not from
+-- the cooler's slot prompt. Each press puts a second prompt of the mod's, PICK UP, on the
+-- cooler with the next modifier; 0 = none, to see how two prompts stack.
+local RESEARCH_LABELS = { 0x9AE074FF, 0xC5671AE9, 0 }
 local research_label = 0
+local research_prompt: number? = nil
 
 local function cooler_tick(dt: number)
     local p = ped
+    local rp = research_prompt
+    if rp and Ui.prompt_pressed(rp) then log("research: PICK UP prompt pressed") end
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true and p and CoolerProp.state() == "none" then
         -- research: no rod needed, the first press sets the mod's cooler down
         log("research: cooler asked for, " .. tostring(CoolerProp.place(p, 1.0, true)))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
         research_label = research_label % #RESEARCH_LABELS + 1
         local label = RESEARCH_LABELS[research_label]
-        local what = CoolerProp.research_label(label)
-        log(string.format("research: cooler marked, pick-up label %d of %d = 0x%08X, %s", research_label, #RESEARCH_LABELS, label, what))
-        pcall(vise.subtitle.show, string.format("Cooler pick-up label %d of %d", research_label, #RESEARCH_LABELS), 4000)
+        if rp then Ui.prompt_remove(rp) end
+        research_prompt = nil
+        local h = CoolerProp.entity()
+        local id = if h then Ui.prompt_on(h, "PICK UP") else nil
+        local flagged = "no flag"
+        if id and label ~= 0 then
+            flagged = tostring(pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", id, label))
+        end
+        research_prompt = id
+        log(string.format("research: PICK UP prompt %s, modifier %d of %d = 0x%08X, %s", tostring(id), research_label, #RESEARCH_LABELS, label, flagged))
+        pcall(vise.subtitle.show, string.format("Cooler hold test %d of %d", research_label, #RESEARCH_LABELS), 4000)
     end
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
