@@ -114,6 +114,18 @@ function M.place_at(x: number, y: number, z: number, heading: number?): boolean
     return true
 end
 
+-- RESEARCH 2026-12-20: a carried cooler's STORAGE line at an open trunk is greyed out, and
+-- a dead fish with a dead animal's carrying flags is offered STOW there. This sets those
+-- flags (64-bit mask texts) on the cooler, to see whether one of them is "can be stowed".
+function M.research_flags(masks: { string }, on: boolean): boolean
+    local h = entity
+    if not h then return false end
+    for _, m in masks do
+        call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", h, m, on)
+    end
+    return true
+end
+
 function M.heading(): number?
     local h = entity
     if not h then return nil end

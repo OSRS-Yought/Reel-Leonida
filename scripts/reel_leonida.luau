@@ -8,6 +8,7 @@
 -- Log lines start with [reel].
 
 local Tuning = require("reel_leonida/data/tuning")
+local Carry = require("reel_leonida/data/carry")
 local Species = require("reel_leonida/data/species")
 local Fishing = require("reel_leonida/game/fishing")
 local World = require("reel_leonida/game/world")
@@ -754,7 +755,22 @@ local function icon_sheet(): (string, string)
     return string.format("ICONS PAGE %d OF %d", icon_page, math.ceil(#ICONS / ICONS_PER_PAGE)), table.concat(parts)
 end
 
+-- TEMPORARY (Num 3): each press gives the cooler one more group of a dead animal's
+-- carrying flags, to find which makes a trunk offer to stow it. Remove when known.
+local STOW_STEPS = { { 1, 2, 3, 4 }, { 8, 9, 10 }, { 25 }, { 32 } }
+local stow_step = 0
+local function stow_research()
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD3")) ~= true then return end
+    stow_step = stow_step % #STOW_STEPS + 1
+    local masks = {}
+    for _, i in STOW_STEPS[stow_step] do table.insert(masks, Carry.flag_mask(i)) end
+    local ok = CoolerProp.research_flags(masks, true)
+    log(string.format("research: cooler flags step %d (%s) %s", stow_step, table.concat(STOW_STEPS[stow_step], " "), tostring(ok)))
+    pcall(vise.subtitle.show, string.format("Cooler flags: step %d of %d", stow_step, #STOW_STEPS), 4000)
+end
+
 local function card_tick(dt: number)
+    stow_research()
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
         icon_page = (icon_page + 1) % (math.ceil(#ICONS / ICONS_PER_PAGE) + 1)
         card_wait = 0
