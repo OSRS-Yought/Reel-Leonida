@@ -45,8 +45,8 @@ end
 
 -- ---------------------------------------------------------------- prompts
 
-function M.prompt_on(entity: string, text: string): number?
-    local id = Guard.try("ui.prompt", Prompt.on, entity, text)
+function M.prompt_on(entity: string, text: string, ox: number?, oy: number?, oz: number?): number?
+    local id = Guard.try("ui.prompt", Prompt.on, entity, text, ox, oy, oz)
     if type(id) ~= "number" then return nil end
     prompts[id] = true
     return id
