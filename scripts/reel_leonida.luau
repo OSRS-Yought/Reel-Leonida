@@ -558,7 +558,9 @@ local function cooler_tick(dt: number)
     if holding and cooler_prompt then
         close_list()
         drop_cooler_prompt()
-    elseif not holding and not cooler_prompt and state == "down" then
+    elseif not holding and not cooler_prompt and state == "down" and not research_pick and not research_open then
+        -- (not while the research prompts are up: this one came straight back beside them
+        -- and was the "second OPEN COOLER" on Y in the 2026-12-20 tests)
         prompt_cooler()
     end
 
