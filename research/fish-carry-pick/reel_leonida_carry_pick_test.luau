@@ -335,6 +335,7 @@ local EV_RESOLVED = "reel_leonida.fish_carry.resolved"
 -- only sets a cooler down and starts a store. The clips are written for the coolbox_02
 -- coolers; the earlier candidates (beer and meth cooler reach clips, other props) are in
 -- this file's history and in the project notes.
+local AUTO_HAND = true   -- hand a new fish to the player by script once it is carriable
 local BOXES = { "prop_am_coolbox_02b" }   -- Yought's pick of the two (02a fits the clips too)
 local box_kind = 0
 
@@ -1341,6 +1342,14 @@ vise.on_tick(function(dt: number)
             local v = best_carry(j.e)
             log(string.format("fish carriable after %.1f s; game's pick %s", j.t,
                 if v then string.format("%s (0x%08X)", carry_name(v), v) else "?"))
+            -- Experiment (2026-12-19): can the script hand the fish over, as it does the
+            -- cooler, so KEEP needs no PICK UP press? Only with empty hands.
+            local ped = player()
+            if AUTO_HAND and ped and v
+                and select(2, pcall(vise.native.call, "ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped)) ~= true then
+                local okt, errt = pcall(vise.native.call, "TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", j.e, v, ped, 0, 0)
+                log(string.format("hand-over asked: carry 0x%08X -> %s %s", v, tostring(okt), tostring(errt)))
+            end
         end
     end
     if pressed("NUMPAD9") then
