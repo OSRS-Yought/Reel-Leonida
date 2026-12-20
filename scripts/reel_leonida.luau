@@ -82,6 +82,7 @@ local cooler_locked = false   -- the cooler's pick-up is off while a fish is in 
 -- first one turns up beside them when the rod comes out). In the save.
 local cooler_at: any = nil
 local cooler_blip: number? = nil
+local follow_wait, moved_save = 0.0, 0.0
 local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
@@ -439,14 +440,9 @@ local function prompt_cooler()
     local h = CoolerProp.entity()
     if not h then return end
     store_text = storage_text()
-    local x, y, z = CoolerProp.pos()
-    if x and y and z then
-        -- a spot in the world at the box, not the cooler itself: a prompt on the cooler
-        -- rode up with the lid as it opened (in game 2026-12-20)
-        cooler_prompt = Ui.prompt_at(x, y, z + 0.2, store_text)
-    else
-        cooler_prompt = Ui.prompt_on(h, store_text)
-    end
+    -- On the cooler itself, so it goes where the cooler goes (a boat's deck). It rides up
+    -- with the lid while the lid moves, so it is taken away for those motions (cooler_tick).
+    cooler_prompt = Ui.prompt_on(h, store_text)
     if not cooler_prompt then log("the cooler's prompt was not made") end
 end
 
@@ -538,14 +534,36 @@ local function cooler_tick(dt: number)
     -- whether that is the cause is being tested).
     local holding = flow ~= nil and flow.held ~= nil
     local up = cooler_prompt ~= nil
+    local lid_moving = CoolerStore.busy() or CoolerTake.busy()
     if holding and up then
         close_list()
         drop_cooler_prompt()
-    elseif not holding and not up and state == "down" then
+    elseif lid_moving and up then
+        drop_cooler_prompt()
+    elseif not holding and not lid_moving and not up and state == "down" then
         prompt_cooler()
     end
     if state ~= "down" then return end
 
+    -- A set-down cooler can move (it rides a boat's deck, in game 2026-12-20): its noted
+    -- place goes with it. The save is written at most every few seconds.
+    follow_wait -= dt
+    moved_save -= dt
+    if follow_wait <= 0 and cooler_prompt and not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
+        follow_wait = 0.4
+        local x, y, z = CoolerProp.pos()
+        if x and y and z then
+            local was = cooler_at
+            if type(was) == "table" and (x - was.x) ^ 2 + (y - was.y) ^ 2 + (z - was.z) ^ 2 > 2.0 ^ 2 then
+                if moved_save <= 0 then
+                    moved_save = 5.0
+                    cooler_seen()
+                else
+                    was.x, was.y, was.z = x, y, z   -- kept current for the near/far check
+                end
+            end
+        end
+    end
     local id = cooler_prompt
     if not id then return end
     local text = storage_text()
