@@ -140,19 +140,28 @@ function M.fastened(): boolean
 end
 
 -- Returns nil when there is nothing to do, else a line for the log.
-function M.fasten(): string?
+function M.fasten(ped: string): string?
     local h = entity
     if not h or carried or handing or fastened then return nil end
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
     if type(x) ~= "number" then return nil end
-    local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 8.0, 0, 71)
+    local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 15.0, 0, 71)
     local why: string? = nil
     local touching: any = nil
     if not ok or not valid(veh) then
         why = "no vehicle found near it (" .. tostring(veh) .. ")"
     else
+        -- "Touching" read false for a cooler at rest on a deck (in game 2026-12-20), so
+        -- this also counts: the player stands on that vehicle with the cooler at their feet.
         touching = call("ENTITY::IS_ENTITY_TOUCHING_ENTITY", "h,h->b", h, veh)
-        if touching ~= true then why = "the nearest vehicle is not touching it (" .. tostring(touching) .. ")" end
+        local aboard = false
+        if touching ~= true and call("PED::IS_PED_ON_SPECIFIC_VEHICLE", "h,h->b", ped, veh) == true then
+            local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+            aboard = type(px) == "number" and (px - x) ^ 2 + (py - y) ^ 2 < 2.5 ^ 2 and math.abs(pz - FEET - z) < 0.6
+        end
+        if touching ~= true and not aboard then
+            why = "the nearest vehicle is not touching it and the player is not aboard beside it"
+        end
     end
     if why then
         -- said once per reason, to find out why a cooler on a deck is not fastened

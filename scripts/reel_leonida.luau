@@ -568,7 +568,7 @@ local function cooler_tick(dt: number)
     fasten_wait -= dt
     if fasten_wait <= 0 then
         fasten_wait = 1.5
-        local said = CoolerProp.fasten()
+        local said = CoolerProp.fasten(p)
         if said then log(said) end
     end
     if follow_wait <= 0 and cooler_prompt and not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
