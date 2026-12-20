@@ -1312,34 +1312,28 @@ end
 -- Holds: Yought's picks from the hold-mapper sheets (2026-12-19/20), unnudged; tucks on the
 -- gopher tortoise hold with the snapper's turn; then the alternative holds to compare.
 local TUCK = { 0, 0, 0, -59, -54, 26 }
+-- Poses: sweep 2 fits (hold-sweep/fits-sweep2.csv), fitted at about 1.1x the biggest length seen.
 local SWEEP: { { any } } = {
-    { "Rock sea bass", 0x42C055F4, { -0.01, -0.01, 0.005, 45, 0, 10 } }, -- blue jay
-    { "Striped bass", 0x44B16C54, { 0.002, -0.03, -0.03, 0, 0, 0 } }, -- barn owl
-    { "Bluegill", 0x2ACBC2B7, { 0, 0, 0, 25, 0, 0 } }, -- sanderling
-    { "Koi carp", 0x44B16C54, { 0, 0, 0, 0, 0, 0 } },
-    { "Channel catfish", 0x44B16C54, { 0.002, 0.002, -0.055, 0, 0, 0 } },
+    { "Rock sea bass", 0x42C055F4, { -0.01, -0.008, 0, 45, 0, 10 } }, -- blue jay
+    { "Striped bass", 0x44B16C54, { -0.001, -0.063, -0.045, -30, -5, -20 } }, -- barn owl
+    { "Bluegill", 0x2ACBC2B7, { 0, 0, 0.005, 25, 0, 0 } }, -- sanderling
+    { "Koi carp", 0x44B16C54, { 0.002, -0.005, -0.005, 0, 0, 0 } },
+    { "Channel catfish", 0x44B16C54, { 0.002, -0.03, -0.008, -25, 25, -15 } },
     { "Lake chubsucker", 0x2ACBC2B7, { 0, 0, 0, 0, 0, 0 } },
     { "Frankenfish", 0x4815950F, { 0, 0, 0, 0, 0, 0 } }, -- monk parakeet
-    { "Tiger grouper", 0x44B16C54, { 0.002, 0.002, -0.005, 0, 0, 0 } },
+    { "Tiger grouper", 0x44B16C54, { 0.002, -0.006, -0.015, -25, 5, -5 } },
     { "Bluestriped grunt", 0x2ACBC2B7, { 0, 0, 0, 30, 0, 10 } },
     { "Atlantic thread herring", 0x0962D042, { 0, 0, 0, 0, 0, 0 } }, -- leopard frog
-    { "Stoplight parrotfish", 0xC758F6C8, { -0.005, 0.005, 0, 0, 0, 0 } }, -- rock pigeon
-    { "Redfin pickerel", 0x2ACBC2B7, { 0, 0, 0, 0, 0, 0 } },
-    { "Yellowtail snapper", 0x4815950F, { 0, 0, 0, 0, 0, 0 } },
-    -- dropped after sweep 1 (hang hold, nose down): { "Snook", 0x2D59FEF2 }, -- muskrat
+    { "Stoplight parrotfish", 0xC758F6C8, { 0.002, 0.002, -0.003, 0, 0, 0 } }, -- rock pigeon
+    { "Redfin pickerel", 0x2ACBC2B7, { -0.008, 0.005, -0.005, 25, 0, 5 } },
+    { "Yellowtail snapper", 0x4815950F, { -0.005, 0.005, -0.008, 0, 0, 0 } },
     { "Redbreast sunfish", 0x0962D042, { 0, 0, 0, 0, 0, 0 } },
-    { "Largemouth bass", 0xC758F6C8, { 0, 0, 0, 0, 0, 0 } },
-    { "Atlantic Spanish mackerel", 0x25E20C4C, { 0, 0, 0, 20, 0, 0 } }, -- killdeer
-    -- dropped after sweep 1 (hang hold, nose down): { "Atlantic Spanish mackerel", 0xF0B34B1B }, -- iguana (accepted earlier)
-    { "Saltwater fish", 0x98FCBFD7, { 0.002, -0.003, 0.005, -59, -54, 26 } }, -- gopher tortoise tuck
-    { "Black grouper", 0x98FCBFD7, { -0.003, 0, 0.002, -59, -54, 26 } },
-    { "Hogfish", 0x98FCBFD7, { -0.015, 0, -0.013, -59, -54, 26 } },
-    { "Red lionfish", 0x98FCBFD7, { -0.015, 0.007, -0.025, -59, -54, 26 } },
-    { "Atlantic spadefish", 0x98FCBFD7, { 0, 0, 0, -59, -54, 26 } },
-    { "Bluegill", 0x0962D042, { 0.002, -0.005, 0.02, 0, 0, 0 } }, -- alternatives from here on
-    { "Tiger grouper", 0xC758F6C8, { 0.002, -0.02, -0.025, 0, 0, 0 } },
-    { "Snook", 0x4815950F, { 0, 0, 0, 0, 0, 0 } },
-    { "Striped bass", 0x98FCBFD7, { 0, 0.01, 0.005, -59, -54, 26 } },    -- Sweep 3: Yought says the tortoise set holds the fish in front of the belly, not under
+    { "Largemouth bass", 0xC758F6C8, { 0, -0.003, 0.005, 0, 0, 0 } },
+    { "Atlantic Spanish mackerel", 0x25E20C4C, { -0.01, -0.035, 0.01, 20, 0, 0 } }, -- killdeer
+    { "Bluegill", 0x0962D042, { 0.002, -0.013, 0.02, 0, 0, 0 } }, -- alternatives from here on
+    { "Tiger grouper", 0xC758F6C8, { -0.003, -0.053, -0.063, 5, 5, -5 } },
+    { "Snook", 0x4815950F, { 0.002, -0.02, -0.005, 0, 0, 0 } },
+    -- Sweep 3: Yought says the tortoise set holds the fish in front of the belly, not under
     -- the arm like the red snapper's accepted softshell tuck. The snapper as the reference,
     -- then the thick fish on that same softshell hold and turn, no shift yet.
     { "Northern red snapper", 0xF5C4C2BD, TUCK },
@@ -1350,6 +1344,15 @@ local SWEEP: { { any } } = {
     { "Atlantic spadefish", 0xF5C4C2BD, TUCK },
     { "Striped bass", 0xF5C4C2BD, TUCK },
 }
+-- Every entry runs twice: each spawn comes out a different size, and the fit needs the spread.
+do
+    local twice: { { any } } = {}
+    for _, entry in SWEEP do
+        table.insert(twice, entry)
+        table.insert(twice, entry)
+    end
+    SWEEP = twice
+end
 local SWEEP_SETTLE = 4.0 -- 2.5 s caught two entries before the hands had settled
 type Sweep = { i: number, e: string?, t: number, stage: string, asks: number, held_t: number }
 local sweep: Sweep? = nil
@@ -1506,7 +1509,11 @@ local function sweep_tick(dt: number)
             end
         end
     elseif s.stage == "held" then
-        if s.t >= SWEEP_SETTLE and s.e then
+        -- Sweeps 1 and 2 logged a few entries with the left arm still raised (left wrist,
+        -- bone 119, above the hip): wait for it to come down, 6 s more at most.
+        local wrist = local_bone(ped, ped, 119)
+        local arm_down = wrist == nil or wrist[3] < 0 or s.t >= SWEEP_SETTLE + 6.0
+        if s.t >= SWEEP_SETTLE and arm_down and s.e then
             sweep_dump(SWEEP[s.i], s.e, ped)
             sweep_drop(s)
             s.stage, s.t = "next", 0
