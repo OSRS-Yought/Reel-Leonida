@@ -644,8 +644,14 @@ function M.pick_up(ped: string): boolean
     if from_trunk and from_trunk.hide == false then
         -- out of a bed: from behind over the tailgate (lowered for it if up), else over the side
         local right, ahead = stands(ped, from_trunk.veh)
-        local at_end = right ~= nil and ahead ~= nil and math.abs(right) <= LOAD_ASIDE
-            and math.abs(ahead) >= LOAD_BEHIND and (ahead > 0) == (from_trunk.front == true)
+        -- behind = out past the tailgate's hinge; beside the bed a player also stands within
+        -- LOAD_ASIDE of the centre line (in game 2026-12-20: the gate moved for a side take-out)
+        local place = M.trunk_place(from_trunk.veh)
+        local at_end = false
+        if right ~= nil and ahead ~= nil and place then
+            local along = (place.ahead + place.sign * BED_IN - ahead) * place.sign
+            at_end = along < -0.2 and math.abs(right) <= LOAD_ASIDE
+        end
         from_trunk.side = not at_end
         from_trunk.lower = at_end and not gate_down(from_trunk.veh)
         vise.log("[reel] cooler out of a bed: " .. (if at_end then (if from_trunk.lower then "over the tailgate, lowered for it" else "over the lowered tailgate") else "over the side"))
