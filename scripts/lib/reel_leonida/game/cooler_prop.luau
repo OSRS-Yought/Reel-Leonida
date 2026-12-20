@@ -48,7 +48,10 @@ local WAYS: { [number]: { dict: string, grab: number, set: number? } } = {
     [0x61097DE2] = { dict = ONE_HAND_LIFT, grab = 1.2, set = 0x24E5868F },   -- tackle box
     [0x2DF6A720] = { dict = ONE_HAND_LIFT, grab = 1.2, set = 0xA19499DC },   -- fish cooler's own
 }
-local shift = { 0.0, 0.0, 0.0 }        -- metres the carried cooler is shifted (research)
+local shift = { 0.0, 0.0, 0.0 }        -- metres the carried cooler is shifted in the walking hand
+local fade, sent_k = 1.0, 1.0         -- how much of the shift is on (0 at a run)
+local RUN_SPEED = 2.8                 -- metres a second; a guess at where the tuck starts
+local FADE_RATE = 5.0                 -- per second
 local REST = 2.0                      -- seconds after a put-down before the cooler is swapped
 local CARRY_SETTLE = 1.5              -- seconds after a pick-up before "not carrying" counts
 
@@ -255,19 +258,37 @@ end
 
 -- Research: the carried cooler sits this much higher (metres, negative = lower) in a
 -- one-hand carry. False when the style has no known animation set.
+local function send_shift(k: number)
+    local w = WAYS[STYLE]
+    if not w or not w.set then return end
+    sent_k = k
+    for slot = 0, 1 do   -- the set's other four slots are empty (carrydata)
+        Guard.try("events.emit", vise.events.emit, "reel_leonida.fish_carry.pose",
+            string.format("0x%08X %d %.3f %.3f %.3f 0 0 0", w.set, slot, shift[1] * k, shift[2] * k, shift[3] * k))
+    end
+end
+
 function M.set_drop(x: number, y: number, z: number): boolean
     local w = WAYS[STYLE]
     if not w or not w.set then return false end
     shift = { x, y, z }
-    for slot = 0, 5 do
-        Guard.try("events.emit", vise.events.emit, "reel_leonida.fish_carry.pose",
-            string.format("0x%08X %d %.3f %.3f %.3f 0 0 0", w.set, slot, x, y, z))
-    end
+    send_shift(fade)
     return true
 end
 
 function M.drop(): (number, number, number)
     return shift[1], shift[2], shift[3]
+end
+
+-- At a run the game tucks a one-hand carry under the arm, and the shift that puts the
+-- walking hand on the handle would hang the cooler below the arm there (Yought,
+-- 2026-12-20). The shift fades out at a run and back in at a walk.
+local function run_fade(dt: number, ped: string)
+    local speed = call("ENTITY::GET_ENTITY_SPEED", "h->f32", ped)
+    local want = if type(speed) == "number" and speed > RUN_SPEED then 0.0 else 1.0
+    if fade < want then fade = math.min(want, fade + dt * FADE_RATE)
+    elseif fade > want then fade = math.max(want, fade - dt * FADE_RATE) end
+    if math.abs(fade - sent_k) >= 0.05 or (fade == want and sent_k ~= fade) then send_shift(fade) end
 end
 
 function M.style(): number
@@ -374,6 +395,7 @@ function M.tick(dt: number, ped: string?): string?
     end
     if h and ped then
         make_ready(dt, ped)
+        if carried and WAYS[STYLE] then run_fade(dt, ped) end
         local hd = handing
         if hd then
             hd += dt

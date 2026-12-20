@@ -89,7 +89,8 @@ local CARRY_WAYS: { any } = {
     { "box under the arm", 0xDB25C84A }, { "duffle bag", 0xF381087C },
 }
 local carry_way = 1
-local COOLER_DROP = -0.33          -- Yought's height in game 2026-12-20 (the hand at the raised handle)
+-- Yought's fit in game 2026-12-20: the walking hand on the raised handle.
+local COOLER_DROP = { 0.0, -0.04, -0.33 }
 local drop_sent = false
 local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
 local list_mode: string? = nil     -- "inside" while the list is open
@@ -530,7 +531,7 @@ local function cooler_tick(dt: number)
     end
     if not drop_sent then
         drop_sent = true
-        log("cooler in the hand " .. COOLER_DROP .. " m, sent " .. tostring(CoolerProp.set_drop(0, 0, COOLER_DROP)))
+        log("cooler in the hand, shift sent " .. tostring(CoolerProp.set_drop(COOLER_DROP[1], COOLER_DROP[2], COOLER_DROP[3])))
     end
     -- TEMPORARY research: the carried cooler moved in the hand. Num 2 / Num 8 = 3 cm lower /
     -- higher, Num 4 / Num 6 = 2 cm along x, Num 0 / Num 5 = 2 cm along y.
