@@ -29,17 +29,21 @@ M.STYLE_BOX, M.STYLE_OWN = 0x0D46CA60, 0x2DF6A720
 local NO_ONE = string.rep("\0", 16)
 local FIND_EVERY, FIND_FOR = 0.25, 10.0
 local STYLE_WAIT = 3.0                -- seconds to wait for the carry style to load
+local HAND_AFTER = 0.15               -- seconds between marking the cooler and handing it over
+local REST = 2.0                      -- seconds after a put-down before the cooler is swapped
 local CARRY_SETTLE = 1.5              -- seconds after a pick-up before "not carrying" counts
 
 local call = Guard.call
 
 local entity: string? = nil
 local carried = false
-local asked: { x: number, y: number, z: number, t: number, wait: number }? = nil
+local asked: { x: number, y: number, z: number, t: number, wait: number, heading: number? }? = nil
 local dead: { [string]: boolean } = {}   -- removed coolers; the game still finds them for a moment
 local ready = false                      -- the cooler has been marked carriable
 local style_for = 0.0
 local carried_for = 0.0
+local handing: number? = nil             -- seconds since the cooler was marked for a pick-up
+local resting: number? = nil             -- seconds since a carried cooler was put down
 local pickable = true                    -- false while the game must not offer to pick it up
 
 local function valid(h: any): boolean
@@ -52,7 +56,7 @@ end
 
 -- "none", "coming" (asked for, not there yet), "down" or "carried".
 function M.state(): string
-    if entity then return if carried then "carried" else "down" end
+    if entity then return if carried or handing then "carried" else "down" end
     return if asked then "coming" else "none"
 end
 
@@ -111,14 +115,17 @@ function M.style(): number
 end
 
 -- Hands the cooler to the player: the game plays its own pick-up and carry. False when
--- there is no cooler down, it is not ready yet, or the game refused.
+-- there is no cooler down, it is not ready yet, or the game refused. The cooler is only
+-- marked carriable here, at the pick-up: once marked, the game draws an unlabelled
+-- pick-up of its own on it, beside the mod's prompt (in game 2026-12-19; switching the
+-- game's interaction slots off did not take it away).
 function M.pick_up(ped: string): boolean
     local h = entity
-    if not h or carried or not ready then return false end
-    call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, true)
-    call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, ped, 0, 0)
+    if not h or carried or not ready or handing then return false end
+    call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
+    call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     if Guard.off("TASK::TASK_CARRIABLE") then return false end
-    carried, carried_for = true, 0.0
+    handing = 0.0
     return true
 end
 
@@ -127,54 +134,41 @@ end
 -- dropped the fish (2026-12-19). Clearing the carriable mark is the try; whether that
 -- takes the game's prompt away is not yet seen in game.
 function M.set_pickable(on: boolean)
-    if on == pickable then return end
     pickable = on
+end
+
+-- Loads the carry style for a cooler that has just turned up.
+local function make_ready(dt: number, ped: string)
     local h = entity
-    if not h or carried then return end
-    -- Clearing the carriable mark alone left the game's prompt up (in game 2026-12-19),
-    -- so the game is also told to hold back its interactions with the cooler. Signatures
-    -- from VISE's native sweep; whether this also takes the mod's own prompt is the test.
-    local function slots(): string
+    if not h or ready or carried then return end
+    if style_for == 0 then
+        call("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLE, ped)
         local t = {}
         for i = 0, 3 do
             table.insert(t, tostring(call("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", h, i)))
         end
-        return table.concat(t, " ")
+        vise.log("[reel] new cooler, not marked carriable; the game's interaction slots: " .. table.concat(t, " "))
     end
-    local before = slots()
-    call("ENTITY::_PREVENT_ENTITY_INTERACTION", "h,b->", h, not on)
-    vise.log(string.format("[reel] cooler interactions %s: slots %s -> %s", if on then "allowed" else "held back", before, slots()))
-    if on then
-        ready, style_for = false, 0.0   -- mark it carriable again
-    else
-        call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, false)
-        ready = false
-    end
-end
-
--- Loads the carry style and marks a cooler that has just turned up as carriable.
-local function make_ready(dt: number, ped: string)
-    local h = entity
-    if not h or ready or carried or not pickable then return end
-    if style_for == 0 then call("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLE, ped) end
     style_for += dt
     local loaded = call("TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", STYLE, ped)
     if loaded ~= true and style_for < STYLE_WAIT then return end
-    call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
-    call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
-    ready = not Guard.off("TASK::TASK_CARRIABLE")
+    ready = true
     style_for = 0.0
-    -- TRY (2026-12-19): once marked carriable, the hangout cooler shows an unlabelled
-    -- pick-up of the game's own beside the mod's prompt. _PREVENT_ENTITY_INTERACTION did
-    -- not take it away. The game reports slot 2 as on: switch off every slot that is on.
-    local t, after = {}, {}
-    for i = 0, 7 do
-        local on = call("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", h, i)
-        table.insert(t, tostring(on))
-        if on == true then call("ENTITY::_SET_ENTITY_INTERACTION_ENABLED", "h,i32,b,b->", h, i, false, false) end
-        table.insert(after, tostring(call("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", h, i)))
-    end
-    vise.log("[reel] cooler ready; slots " .. table.concat(t, " ") .. " -> " .. table.concat(after, " "))
+end
+
+-- A cooler that has been carried stays marked, so once it has been put down and has come
+-- to rest it is swapped for a new one in the same place.
+local function swap()
+    local h = entity
+    if not h then return end
+    local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+    local heading = call("ENTITY::GET_ENTITY_HEADING", "h->f32", h)
+    if type(x) ~= "number" then return end
+    if call("VISE::_CREATE_OBJECT", "u64,v3,b->i32", key(), x, y, z, true) ~= 1 then return end
+    dead[h] = true
+    call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h))
+    entity, carried, ready = nil, false, false
+    asked = { x = x, y = y, z = z, t = 0.0, wait = 0.0, heading = if type(heading) == "number" then heading else nil }
 end
 
 -- Call every tick with the player. Returns "found" on the tick the asked-for cooler turns
@@ -192,6 +186,8 @@ function M.tick(dt: number, ped: string?): string?
                 a.x, a.y, a.z, 3.0, key(), 0, mission)
             if ok and valid(h) and not dead[h] then
                 entity, asked, carried, ready, style_for = h, nil, false, false, 0.0
+                handing, resting = nil, nil
+                if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
                 return "found"
             end
         end
@@ -208,8 +204,29 @@ function M.tick(dt: number, ped: string?): string?
     end
     if h and ped then
         make_ready(dt, ped)
+        local hd = handing
+        if hd then
+            hd += dt
+            handing = hd
+            if hd >= HAND_AFTER then
+                handing = nil
+                call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, true)
+                call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, ped, 0, 0)
+                carried, carried_for = true, 0.0
+            end
+        end
+        local r = resting
+        if r and not carried then
+            r += dt
+            resting = r
+            if r >= REST then
+                resting = nil
+                swap()
+                return nil
+            end
+        end
         if not carried and call("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped) == h then
-            carried, carried_for = true, CARRY_SETTLE
+            carried, carried_for, resting = true, CARRY_SETTLE, nil
             return "picked_up"
         end
         if carried then
@@ -217,6 +234,7 @@ function M.tick(dt: number, ped: string?): string?
             if carried_for >= CARRY_SETTLE
                 and call("ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped) == false then
                 carried = false
+                resting = 0.0
                 return "put_down"
             end
         end
