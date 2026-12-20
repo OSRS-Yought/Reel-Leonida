@@ -1,35 +1,33 @@
 # Reel Leonida
 
-A fishing overhaul for GTA VI story mode. Runs on VISE / VODKA.
+Fishing overhaul mod for GTA VI story mode, runs on VISE / VODKA.
 
-The fishing in GTA VI is good, but the game only lets you keep a fish during one mission. After that you catch it, look at it, and throw it back. I wanted the rest of it. Keep the fish, carry it, put it in a cooler or the trunk, and go sell it to somebody who wants fish.
+So the fishing in GTA VI is actually pretty good, but the game only lets you keep a fish during one mission, and after that it's all catch and release. I wanted to be able to keep what I catch, carry it around, put it in a cooler or the trunk, and go sell it to somebody, so that's what this mod is for the most part. Further out I want cooking, storage on boats, a catch log, a fish market where prices move around based on what you've been selling, and forecasts you can buy that tell you where the fish are gonna be. The idea is you start out fishing from shore and work your way up to the offshore stuff by actually fishing, rather than just buying everything with heist money.
 
-That's where it starts. Later on there's cooking, boat storage, a catch log, a fish market with prices that move depending on what you've been selling, and forecasts you pay for that tell you where the fish will be. The idea is you start on the shore and work up to offshore big game by fishing, not by spending heist money.
+I'm also trying to make all of it look like it's part of the game, so wherever I can I'm using the game's own stuff instead of floating text and custom menus. Fish get carried with the same carry the game uses for small animals, and selling goes through the normal interaction menu on NPCs.
 
-I also want it to look like it belongs in the game. So no floating text and no made-up menus where I can avoid it. You carry fish the way the game carries small animals, and you sell through the game's own interaction menu.
+> **Status: still in development, not playable yet, so there's nothing to install.** I'm working on 0.1 right now and testing in game as it goes. If you want to look around, the design is in [`docs/design`](docs/design/2026-12-18-fishing-mod-design.md), the 0.1 plan is in [`docs/plans`](docs/plans/), and the research is in [`research/`](research/). The [`fish-tap`](plugins/fish-tap/README.md) weight plugin is the only part that's finished and tested so far, and its weights match what the game's catch card shows.
 
-> **Status: in development, not playable yet.** There's nothing to install right now. I'm building 0.1 and testing it in game as I go. The design is in [`docs/design`](docs/design/2026-12-18-fishing-mod-design.md), the 0.1 plan is in [`docs/plans`](docs/plans/), and the research is in [`research/`](research/). The [`fish-tap`](plugins/fish-tap/README.md) weight plugin is the one piece that's done and tested. Its weights match the game's catch card.
+## Why I'm making this
 
-## Why another fishing mod
+There's already a mod that lets you keep fish, but it comes with a setup `.exe` and a helper `.exe` that antivirus flagged, and I wasn't comfortable running that on my PC. So I figured I'd make one where there isn't anything like that to worry about:
 
-The other mod that lets you keep fish ships a setup `.exe` and a helper `.exe`, and antivirus flagged them. I didn't want to run that, so I'm not going to ask you to run something like it either. Here's the deal with this one:
+- Installing is just copying files into your game folder, and uninstalling is deleting them. There's no installer or setup `.exe`.
+- It doesn't go online at all.
+- There's no extra program running next to the game, and it doesn't fake key presses.
+- All of the source is here to read. The gameplay side is Luau scripts, and there's one native plugin (`fish-tap`) that gets the exact catch weight through VISE's native tracer. That plugin gets built from the source in this repo by a public GitHub build, so you can check it against what you download.
+- It doesn't replace files from any other mod.
 
-- **You install it by copying files and uninstall it by deleting them.** No installer, no setup `.exe`.
-- **It never goes online.**
-- **Nothing runs next to the game**, and nothing fakes your key presses.
-- **You can read all of it.** The gameplay is Luau scripts. There's one native plugin, `fish-tap`, which reads the exact catch weight through VISE's native tracer. It's built from the source in this repo by a public GitHub build, so you can check that what you download is what's here.
-- **It leaves your other mods alone.** It never replaces another mod's files.
-
-## What you'll need
+## What you need
 
 - GTA VI, Xbox Series build 1.0.2.1, running under VODKA
 - [VISE](https://github.com/letilav0/VISE)
 
-That's what I test on. Other builds might work, I just haven't tried them.
+That's the setup I'm testing on. It might work on other builds, I just haven't tried any.
 
 ## Roadmap
 
-This is the plan, and it moves around as I find out what the game will and won't let me do.
+This is the rough plan, and it'll probably shift around some as I figure out what the game will and won't let me do.
 
 | Release | Contents |
 |---|---|
@@ -44,14 +42,14 @@ This is the plan, and it moves around as I find out what the game will and won't
 
 ## Credits
 
-Made by **Yought ([OSRS-Yought](https://github.com/OSRS-Yought))**, with **Claude by Anthropic**. I come up with what the mod should do, make the calls, and do all the testing in game. Claude writes most of the code, the research notes and the docs. The commits say who did what.
+Made by **Yought ([OSRS-Yought](https://github.com/OSRS-Yought))** with **Claude by Anthropic**. To be upfront about it, the ideas, the decisions and all the in-game testing are me, and Claude writes most of the code, the research notes and the docs. The commits show which is which.
 
-This also stands on other people's work. The details are in [NOTICE.md](NOTICE.md):
-- [Leonida Fishing Club](https://github.com/MrCloudy2/leonida-fishing-club) by MrCloudy2, for the public fishing research (weight formula, hotspots, species override, Store prompt)
-- [VISE](https://github.com/letilav0/VISE) by letilav0, the runtime this runs on
-- [GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) by DurtyFree, for the model names I use to tell species apart
+It also leans on a lot of work other people already did and shared, which is all listed out in [NOTICE.md](NOTICE.md):
+- [Leonida Fishing Club](https://github.com/MrCloudy2/leonida-fishing-club) by MrCloudy2, for their public fishing research (weight formula, hotspots, species override, Store prompt)
+- [VISE](https://github.com/letilav0/VISE) by letilav0, which is the runtime this runs on
+- [GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) by DurtyFree, for the model names I use to tell which species is which
 
-This is a fan project. It's not affiliated with Rockstar Games or Take-Two Interactive.
+This is just a fan project and isn't affiliated with Rockstar Games or Take-Two Interactive.
 
 ## License
 
