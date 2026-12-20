@@ -116,7 +116,11 @@ function M.research_label(label: number): string
     for slot = 0, 3 do
         table.insert(t, tostring(call("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", h, slot)))
     end
-    if label ~= 0 then call("ENTITY::_SET_ENTITY_INTERACTION_PROMPT", "h,i32,u32->", h, 2, label) end
+    if label ~= 0 then
+        call("ENTITY::_SET_ENTITY_INTERACTION_PROMPT", "h,i32,u32->", h, 2, label)
+    else
+        call("ENTITY::_CLEAR_ENTITY_INTERACTION_SLOT_PROMPT", "h,i32->", h, 2)   -- back to the game's default
+    end
     return "slots " .. table.concat(t, " ")
 end
 
