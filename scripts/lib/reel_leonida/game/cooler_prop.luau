@@ -49,9 +49,10 @@ local WAYS: { [number]: { dict: string, grab: number, set: number? } } = {
     [0x2DF6A720] = { dict = ONE_HAND_LIFT, grab = 1.2, set = 0xA19499DC },   -- fish cooler's own
 }
 local shift = { 0.0, 0.0, 0.0 }        -- metres the carried cooler is shifted in the walking hand
-local fade, sent_k = 1.0, 1.0         -- how much of the shift is on (0 at a run)
+local run = { 0.0, 0.0, -0.12 }        -- the same at a run (tucked under the arm); a first guess
+local fade, sent_k = 1.0, 1.0         -- 1 = the walking shift, 0 = the run's
 local RUN_SPEED = 2.8                 -- metres a second; a guess at where the tuck starts
-local FADE_RATE = 5.0                 -- per second
+local FADE_RATE = 8.0                 -- per second
 local REST = 2.0                      -- seconds after a put-down before the cooler is swapped
 local CARRY_SETTLE = 1.5              -- seconds after a pick-up before "not carrying" counts
 
@@ -264,20 +265,22 @@ local function send_shift(k: number)
     sent_k = k
     for slot = 0, 1 do   -- the set's other four slots are empty (carrydata)
         Guard.try("events.emit", vise.events.emit, "reel_leonida.fish_carry.pose",
-            string.format("0x%08X %d %.3f %.3f %.3f 0 0 0", w.set, slot, shift[1] * k, shift[2] * k, shift[3] * k))
+            string.format("0x%08X %d %.3f %.3f %.3f 0 0 0", w.set, slot, run[1] + (shift[1] - run[1]) * k, run[2] + (shift[2] - run[2]) * k, run[3] + (shift[3] - run[3]) * k))
     end
 end
 
 function M.set_drop(x: number, y: number, z: number): boolean
     local w = WAYS[STYLE]
     if not w or not w.set then return false end
-    shift = { x, y, z }
+    if fade < 0.5 then run = { x, y, z } else shift = { x, y, z } end   -- the one in use now
     send_shift(fade)
     return true
 end
 
-function M.drop(): (number, number, number)
-    return shift[1], shift[2], shift[3]
+-- The shift in use now, and whether it is the run's.
+function M.drop(): (number, number, number, boolean)
+    local s = if fade < 0.5 then run else shift
+    return s[1], s[2], s[3], fade < 0.5
 end
 
 -- At a run the game tucks a one-hand carry under the arm, and the shift that puts the

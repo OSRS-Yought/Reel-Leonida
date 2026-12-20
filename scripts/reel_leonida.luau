@@ -538,11 +538,12 @@ local function cooler_tick(dt: number)
     for key, step in { NUMPAD2 = { 0, 0, -0.03 }, NUMPAD8 = { 0, 0, 0.03 }, NUMPAD4 = { -0.02, 0, 0 },
         NUMPAD6 = { 0.02, 0, 0 }, NUMPAD0 = { 0, -0.02, 0 }, NUMPAD5 = { 0, 0.02, 0 } } :: { [string]: { number } } do
         if select(2, pcall(vise.input.just_pressed, key)) == true then
-            local x, y, z = CoolerProp.drop()
+            local x, y, z, running = CoolerProp.drop()
             x, y, z = x + step[1], y + step[2], z + step[3]
             local ok = CoolerProp.set_drop(x, y, z)
-            log(string.format("research: cooler in the hand %.2f %.2f %.2f m, sent %s", x, y, z, tostring(ok)))
-            pcall(vise.subtitle.show, string.format("Cooler %.0f, %.0f, %.0f cm", x * 100, y * 100, z * 100), 3000)
+            local which = if running then "run" else "walk"
+            log(string.format("research: cooler in the hand (%s) %.2f %.2f %.2f m, sent %s", which, x, y, z, tostring(ok)))
+            pcall(vise.subtitle.show, string.format("Cooler %s %.0f, %.0f, %.0f cm", which, x * 100, y * 100, z * 100), 3000)
         end
     end
     -- TEMPORARY test key (Num 7): the cooler is set down beside the player, wherever it was.
