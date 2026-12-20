@@ -1345,7 +1345,9 @@ local store_walk: { ped: string, x: number, y: number, z: number, h: number, t: 
 local ROD_WEAPON = 0xF71EAF88            -- weapon_sports_fishingrod
 local ROD_MODEL = "w_sports_fishingrod_01"
 local rod_mode = 0
-local ROD_HASHES = { 0xCCCA787D, ROD_WEAPON }
+-- Tried in game 2026-12-19: the catalog name weaponspec_sports_fishingrod_default works for
+-- "has" and for taking the rod out; the weapon name's hash (ROD_WEAPON) does neither.
+local ROD_HASHES = { 0xCCCA787D }
 local rod_try = 0
 local rod_prop: string? = nil
 
