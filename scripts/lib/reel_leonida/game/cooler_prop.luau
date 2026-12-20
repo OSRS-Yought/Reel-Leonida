@@ -105,6 +105,22 @@ function M.place(ped: string, ahead: number, side: boolean?): boolean
     return true
 end
 
+-- Asks the game for the cooler where it was left (the cooler's own position and heading,
+-- as M.pos and M.heading gave them).
+function M.place_at(x: number, y: number, z: number, heading: number?): boolean
+    M.remove()
+    if call("VISE::_CREATE_OBJECT", "u64,v3,b->i32", key(), x, y, z, true) ~= 1 then return false end
+    asked = { x = x, y = y, z = z, t = 0.0, wait = 0.0, heading = heading }
+    return true
+end
+
+function M.heading(): number?
+    local h = entity
+    if not h then return nil end
+    local heading = call("ENTITY::GET_ENTITY_HEADING", "h->f32", h)
+    return if type(heading) == "number" then heading else nil
+end
+
 -- Research: use another prop from the next place() on.
 function M.set_model(name: string)
     M.remove()

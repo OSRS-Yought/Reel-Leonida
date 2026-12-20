@@ -29,6 +29,17 @@ check(back.market.last_day == 750000 and back.market.sold["rusty_anchor/salt"] =
     "the market comes back")
 check(Save.encode(back) == text, "encode is stable")
 
+-- where the cooler was left
+check(back.cooler.at == nil and not string.find(text, "\nK|", 1, true), "no cooler yet: no K line")
+state.cooler.at = { x = -1204.53, y = 388.14, z = 1.31, heading = 92.5 }
+local kept = Save.decode(Save.encode(state))
+check(kept ~= nil and math.abs(kept.cooler.at.x - -1204.53) < 0.006 and math.abs(kept.cooler.at.z - 1.31) < 0.006
+    and math.abs(kept.cooler.at.heading - 92.5) < 0.06, "the cooler's place comes back")
+state.cooler.at = "carried"
+check(Save.decode(Save.encode(state)).cooler.at == "carried", "a carried cooler comes back as carried")
+check(select(2, Save.decode("RL|1\nC|12\nK|a|b|c|0\n")) == "bad_line 3", "a bad cooler place is refused")
+state.cooler.at = nil
+
 check(select(2, Save.decode("RL|2\nC|12\n")) == "newer_version", "a newer version is refused")
 check(select(2, Save.decode("hello")) == "bad_header", "not a save")
 check(select(2, Save.decode("")) == "bad_header" and select(2, Save.decode(nil)) == "bad_header", "nothing is not a save")

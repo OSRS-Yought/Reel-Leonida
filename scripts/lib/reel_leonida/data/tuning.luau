@@ -19,7 +19,8 @@ return {
     BUYER_FAR = 120,             -- ... and is removed
     FOCUS_GRACE = 6.0,           -- seconds the SELL FISH row stays after the player looks away
     HOLD_TO_CARRY = 0.7,         -- seconds the cooler's button is held before it is picked up
-    COOLER_FAR = 40,             -- metres from a set-down cooler at which it comes to you again
+    COOLER_SHOWN = 80,           -- metres from where the cooler was left at which it is put into the world
+    COOLER_HIDDEN = 120,         -- metres at which it is taken out again (it stays where it was left)
     KEEP_AFTER = 3.0,            -- seconds a fish is held before KEEP shows (the catch card opens about then)
     FISH_LEFT = 30,              -- metres from a fish put down or thrown at which it counts as let go
     MAX_DAY_JUMP = 30,           -- most days the market advances in one step

@@ -6,6 +6,8 @@
 --
 --   RL|1                         header and version
 --   C|12                         cooler capacity
+--   K|x|y|z|heading              where the cooler was left; K|carried while it is in the hands
+--                                (no K line: the player has not had a cooler yet)
 --   F|species|oz|g|size class|lure|x|y|z|day|hour|unix     one fish (g = game, e = estimated)
 --   M|4012                       the market's last day
 --   s|rusty_anchor/salt|3000     fish of a water sold to a buyer lately, x 1000
@@ -48,6 +50,12 @@ end
 
 function M.encode(state: any): string
     local lines = { "RL|" .. whole(M.VERSION), "C|" .. whole(state.cooler.capacity) }
+    local at = state.cooler.at
+    if at == "carried" then
+        table.insert(lines, "K|carried")
+    elseif type(at) == "table" then
+        table.insert(lines, string.format("K|%.2f|%.2f|%.2f|%.1f", at.x, at.y, at.z, at.heading or 0))
+    end
     for _, f in state.cooler.fish do
         table.insert(lines, table.concat({
             "F", clean(f.species), whole(f.oz), if f.source == "game" then "g" else "e",
@@ -118,6 +126,14 @@ function M.decode(text: any): (any?, string?)
                 local capacity = int(f[2])
                 if capacity == nil or capacity < 0 then return nil, bad end
                 state.cooler.capacity = capacity
+            elseif kind == "K" then
+                if f[2] == "carried" then
+                    state.cooler.at = "carried"
+                else
+                    local x, y, z, heading = num(f[2]), num(f[3]), num(f[4]), num(f[5])
+                    if x == nil or y == nil or z == nil then return nil, bad end
+                    state.cooler.at = { x = x, y = y, z = z, heading = heading or 0 }
+                end
             elseif kind == "F" then
                 local source = if f[4] == "g" then "game" elseif f[4] == "e" then "estimated" else nil
                 local oz, x, y, z = int(f[3]), num(f[7]), num(f[8]), num(f[9])

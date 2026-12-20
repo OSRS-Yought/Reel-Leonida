@@ -76,6 +76,12 @@ local tap_hold = TapHold.new(Tuning.HOLD_TO_CARRY)
 -- interaction with the game's Pick Up entry never drew, and the game's own pick-up shows
 -- only on a cooler that has been carried. So PICK UP COOLER is also the list's last row.
 local cooler_locked = false   -- the cooler's pick-up is off while a fish is in the hand
+-- One cooler, and it stays where it is left (Yought's design, 2026-12-20). Where that is:
+-- { x, y, z, heading }, "carried", or nil when the player has not had a cooler yet (the
+-- first one turns up beside them when the rod comes out). In the save.
+local cooler_at: any = nil
+local cooler_blip: number? = nil
+local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
 local list_page = 1
@@ -109,7 +115,7 @@ local function save()
     if not loaded then return end
     local ok, why = store:write({
         version = Save.VERSION,
-        cooler = { capacity = cooler.capacity, fish = cooler:list() },
+        cooler = { capacity = cooler.capacity, fish = cooler:list(), at = cooler_at },
         market = market:state(),
         tally = tally,
     })
@@ -335,6 +341,7 @@ make_flow(nil)
 
 local function take_state(state: any)
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
+    cooler_at = state.cooler.at
     market = Market.new(state.market, pool, SellPoints.ids(), SellPoints.home_waters())
     tally = state.tally or {}
     loaded = true
@@ -355,6 +362,7 @@ end
 
 local open_list: (mode: string) -> ()
 local carry_cooler: (p: string) -> ()
+local cooler_is: (at: any) -> ()
 
 local function on_pick(row: number)
     local r = list_rows[row]
@@ -409,6 +417,7 @@ carry_cooler = function(p: string)
     close_list()
     if CoolerProp.pick_up(p) then
         drop_cooler_prompt()
+        cooler_is("carried")
         log("cooler picked up")
     else
         log("cooler could not be picked up")
@@ -440,22 +449,57 @@ local function prompt_cooler()
     if not cooler_prompt then log("the cooler's prompt was not made") end
 end
 
+-- Notes where the cooler is (or that it is in the hands) and saves when that has changed.
+local cooler_icon_for: any = false
+local function cooler_icon(at: any)
+    if cooler_icon_for == at then return end
+    cooler_icon_for = at
+    if cooler_blip then Ui.blip_remove(cooler_blip) end
+    cooler_blip = nil
+    if type(at) == "table" then
+        cooler_blip = Ui.blip(at.x, at.y, at.z, "Cooler", COOLER_STYLE, COOLER_SPRITE)
+        log("cooler icon " .. (if cooler_blip then "shown" else "REFUSED"))
+    end
+end
+
+cooler_is = function(at: any)
+    local was = cooler_at
+    local same = was == at
+    if type(was) == "table" and type(at) == "table" then
+        same = (was.x - at.x) ^ 2 + (was.y - at.y) ^ 2 + (was.z - at.z) ^ 2 < 0.25 ^ 2
+    end
+    cooler_at = at
+    cooler_icon(at)
+    if not same then save() end
+end
+
+local function cooler_seen()
+    local x, y, z = CoolerProp.pos()
+    if x and y and z then cooler_is({ x = x, y = y, z = z, heading = CoolerProp.heading() or 0 }) end
+end
+
 local function cooler_tick(dt: number)
     local p = ped
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
         prompt_cooler()
+        if loaded then cooler_seen() end
         log("cooler is down")
     elseif event == "picked_up" then
         close_list()
         drop_cooler_prompt()
+        if loaded then cooler_is("carried") end
         log("cooler picked up with the game's own prompt")
     elseif event == "put_down" then
         prompt_cooler()
+        if loaded then cooler_seen() end
         log("cooler put down")
     elseif event == "lost" then
         drop_cooler_prompt()
         close_list()
+        -- not where it was left, or never came: the next rod out brings a new one
+        -- (to come: a replacement from the Ammu-Nation counter instead)
+        if loaded then cooler_is(nil) end
         log("cooler is gone from the world")
     end
     if not p or in_mission or not loaded then return end
@@ -469,21 +513,23 @@ local function cooler_tick(dt: number)
     end
 
     local state = CoolerProp.state()
-    -- The cooler comes along: when the rod is out and it is not near, it is set beside you.
-    if rod_out and state ~= "coming" and state ~= "carried" then
-        local far = state == "none"
-        if state == "down" then
-            local cx, cy = CoolerProp.pos()
-            local px, py = World.player_pos(p)
-            if cx and cy and px and py then
-                far = (cx - px) ^ 2 + (cy - py) ^ 2 > Tuning.COOLER_FAR ^ 2
-            end
-        end
-        if far then
+    -- The cooler stays where it was left. It is in the world only while the player is near.
+    local at = cooler_at
+    local px, py = World.player_pos(p)
+    if type(at) == "table" and px and py then
+        local d2 = (at.x - px) ^ 2 + (at.y - py) ^ 2
+        if state == "none" and d2 < Tuning.COOLER_SHOWN ^ 2 then
+            if not CoolerProp.place_at(at.x, at.y, at.z, at.heading) then log("the game did not take the cooler request") end
+        elseif state == "down" and d2 > Tuning.COOLER_HIDDEN ^ 2 then
             close_list()
             drop_cooler_prompt()
-            if not CoolerProp.place(p, 1.0, true) then log("the game did not take the cooler request") end
+            CoolerProp.remove()
+            log("cooler left behind (it stays where it was set down)")
         end
+        cooler_icon(at)   -- after a load
+    elseif state == "none" and (at == "carried" or (at == nil and rod_out)) then
+        -- it was in the hands when the game was left, or this is the first cooler
+        if not CoolerProp.place(p, 1.0, true) then log("the game did not take the cooler request") end
     end
 
     -- With a fish in hand the cooler's prompt is taken away: in game the KEEP prompt did
