@@ -1340,12 +1340,19 @@ vise.on_tick(function(dt: number)
             local okf, fx, fy, fz = false, 0, 0, 0
             if f then okf, fx, fy, fz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", f, true) end
             if x and y and z and okf and type(fx) == "number" then
-                -- Also in the player's frame at the start: ahead of / to the right of the cooler.
-                local h = math.rad(reach_h)
+                -- Also the fish in the player's own frame (the game's forward vector and heading),
+                -- and the cooler in that frame.
                 local dx, dy = fx - x, fy - y
-                log(string.format("reach t %.1f fish-box %.2f %.2f %.2f flat %.2f | ahead %.2f right %.2f", reach_t,
-                    dx, dy, fz - z, math.sqrt(dx * dx + dy * dy),
-                    -math.sin(h) * dx + math.cos(h) * dy, math.cos(h) * dx + math.sin(h) * dy))
+                local me = player()
+                local okq, px, py = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", me or "", true)
+                local okv, vx, vy = pcall(vise.native.call, "ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", me or "")
+                local okh, hh = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEADING", "h->f32", me or "")
+                if okq and okv and type(px) == "number" and type(vx) == "number" then
+                    local ax, ay, cx, cy = fx - px, fy - py, x - px, y - py
+                    log(string.format("reach t %.1f fish-box %.2f %.2f %.2f | heading %.0f fwd %.2f %.2f | fish ahead %.2f right %.2f | box ahead %.2f right %.2f",
+                        reach_t, dx, dy, fz - z, if okh and type(hh) == "number" then hh else -999, vx, vy,
+                        ax * vx + ay * vy, ax * vy - ay * vx, cx * vx + cy * vy, cx * vy - cy * vx))
+                end
             end
         end
         if reach_t >= STORE_GONE and reach_fish then
