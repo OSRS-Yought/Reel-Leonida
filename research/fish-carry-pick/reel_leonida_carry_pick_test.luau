@@ -1348,8 +1348,12 @@ local rod_mode = 0
 local rod_prop: string? = nil
 
 local function rod_begin(ped: string, x: number, y: number, z: number)
-    rod_mode = rod_mode % 2 + 1
+    -- Seen in game 2026-12-19: the bare rod model as a prop is untextured, falls over and
+    -- blocks the character, so only the player's own rod is tried now.
+    rod_mode = 1
     if rod_mode == 1 then
+        local okh, has = pcall(vise.native.call, "WEAPON::HAS_PED_GOT_WEAPON", "h,u32,i32,b->b", ped, ROD_WEAPON, 0, false)
+        log("reach rod: has rod -> " .. tostring(okh) .. " " .. tostring(has))
         local ok, err = pcall(vise.native.call, "WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->",
             ped, ROD_WEAPON, true, 0, false, false, 4)
         log("reach rod: equip own rod -> " .. tostring(ok) .. " " .. tostring(err))
