@@ -351,7 +351,8 @@ local box_kind = 0
 local reach_t: number? = nil   -- seconds since the cooler part started, for the position log
 local reach_next = 0.0
 local reach_h = 0.0
-local STORE_AT = 0.75        -- metres between the player and the cooler when storing
+local STORE_LEFT = 0.16      -- radians the player faces to the left of the cooler
+local STORE_AT = 0.76        -- metres between the player and the cooler when storing
 local STORE_GONE = 2.7      -- seconds into the clip at which the fish is inside (it drops out of sight there)
 local reach_fish: string? = nil
 
@@ -1349,7 +1350,7 @@ vise.on_tick(function(dt: number)
                 local okh, hh = pcall(vise.native.call, "ENTITY::GET_ENTITY_HEADING", "h->f32", me or "")
                 if okq and okv and type(px) == "number" and type(vx) == "number" then
                     local ax, ay, cx, cy = fx - px, fy - py, x - px, y - py
-                    log(string.format("reach t %.1f fish-box %.2f %.2f %.2f | heading %.0f fwd %.2f %.2f | fish ahead %.2f right %.2f | box ahead %.2f right %.2f",
+                    log(string.format("reach t %.1f fish-box %.2f %.2f %.2f | heading %.2f fwd %.2f %.2f | fish ahead %.2f right %.2f | box ahead %.2f right %.2f",
                         reach_t, dx, dy, fz - z, if okh and type(hh) == "number" then hh else -999, vx, vy,
                         ax * vx + ay * vy, ax * vy - ay * vx, cx * vx + cy * vy, cx * vy - cy * vx))
                 end
@@ -1456,14 +1457,15 @@ vise.on_tick(function(dt: number)
                 local dx, dy = bx - px, by - py
                 local d = math.sqrt(dx * dx + dy * dy)
                 if d > 0.05 and d < 3.0 then
-                    -- Seen in game: with the plain heading toward the cooler the character plays the
-                    -- clip facing AWAY from it, so turn half a circle (cause not yet known: the
-                    -- clip's own facing, or the heading convention; the log's fwd lines will say).
-                    reach_h = (math.deg(math.atan2(-dx, dy)) + 180) % 360
+                    -- Headings are in RADIANS in this game (read back in game 2026-12-19: 5.6 for
+                    -- a forward vector of 0.60, 0.80), zero = +y, growing to the left. The clip
+                    -- lays the fish 0.75 m ahead and 0.12 m to the right, so face a little left
+                    -- of the cooler.
+                    reach_h = math.atan2(-dx, dy) + STORE_LEFT
                     pcall(vise.native.call, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", ped,
                         bx - dx / d * STORE_AT, by - dy / d * STORE_AT, pz, false, false, false, 0.0)
                     pcall(vise.native.call, "ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, reach_h)
-                    log(string.format("reach stand: was %.2f m from the cooler, now %.2f, heading %.0f", d, STORE_AT, reach_h))
+                    log(string.format("reach stand: was %.2f m from the cooler, now %.2f, heading %.2f rad", d, STORE_AT, reach_h))
                 end
             end
         end
