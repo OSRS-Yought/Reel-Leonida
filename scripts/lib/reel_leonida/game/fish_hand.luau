@@ -17,7 +17,7 @@
 -- Several fish can be out at once (one in each hand, others on the ground): each is its
 -- own object from M.new().
 --
--- Not here yet: the tail sway of a carried fish (still in the research script).
+-- The carried fish's straightening and sway are in game/fish_sway.
 
 local Guard = require("reel_leonida/game/guard")
 local Carry = require("reel_leonida/data/carry")

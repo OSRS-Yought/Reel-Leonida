@@ -14,6 +14,7 @@ local World = require("reel_leonida/game/world")
 local Ui = require("reel_leonida/game/ui")
 local CoolerProp = require("reel_leonida/game/cooler_prop")
 local FishHand = require("reel_leonida/game/fish_hand")
+local FishSway = require("reel_leonida/game/fish_sway")
 local CoolerStore = require("reel_leonida/game/cooler_store")
 local CoolerTake = require("reel_leonida/game/cooler_take")
 local FishTap = require("reel_leonida/catch/fish_tap")
@@ -229,6 +230,10 @@ local function hand_tick(dt: number)
             end
         end
     end
+    -- The fish in the hand hangs straight and swings; not while the game plays its own
+    -- motion on it (into or out of the cooler).
+    local held = if storing_entry == nil and taking_entry == nil then fish_to_store() else nil
+    FishSway.step(dt, p, if held then held.h:entity() else nil)
 end
 
 -- ---------------------------------------------------------------- catch card
@@ -784,6 +789,7 @@ end)
 
 vise.on_unload(function()
     Ui.close_all()
+    FishSway.stop()
     card_clear()
     -- the fish in the hand is not in the save: back into the cooler when there is room
     buyers:cleanup()
