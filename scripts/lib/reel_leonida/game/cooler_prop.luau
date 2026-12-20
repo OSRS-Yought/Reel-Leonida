@@ -174,23 +174,6 @@ function M.set_pickable(on: boolean)
     pickable = on
 end
 
--- RESEARCH 2026-12-20: let the game offer its own pick-up. A cooler marked carriable had a
--- pick-up of the game's own drawn beside the mod's line (2026-12-19), which is the pair
--- wanted now. While on, a cooler that is down is kept marked (unmarked while not pickable)
--- and is not swapped after a put-down.
-local native = false
-local marked = false
-local animal_flags: { string }? = nil   -- also the carrying flags a dead animal has (as masks)
-function M.set_native(on: boolean, masks: { string }?)
-    native = on
-    if masks ~= animal_flags then marked = false end
-    animal_flags = masks
-    if not on and entity and marked and not carried then
-        call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", entity, 0x20000, false)
-        marked = false
-    end
-end
-
 -- Loads the carry style for a cooler that has just turned up.
 local function make_ready(dt: number, ped: string)
     local h = entity
@@ -240,7 +223,6 @@ function M.tick(dt: number, ped: string?): string?
                 a.x, a.y, a.z, 3.0, key(), 0, mission)
             if ok and valid(h) and not dead[h] then
                 entity, asked, carried, ready, style_for = h, nil, false, false, 0.0
-                marked = false
                 handing, resting = nil, nil
                 if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
                 return "found"
@@ -273,19 +255,10 @@ function M.tick(dt: number, ped: string?): string?
                 call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, true)
                 call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, ped, 0, 0)
                 carried, carried_for = true, 0.0
-                marked = true
-            end
-        end
-        if native and ready and not carried and not handing and marked ~= pickable then
-            marked = pickable
-            call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, marked)
-            for _, m in animal_flags or {} do
-                call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", h, m, marked)
-            end
-            vise.log("[reel] research: cooler " .. (if marked then "marked carriable" else "unmarked"))
+                end
         end
         local r = resting
-        if r and not carried and not native then
+        if r and not carried then
             r += dt
             resting = r
             if r >= REST then
@@ -296,7 +269,6 @@ function M.tick(dt: number, ped: string?): string?
         end
         if not carried and call("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped) == h then
             carried, carried_for, resting = true, CARRY_SETTLE, nil
-            marked = true
             return "picked_up"
         end
         if carried then

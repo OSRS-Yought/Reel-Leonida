@@ -8,7 +8,6 @@
 -- Log lines start with [reel].
 
 local Tuning = require("reel_leonida/data/tuning")
-local Carry = require("reel_leonida/data/carry")
 local Species = require("reel_leonida/data/species")
 local Fishing = require("reel_leonida/game/fishing")
 local World = require("reel_leonida/game/world")
@@ -67,32 +66,15 @@ local running_for = 0.0
 local plugin_told: string? = nil
 
 -- The cooler's one line, on Y, like a safe's (Yought, 2026-12-20): tap for what is inside,
--- hold to pick it up. It reads STORAGE (n/12), or STOW <FISH> while a fish is in the hand.
+-- hold to pick it up. It reads COOLER (n/12), or STOW <FISH> while a fish is in the hand.
 -- A car-trunk pair (PICK UP on Y, STORAGE on X) was tried first: the game hides the trunk's
 -- X line while the rod is out, and X then kicks the cooler.
 local cooler_prompt: number? = nil
 local store_text = ""
 local tap_hold = TapHold.new(Tuning.HOLD_TO_CARRY)
--- TEMPORARY research (Num 1): two lines that both show with the rod out, STORAGE as a tap
--- on Y and PICK UP as a hold on Y, the way a body or a safe has them. Way 0 = the one line.
--- Pick Up entries and action (hold, Y slot) are from the game's prompt and action tables.
-local HOLD_RING = 0x9AE074FF
-local PICK_UP = { 0x04, 0x42A63EC7, 0x60, 0x35BF351F }
-local PAIR_WAYS: { any } = {
-    { pick = PICK_UP },                                             -- both at the cooler's origin
-    { pick = PICK_UP, pick_at = { 0, 0, 0.35 } },                   -- PICK UP above the lid
-    { pick = PICK_UP, store_at = { 0, 0, 0.35 } },                  -- STORAGE above the lid
-    { pick = { 0x60, 0x35BF351F }, pick_at = { 0, 0, 0.35 }, ring = true },
-    { pick = { 0x04, 0x6A05048A, 0x60, 0x35BF351F }, pick_at = { 0, 0, 0.35 } },
-    { pick = PICK_UP, pick_at = { 0, 0, 0.35 }, store_entity = true },   -- both the game's kind
-    { pick = PICK_UP, pick_at = { 0, 0, 0.35 }, ring = true },
-    { native = true },                                   -- the game's own pick-up of a carriable
-    { native = true, store_at = { 0, 0, 0.35 } },
-    { native = true, animal = true },                    -- and the flags a dead animal has
-}
-local pair_way = 0
-local store_entity: number? = nil
-local pick_entity: number? = nil
+-- A second line for the pick-up was looked for the same day and not found: an entity
+-- interaction with the game's Pick Up entry never drew, and the game's own pick-up shows
+-- only on a cooler that has been carried. So PICK UP COOLER is also the list's last row.
 local cooler_locked = false   -- the cooler's pick-up is off while a fish is in the hand
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
@@ -418,9 +400,7 @@ end
 
 local function drop_cooler_prompt()
     if cooler_prompt then Ui.prompt_remove(cooler_prompt) end
-    if store_entity then Ui.entity_prompt_remove(store_entity) end
-    if pick_entity then Ui.entity_prompt_remove(pick_entity) end
-    cooler_prompt, store_entity, pick_entity = nil, nil, nil
+    cooler_prompt = nil
     tap_hold:reset()
 end
 
@@ -449,31 +429,15 @@ local function prompt_cooler()
     local h = CoolerProp.entity()
     if not h then return end
     store_text = storage_text()
-    local w = PAIR_WAYS[pair_way]
-    if w and w.store_entity then
-        store_entity = Ui.entity_prompt_on(h, store_text, {})
+    local x, y, z = CoolerProp.pos()
+    if x and y and z then
+        -- a spot in the world at the box, not the cooler itself: a prompt on the cooler
+        -- rode up with the lid as it opened (in game 2026-12-20)
+        cooler_prompt = Ui.prompt_at(x, y, z + 0.2, store_text)
     else
-        local at = (w and w.store_at) or { nil, nil, nil }
-        local x, y, z = CoolerProp.pos()
-        if not w and x and y and z then
-            -- a spot in the world at the box, not the cooler itself: a prompt on the cooler
-            -- rode up with the lid as it opened (in game 2026-12-20)
-            cooler_prompt = Ui.prompt_at(x, y, z + 0.2, store_text)
-        else
-            cooler_prompt = Ui.prompt_on(h, store_text, at[1], at[2], at[3])
-        end
+        cooler_prompt = Ui.prompt_on(h, store_text)
     end
-    local masks: { string }? = nil
-    if w and w.animal then
-        masks = {}
-        for _, i in Carry.FLAGS do table.insert(masks, Carry.flag_mask(i)) end
-    end
-    CoolerProp.set_native(w ~= nil and w.native == true, masks)
-    if w and w.pick and not cooler_locked then
-        pick_entity = Ui.entity_prompt_on(h, "PICK UP", w.pick, w.pick_at, if w.ring then { HOLD_RING } else nil)
-    end
-    if w then log(string.format("research: pair way %d, storage %s pick %s", pair_way, tostring(cooler_prompt or store_entity), tostring(pick_entity))) end
-    if not cooler_prompt and not store_entity then log("the cooler's prompt was not made") end
+    if not cooler_prompt then log("the cooler's prompt was not made") end
 end
 
 local function cooler_tick(dt: number)
@@ -502,7 +466,6 @@ local function cooler_tick(dt: number)
         cooler_locked = fish_held
         CoolerProp.set_pickable(not fish_held)
         log("cooler pick-up " .. (if fish_held then "off (fish in hand)" else "on"))
-        if pair_way > 0 and (cooler_prompt or store_entity) then prompt_cooler() end
     end
 
     local state = CoolerProp.state()
@@ -527,7 +490,7 @@ local function cooler_tick(dt: number)
     -- not draw on the catch card while the cooler's prompt was up near by (2026-12-18;
     -- whether that is the cause is being tested).
     local holding = flow ~= nil and flow.held ~= nil
-    local up = cooler_prompt ~= nil or store_entity ~= nil
+    local up = cooler_prompt ~= nil
     if holding and up then
         close_list()
         drop_cooler_prompt()
@@ -536,30 +499,20 @@ local function cooler_tick(dt: number)
     end
     if state ~= "down" then return end
 
-    if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
-        pair_way = (pair_way + 1) % (#PAIR_WAYS + 1)
-        pcall(vise.subtitle.show, string.format("Cooler lines: way %d of %d", pair_way, #PAIR_WAYS), 4000)
-        prompt_cooler()
-    end
+    local id = cooler_prompt
+    if not id then return end
     local text = storage_text()
     if text ~= store_text then
-        if cooler_prompt then Ui.prompt_text(cooler_prompt, text) end
-        if store_entity then Ui.entity_prompt_text(store_entity, text) end
+        Ui.prompt_text(id, text)
         store_text = text
     end
-    local pressed = (cooler_prompt ~= nil and Ui.prompt_pressed(cooler_prompt))
-        or (store_entity ~= nil and Ui.entity_prompt_pressed(store_entity))
-    -- With a fish in the hand the cooler stays put, so the press acts at once; so it does
-    -- when PICK UP has a line of its own.
+    -- With a fish in the hand the cooler stays put, so the press acts at once.
     local what: string? = nil
-    if pick_entity and Ui.entity_prompt_pressed(pick_entity) then
-        log("research: PICK UP line completed")
-        what = "hold"
-    elseif cooler_locked or (pair_way > 0 and not PAIR_WAYS[pair_way].native) then
+    if cooler_locked then
         tap_hold:reset()
-        if pressed then what = "tap" end
+        if Ui.prompt_pressed(id) then what = "tap" end
     else
-        what = tap_hold:step(dt, pressed, Ui.prompt_button_down())
+        what = tap_hold:step(dt, Ui.prompt_pressed(id), Ui.prompt_button_down())
     end
     if what == "hold" then
         carry_cooler(p)
@@ -827,29 +780,8 @@ end
 
 FishTap.start()
 
--- TEMPORARY (2026-12-20, frame-time spikes): the slowest run of each part of the tick,
--- logged every 5 s when any part took over 2 ms. Remove before release.
-local cost: { [string]: number } = {}
-local cost_wait = 5.0
-local function timed(name: string, f: (...any) -> (), ...: any)
-    local t0 = vise.time.clock()
-    f(...)
-    local ms = (vise.time.clock() - t0) * 1000
-    if ms > (cost[name] or 0) then cost[name] = ms end
-end
-
 vise.on_tick(function(dt: number)
     running_for += dt
-    cost_wait -= dt
-    if cost_wait <= 0 then
-        cost_wait = 5.0
-        local parts = {}
-        for name, ms in cost do
-            if ms > 2 then table.insert(parts, string.format("%s %.1f", name, ms)) end
-        end
-        if #parts > 0 then log("slow (ms, worst in 5 s): " .. table.concat(parts, ", ")) end
-        cost = {}
-    end
     Ui.tick()
     local state = store:poll()
     if state then take_state(state) end
@@ -862,7 +794,7 @@ vise.on_tick(function(dt: number)
     if poll_wait <= 0 then
         local step = Tuning.POLL_EVERY - poll_wait
         poll_wait = Tuning.POLL_EVERY
-        timed("poll", poll, step)
+        poll(step)
     end
 
     if keep_wait and flow.held ~= nil and flow.held_for >= Tuning.KEEP_AFTER then show_view() end
@@ -875,10 +807,10 @@ vise.on_tick(function(dt: number)
         if not ok then log("keep refused: " .. tostring(why)) end
     end
 
-    timed("hand", hand_tick, dt)
-    timed("cooler", cooler_tick, dt)
-    timed("sell", sell_tick, dt)
-    timed("card", card_tick, dt)
+    hand_tick(dt)
+    cooler_tick(dt)
+    sell_tick(dt)
+    card_tick(dt)
 end)
 
 vise.on_unload(function()
