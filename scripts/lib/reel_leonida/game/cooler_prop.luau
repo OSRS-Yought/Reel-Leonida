@@ -40,6 +40,7 @@ local dead: { [string]: boolean } = {}   -- removed coolers; the game still find
 local ready = false                      -- the cooler has been marked carriable
 local style_for = 0.0
 local carried_for = 0.0
+local pickable = true                    -- false while the game must not offer to pick it up
 
 local function valid(h: any): boolean
     return type(h) == "string" and vise.native.handle_valid(h)
@@ -121,10 +122,27 @@ function M.pick_up(ped: string): boolean
     return true
 end
 
+-- Whether the game may pick the cooler up. Off while a fish is in the hand: on the
+-- hangout cooler the game drew a pick-up of its own beside STORE FISH, and taking it
+-- dropped the fish (2026-12-19). Clearing the carriable mark is the try; whether that
+-- takes the game's prompt away is not yet seen in game.
+function M.set_pickable(on: boolean)
+    if on == pickable then return end
+    pickable = on
+    local h = entity
+    if not h or carried then return end
+    if on then
+        ready, style_for = false, 0.0   -- mark it carriable again
+    else
+        call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, false)
+        ready = false
+    end
+end
+
 -- Loads the carry style and marks a cooler that has just turned up as carriable.
 local function make_ready(dt: number, ped: string)
     local h = entity
-    if not h or ready or carried then return end
+    if not h or ready or carried or not pickable then return end
     if style_for == 0 then call("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", STYLE, ped) end
     style_for += dt
     local loaded = call("TASK::_HAS_REQUESTED_CARRIABLE_CONFIG_LOADED", "u32,h->b", STYLE, ped)
@@ -136,7 +154,7 @@ local function make_ready(dt: number, ped: string)
 end
 
 -- Call every tick with the player. Returns "found" on the tick the asked-for cooler turns
--- up, "put_down" when the player has let go of a carried cooler (the game's PUT DOWN or
+-- up, "picked_up" when the player took it with a prompt of the game's own, "put_down" when the player has let go of a carried cooler (the game's PUT DOWN or
 -- THROW), "lost" when it never came or is gone from the world, else nil.
 function M.tick(dt: number, ped: string?): string?
     local a = asked
@@ -166,6 +184,10 @@ function M.tick(dt: number, ped: string?): string?
     end
     if h and ped then
         make_ready(dt, ped)
+        if not carried and call("PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped) == h then
+            carried, carried_for = true, CARRY_SETTLE
+            return "picked_up"
+        end
         if carried then
             carried_for += dt
             if carried_for >= CARRY_SETTLE
