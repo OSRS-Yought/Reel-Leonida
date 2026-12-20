@@ -382,6 +382,9 @@ function M.tick(dt: number, ped: string?): string?
                 fastened = nil
                 handing, resting = nil, nil
                 if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
+                -- A new cooler hangs where it was made until something touches it (seen in
+                -- game 2026-12-20, a hand's width above the ground): a push down wakes it.
+                call("ENTITY::SET_ENTITY_VELOCITY", "h,v3->", h, 0.0, 0.0, -1.0)
                 return "found"
             end
         end

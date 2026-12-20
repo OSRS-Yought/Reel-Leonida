@@ -618,6 +618,12 @@ local function cooler_tick(dt: number)
                 else
                     was.x, was.y, was.z = x, y, z   -- kept current for the near/far check
                 end
+            elseif type(was) == "table" and math.abs(z - was.z) > 0.03 and moved_save <= 0 then
+                -- it has settled lower (or higher) than where it was let go: a cooler
+                -- brought back at the old height would hang in the air
+                moved_save = 5.0
+                was.x, was.y, was.z = x, y, z
+                save()
             end
         end
     end
