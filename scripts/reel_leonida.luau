@@ -31,7 +31,6 @@ local Save = require("reel_leonida/persist/save")
 local Store = require("reel_leonida/persist/store")
 local CatchCard = require("reel_leonida/ui/catch_card")
 local CoolerList = require("reel_leonida/ui/cooler_list")
-local TapHold = require("reel_leonida/ui/tap_hold")
 
 local VERSION = "0.1.0-dev"
 local PLUGIN_WAIT = 20.0    -- seconds to wait for fish-tap before saying it is missing
@@ -63,10 +62,12 @@ local poll_wait = 0.0
 local running_for = 0.0
 local plugin_told: string? = nil
 
-local cooler_prompt: number? = nil
+-- The cooler's two lines, like a car trunk's (Yought's design, 2026-12-20): PICK UP on Y,
+-- STORAGE (n/12) on X, which reads STOW <FISH> while a fish is in the hand.
+local pick_prompt: number? = nil
+local store_prompt: number? = nil
+local store_text = ""
 local cooler_locked = false   -- the cooler's pick-up is off while a fish is in the hand
-local tap_hold = TapHold.new(Tuning.HOLD_TO_CARRY)
-local cooler_prompt_text = ""
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
 local list_page = 1
@@ -334,10 +335,6 @@ local function on_pick(row: number)
     if r.kind == "more" then
         list_page += 1
         open_list("inside")
-    elseif r.kind == "carry" then
-        close_list()
-        local p = ped
-        if p then carry_cooler(p) end
     elseif r.kind == "fish" then
         -- taking a fish out: it goes to the hand, like a beer from one of the game's coolers
         -- one at a time on the way out; fish already out (in a hand, on the ground) stay
@@ -369,9 +366,9 @@ open_list = function(mode: string)
 end
 
 local function drop_cooler_prompt()
-    if cooler_prompt then Ui.prompt_remove(cooler_prompt) end
-    cooler_prompt = nil
-    tap_hold:reset()
+    if pick_prompt then Ui.prompt_remove(pick_prompt) end
+    if store_prompt then Ui.entity_prompt_remove(store_prompt) end
+    pick_prompt, store_prompt = nil, nil
 end
 
 -- The game does the carry, and its own PUT DOWN and THROW prompts end it.
@@ -385,134 +382,29 @@ carry_cooler = function(p: string)
     end
 end
 
+local function storage_text(): string
+    local entry = fish_to_store()
+    if entry and cooler:free() > 0 then
+        local sp = Species.by_model[entry.rec.species]
+        return "STOW " .. string.upper(if sp then sp.name else "fish")
+    end
+    return string.format("STORAGE (%d/%d)", cooler:count(), cooler.capacity)
+end
+
+-- PICK UP first, then STORAGE: made in that order they show as two lines (in game
+-- 2026-12-20). With a fish in the hand there is no PICK UP.
 local function prompt_cooler()
     drop_cooler_prompt()
     local h = CoolerProp.entity()
-    if h then
-        cooler_prompt = Ui.prompt_on(h, "OPEN COOLER")
-        cooler_prompt_text = "OPEN COOLER"
-    end
-end
-
--- TEMPORARY research key (Num 1): mark the cooler carriable, which brings up the game's
--- own unlabelled pick-up, and put the next label on it. 0 = no label; the others are the
--- label hashes the game was seen setting on people (carry-loot recording); what they read
--- is not known. Remove before release.
--- Seen in game 2026-12-19 (Yought): these pick the prompt's button and ring, not its text.
--- 0xDE9414A9 = left trigger with a ring (the focus on a person); 0x267A1B80 and 0x06EC1D85
--- = no interaction at all; 0xD76C500E = an interaction with no button shown.
--- Round five (2026-12-20). Seen in game: a prompt with the modifier 0x9AE074FF
--- (PLAYER::_ADD_INTERACTION_OPTION_FLAG, a key of the game's playeractionmodifiers table)
--- is drawn with a ring that fills on hold; two standalone prompts on the cooler never show
--- together. A body's PICK UP + LOOT are two ENTITY interactions, so this registers the
--- cooler's two prompts that way. Struct layout from the research thread's reading of the
--- native: A = target (+0x00 entity, +0x24 kind, 2 = an entity), B = settings (all zero =
--- the game's defaults, as the game itself passes for bodies).
-local HOLD = 0x9AE074FF
-local entity_prompts: { number } = {}
-
--- `writes`: u32s written into the settings block, as offset, value, offset, value...
--- `at`: an offset from the entity, in metres (target kind 3), so two prompts sit at two spots
--- the way the trunk's do.
-local function entity_prompt(h: string, text: string, hold: boolean, writes: { number }?, at: { number }?): number?
-    local a, b = buffer.create(0x40), buffer.create(0x100)
-    buffer.writestring(a, 0, h)
-    buffer.writeu32(a, 0x24, if at then 3 else 2)
-    if at then
-        buffer.writef32(a, 0x10, at[1])
-        buffer.writef32(a, 0x14, at[2])
-        buffer.writef32(a, 0x18, at[3])
-    end
-    if writes then
-        for i = 1, #writes, 2 do buffer.writeu32(b, writes[i], writes[i + 1]) end
-    end
-    local ok, id = pcall(vise.native.call, "PLAYER::_REGISTER_ENTITY_INTERACTION", "buf,buf->i32", a, b)
-    if not ok or type(id) ~= "number" or id == 0 then
-        log("research: entity prompt not made: " .. tostring(id))
-        return nil
-    end
-    table.insert(entity_prompts, id)
-    local tb = buffer.create(#text + 1)
-    buffer.writestring(tb, 0, text)
-    pcall(vise.native.call, "VISE::_SET_INTERACTION_PROMPT_TEXT", "i32,buf->", id, tb)
-    if hold then pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", id, HOLD) end
-    pcall(vise.native.call, "PLAYER::_INCLUDE_INTERACTION", "i32->", id)
-    pcall(vise.native.call, "PLAYER::_GRANT_INTERACTION", "i32->", id)
-    return id
-end
-
-local function entity_prompts_drop()
-    for _, id in entity_prompts do
-        pcall(vise.native.call, "PLAYER::_UNREGISTER_STANDALONE_INTERACTION", "i32->", id)
-    end
-    table.clear(entity_prompts)
-end
-
--- Round nine. The button is the input slot of the PLAYER ACTION a prompt resolves to
--- (research thread, from playeractions): 0xD8565365 names the action "Radio", hence D-pad
--- left. The trunk's entries (Pick Up 0x42A63EC7, Storage 0xA4E4CCC4) gave two POINTS on the
--- cooler, the second hard to aim at, so these set the two apart the way the trunk does.
-local PICK, STORE = { 0x04, 0x42A63EC7, 0x60, 0x35BF351F }, { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA }
--- In game: PICK + STORE below gave two stacked lines, on Y and on X, but both read OPEN
--- COOLER. These look for the right words on each.
--- In game: no ENTITY prompt on the Y slot ever drew beside the Storage one; the Y line
--- that did stack with it was the mod's own plain prompt. So: plain prompt on Y, trunk
--- Storage on X.
-local RESEARCH_WAYS: { any } = {
-    { hold = false },
-    { hold = true },    -- the same with the hold ring on Y
-}
-local research_way = 0
-local research_pick: number? = nil
-local research_open: number? = nil
-local research_was: { [number]: boolean } = {}
-
-local function research_pressed(id: number?): boolean
-    if not id then return false end
-    local ok, done = pcall(vise.native.call, "PLAYER::_GET_HAS_INTERACTION_BEEN_COMPLETED", "i32->b", id)
-    local now = ok and done == true
-    local before = research_was[id] == true
-    research_was[id] = if now then true else nil
-    return now and not before
+    if not h then return end
+    if not cooler_locked then pick_prompt = Ui.prompt_on(h, "PICK UP") end
+    store_text = storage_text()
+    store_prompt = Ui.entity_prompt_on(h, store_text, Ui.ON_X_STORAGE)
+    if not store_prompt then log("the cooler's STORAGE prompt was not made") end
 end
 
 local function cooler_tick(dt: number)
     local p = ped
-    if research_pressed(research_pick) then
-        log("research: entity PICK UP completed")
-        entity_prompts_drop()
-        research_pick, research_open = nil, nil
-        if p then carry_cooler(p) end
-    elseif research_pressed(research_open) then
-        log("research: entity OPEN COOLER completed")
-        open_list("inside")
-    end
-    if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true and p and CoolerProp.state() == "none" then
-        -- research: no rod needed, the first press sets the mod's cooler down
-        log("research: cooler asked for, " .. tostring(CoolerProp.place(p, 1.0, true)))
-    elseif select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
-        entity_prompts_drop()
-        research_pick, research_open = nil, nil
-        local h = CoolerProp.entity()
-        if h and CoolerProp.state() == "down" then
-            drop_cooler_prompt()
-            -- With both blocks alike the game gave ONE interaction for the two calls (same
-            -- id twice, in game 2026-12-20), so PICK UP gets a key of its own: the body
-            -- pick-up's prompt key or its action key, in the three places it may belong.
-            research_way = research_way % #RESEARCH_WAYS + 1
-            local w = RESEARCH_WAYS[research_way]
-            research_pick = Ui.prompt_on(h, "PICK UP")
-            if research_pick then
-                table.insert(entity_prompts, research_pick)
-                if w.hold then
-                    pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", research_pick, HOLD)
-                end
-            end
-            research_open = entity_prompt(h, string.format("STORAGE (%d/%d)", cooler:count(), cooler.capacity), false, STORE)
-        end
-        log(string.format("research: entity prompts way %d, pick %s open %s", research_way, tostring(research_pick), tostring(research_open)))
-        pcall(vise.subtitle.show, string.format("Cooler entity prompts %d of %d", research_way, #RESEARCH_WAYS), 4000)
-    end
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
         prompt_cooler()
@@ -531,12 +423,13 @@ local function cooler_tick(dt: number)
     end
     if not p or in_mission or not loaded then return end
 
-    -- With a fish in the hand the cooler is not for picking up: Y there stores the fish.
+    -- With a fish in the hand the cooler is not for picking up: X there stows the fish.
     local fish_held = fish_to_store() ~= nil
     if fish_held ~= cooler_locked then
         cooler_locked = fish_held
         CoolerProp.set_pickable(not fish_held)
         log("cooler pick-up " .. (if fish_held then "off (fish in hand)" else "on"))
+        if pick_prompt or store_prompt then prompt_cooler() end   -- PICK UP goes or comes back
     end
 
     local state = CoolerProp.state()
@@ -561,40 +454,33 @@ local function cooler_tick(dt: number)
     -- not draw on the catch card while the cooler's prompt was up near by (2026-12-18;
     -- whether that is the cause is being tested).
     local holding = flow ~= nil and flow.held ~= nil
-    if holding and cooler_prompt then
+    local up = pick_prompt ~= nil or store_prompt ~= nil
+    if holding and up then
         close_list()
         drop_cooler_prompt()
-    elseif not holding and not cooler_prompt and state == "down" and not research_pick and not research_open then
-        -- (not while the research prompts are up: this one came straight back beside them
-        -- and was the "second OPEN COOLER" on Y in the 2026-12-20 tests)
+    elseif not holding and not up and state == "down" then
         prompt_cooler()
     end
+    if state ~= "down" then return end
 
-    local id = cooler_prompt
-    if not id or state ~= "down" then return end
-    -- With a fish in the hand the cooler takes it: one press, no tap or hold.
-    local storing = fish_to_store() ~= nil and cooler:free() > 0 and not CoolerStore.busy() and not CoolerTake.busy()
-    local text = if storing then "STORE FISH" else "OPEN COOLER"
-    if text ~= cooler_prompt_text then
-        Ui.prompt_text(id, text)
-        cooler_prompt_text = text
-        tap_hold:reset()
+    local text = storage_text()
+    if store_prompt and text ~= store_text then
+        Ui.entity_prompt_text(store_prompt, text)
+        store_text = text
     end
-    if storing then
-        if Ui.prompt_pressed(id) then
-            close_list()
-            store_by_hand()
-        end
+    if pick_prompt and Ui.prompt_pressed(pick_prompt) then
+        carry_cooler(p)
         return
     end
-    local what = tap_hold:step(dt, Ui.prompt_pressed(id), Ui.prompt_button_down())
-    if what == "tap" then
-        if not list_mode then
+    if store_prompt and Ui.entity_prompt_pressed(store_prompt) then
+        local free_hands_or_full = fish_to_store() == nil or cooler:free() == 0
+        if not free_hands_or_full and not CoolerStore.busy() and not CoolerTake.busy() then
+            close_list()
+            store_by_hand()
+        elseif not list_mode then
             list_page = 1
             open_list("inside")
         end
-    elseif what == "hold" then
-        carry_cooler(p)
     end
 end
 
@@ -803,7 +689,6 @@ vise.on_unload(function()
     Ui.close_all()
     -- the fish in the hand is not in the save: back into the cooler when there is room
     buyers:cleanup()
-    entity_prompts_drop()
     CoolerStore.cancel()
     CoolerTake.cancel()
     for i = #out, 1, -1 do

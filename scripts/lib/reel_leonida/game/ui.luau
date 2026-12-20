@@ -5,6 +5,7 @@
 --   * a prompt on a held fish draws inside the game's catch card, but the game never
 --     reports its press there, so the KEEP press is read from the buttons (Ui.keep_pressed);
 --   * a prompt on a prop (the cooler) shows on Y and its press is reported normally;
+--     a second line on X takes the game's own entity prompt (2026-12-20);
 --   * the pause-menu row VISE offers cannot be selected, so there is no pause entry in 0.1;
 --   * a person's focus menu takes a row of our own on X (Ui.row_add);
 --   * VISE's hint box stops all game input while it shows, so messages use the subtitle line.
@@ -93,6 +94,62 @@ end
 function M.prompt_remove(id: number)
     prompts[id] = nil
     pcall(Prompt.remove, id)
+end
+
+-- ---------------------------------------------------------------- the game's own prompts on a thing
+
+-- An ENTITY interaction (PLAYER::_REGISTER_ENTITY_INTERACTION), the kind a car trunk's
+-- STORAGE line is. Seen in game 2026-12-20: its button comes from the player action the
+-- settings block names, so the trunk's Storage entry and action put it on X; it stacks as
+-- a second line under a plain prompt (M.prompt_on, on Y). Two plain prompts on one thing
+-- never show together, and no entity prompt on Y showed beside the X one.
+-- Blocks, from the research thread's reading of the native: A = target (+0x00 the entity,
+-- +0x24 kind, 2 = an entity); B = settings (+0x04 prompt entry, +0x60 player action).
+-- Two calls with the same blocks give the same id.
+M.ON_X_STORAGE = { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA }
+
+local entity_prompts: { [number]: boolean } = {}
+local entity_was_done: { [number]: boolean } = {}
+
+local function c_text(text: string): buffer
+    local b = buffer.create(#text + 1)
+    buffer.writestring(b, 0, text)
+    return b
+end
+
+-- `writes`: u32s for the settings block, as offset, value, offset, value...
+function M.entity_prompt_on(entity: string, text: string, writes: { number }): number?
+    local a, b = buffer.create(0x40), buffer.create(0x100)
+    buffer.writestring(a, 0, entity)
+    buffer.writeu32(a, 0x24, 2)
+    for i = 1, #writes, 2 do buffer.writeu32(b, writes[i], writes[i + 1]) end
+    local id = Guard.try("ui.entity_prompt", vise.native.call, "PLAYER::_REGISTER_ENTITY_INTERACTION", "buf,buf->i32", a, b)
+    if type(id) ~= "number" or id == 0 then return nil end
+    entity_prompts[id] = true
+    entity_was_done[id] = nil
+    pcall(vise.native.call, "VISE::_SET_INTERACTION_PROMPT_TEXT", "i32,buf->", id, c_text(text))
+    pcall(vise.native.call, "PLAYER::_INCLUDE_INTERACTION", "i32->", id)
+    pcall(vise.native.call, "PLAYER::_GRANT_INTERACTION", "i32->", id)
+    return id
+end
+
+function M.entity_prompt_text(id: number, text: string)
+    pcall(vise.native.call, "VISE::_SET_INTERACTION_PROMPT_TEXT", "i32,buf->", id, c_text(text))
+end
+
+-- True once per press (the game keeps reporting it done for a while after).
+function M.entity_prompt_pressed(id: number): boolean
+    local ok, done = pcall(vise.native.call, "PLAYER::_GET_HAS_INTERACTION_BEEN_COMPLETED", "i32->b", id)
+    local now = ok and done == true
+    local before = entity_was_done[id] == true
+    entity_was_done[id] = if now then true else nil
+    return now and not before
+end
+
+function M.entity_prompt_remove(id: number)
+    entity_prompts[id] = nil
+    entity_was_done[id] = nil
+    pcall(vise.native.call, "PLAYER::_UNREGISTER_STANDALONE_INTERACTION", "i32->", id)
 end
 
 -- The KEEP press while the catch card is up: pad A, or Shift on the keyboard (the glyphs
@@ -227,6 +284,7 @@ end
 -- Removes every prompt, blip, row and list this mod made.
 function M.close_all()
     for id in table.clone(prompts) do M.prompt_remove(id) end
+    for id in table.clone(entity_prompts) do M.entity_prompt_remove(id) end
     for id in table.clone(blips) do M.blip_remove(id) end
     for handle in table.clone(rows) do M.row_remove(handle) end
     M.list_close()
