@@ -453,11 +453,13 @@ end
 -- left. The trunk's entries (Pick Up 0x42A63EC7, Storage 0xA4E4CCC4) gave two POINTS on the
 -- cooler, the second hard to aim at, so these set the two apart the way the trunk does.
 local PICK, STORE = { 0x04, 0x42A63EC7, 0x60, 0x35BF351F }, { 0x04, 0xA4E4CCC4, 0x60, 0xD84800EA }
+-- In game: PICK + STORE below gave two stacked lines, on Y and on X, but both read OPEN
+-- COOLER. These look for the right words on each.
 local RESEARCH_WAYS: { any } = {
-    { pick = PICK, pick_at = { 0, 0, 0.35 }, hold = false, open = STORE },
-    { pick = { 0x04, 0x42A63EC7 }, pick_at = { 0, 0, 0.35 }, hold = false, open = { 0x04, 0xA4E4CCC4 } },
-    { pick = PICK, pick_at = { 0.35, 0, 0.1 }, hold = false, open = STORE, open_at = { 0, 0, 0.3 } },
-    { pick = {}, pick_at = { 0, 0, 0.35 }, hold = true, open = {} },   -- both on the default button
+    { pick = {}, hold = false, open = STORE },                 -- plain default line on Y
+    { pick = {}, hold = true, open = STORE },                  -- the same with the hold ring
+    { pick = PICK, hold = false, open = STORE, pick_first = true },
+    { pick = { 0x60, 0x35BF351F }, hold = false, open = STORE },
 }
 local research_way = 0
 local research_pick: number? = nil
@@ -498,8 +500,9 @@ local function cooler_tick(dt: number)
             -- pick-up's prompt key or its action key, in the three places it may belong.
             research_way = research_way % #RESEARCH_WAYS + 1
             local w = RESEARCH_WAYS[research_way]
+            if w.pick_first then research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick, w.pick_at) end
             research_open = entity_prompt(h, "OPEN COOLER", false, w.open, w.open_at)
-            research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick, w.pick_at)
+            if not w.pick_first then research_pick = entity_prompt(h, "PICK UP", w.hold, w.pick, w.pick_at) end
         end
         log(string.format("research: entity prompts way %d, pick %s open %s", research_way, tostring(research_pick), tostring(research_open)))
         pcall(vise.subtitle.show, string.format("Cooler entity prompts %d of %d", research_way, #RESEARCH_WAYS), 4000)
