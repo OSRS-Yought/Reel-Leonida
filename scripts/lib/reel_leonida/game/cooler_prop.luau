@@ -53,6 +53,7 @@ local handing: number? = nil             -- seconds since the cooler was marked 
 local lift_base = false                  -- the second clip of the bend has been started
 local resting: number? = nil             -- seconds since a carried cooler was put down
 local fastened: string? = nil            -- the vehicle the cooler is fastened to (see M.fasten)
+local fasten_said: string? = nil
 local pickable = true                    -- false while the game must not offer to pick it up
 
 local function valid(h: any): boolean
@@ -145,8 +146,23 @@ function M.fasten(): string?
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
     if type(x) ~= "number" then return nil end
     local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 8.0, 0, 71)
-    if not ok or not valid(veh) then return nil end
-    if call("ENTITY::IS_ENTITY_TOUCHING_ENTITY", "h,h->b", h, veh) ~= true then return nil end
+    local why: string? = nil
+    local touching: any = nil
+    if not ok or not valid(veh) then
+        why = "no vehicle found near it (" .. tostring(veh) .. ")"
+    else
+        touching = call("ENTITY::IS_ENTITY_TOUCHING_ENTITY", "h,h->b", h, veh)
+        if touching ~= true then why = "the nearest vehicle is not touching it (" .. tostring(touching) .. ")" end
+    end
+    if why then
+        -- said once per reason, to find out why a cooler on a deck is not fastened
+        if why ~= fasten_said then
+            fasten_said = why
+            return "cooler not fastened: " .. why
+        end
+        return nil
+    end
+    fasten_said = nil
     local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
     local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
     local ch = call("ENTITY::GET_ENTITY_HEADING", "h->f32", h)
