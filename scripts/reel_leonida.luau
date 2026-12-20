@@ -84,6 +84,11 @@ local cooler_at: any = nil
 local cooler_blip: number? = nil
 local follow_wait, moved_save, fasten_wait = 0.0, 0.0, 0.0
 local ride_wait, riding = 0.0, false
+local CARRY_WAYS: { any } = {
+    { "two-hand box", 0x0D46CA60 }, { "fish cooler's own", 0x2DF6A720 }, { "box under the arm", 0xDB25C84A },
+    { "tackle box", 0x61097DE2 }, { "duffle bag", 0xF381087C },
+}
+local carry_way = 1
 local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
@@ -511,6 +516,15 @@ local function cooler_tick(dt: number)
     end
 
     local state = CoolerProp.state()
+    -- TEMPORARY research (Num 9): the cooler's carry from the next pick-up on. The two-hand
+    -- box carry cannot run, jump or swim (Yought, 2026-12-20: hard to board a boat with it).
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD9")) == true then
+        carry_way = carry_way % #CARRY_WAYS + 1
+        local w = CARRY_WAYS[carry_way]
+        CoolerProp.set_style(w[2])
+        log(string.format("research: cooler carry %d %s 0x%08X", carry_way, w[1], w[2]))
+        pcall(vise.subtitle.show, string.format("Cooler carry %d of %d: %s", carry_way, #CARRY_WAYS, w[1]), 4000)
+    end
     -- TEMPORARY test key (Num 7): the cooler is set down beside the player, wherever it was.
     if select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true and state ~= "carried" and state ~= "coming" then
         close_list()
