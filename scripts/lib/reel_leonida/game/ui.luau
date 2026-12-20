@@ -277,6 +277,16 @@ end
 -- ---------------------------------------------------------------- every tick, and the end
 
 -- Once per tick, before anything else in the UI.
+-- Text labels: the game's own words by key. An override stays until it is cleared.
+function M.label_set(key: number, text: string): boolean
+    local ok, r = pcall(vise.native.call, "VISE::_SET_TEXT_LABEL", "u32,str->b", key, text)
+    return ok and r == true
+end
+
+function M.label_clear(key: number)
+    pcall(vise.native.call, "VISE::_CLEAR_TEXT_LABEL", "u32->b", key)
+end
+
 function M.tick()
     pcall(GameUI.update)
 end

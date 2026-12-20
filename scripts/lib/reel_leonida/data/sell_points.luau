@@ -18,6 +18,9 @@ export type Point = {
     also: { Staff }?,
     -- A place on its own water always starts the day at HIGHEST for it.
     home_water: ("salt" | "fresh")?,
+    -- The place's own map card: the text labels of its name and of its description (the
+    -- mod puts the buyer card's words in them), and the sentence under the title.
+    card: { names: { number }, desc: number, sentence: string }?,
 }
 export type Staff = { x: number, y: number, z: number, staff_model: string }
 
@@ -29,7 +32,9 @@ M.list = {
         staff_model = "0X76B312E007E2F9A3" }, -- vise-validate: model-hash
     { id = "rusty_anchor", kind = "restaurant", name = "The Rusty Anchor",
         x = -2258.32, y = -5268.49, z = 3.90, buyer_mod = 0.9,
-        staff_model = "0X3294430CA07D09DF" }, -- vise-validate: model-hash
+        staff_model = "0X3294430CA07D09DF", -- vise-validate: model-hash
+        card = { names = { 0x4D228969, 0x0072BE39, 0x2D9B0995, 0x5D131C7C, 0xD9741E98, 0x5EB74940 }, desc = 0xA5032528,
+            sentence = "The Rusty Anchor will buy <b>fish</b> at their bar." } },
     -- On Lake Leonida: freshwater is its home water. Two people work the bar (read in game
     -- on 2026-12-20); either one buys.
     { id = "anakala_sams", kind = "restaurant", name = "Anakala Sam's",
@@ -37,7 +42,9 @@ M.list = {
         staff_model = "0X02B0B23DA28F4F6B", -- vise-validate: model-hash
         also = { { x = -2446.99, y = 4215.48, z = 23.59,
             staff_model = "0X8B7E5342261BC610" } }, -- vise-validate: model-hash
-        home_water = "fresh" },
+        home_water = "fresh",
+        card = { names = { 0xBB32540E }, desc = 0xB3A14786,
+            sentence = "Anakala Sam's will buy <b>fish</b> at their bar." } },
 } :: { Point }
 
 M.STAFF_REACH = 15   -- metres from the spot within which a person of the model is the buyer

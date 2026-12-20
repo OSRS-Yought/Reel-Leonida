@@ -31,6 +31,7 @@ local Save = require("reel_leonida/persist/save")
 local Store = require("reel_leonida/persist/store")
 local CatchCard = require("reel_leonida/ui/catch_card")
 local CoolerList = require("reel_leonida/ui/cooler_list")
+local BuyerCard = require("reel_leonida/ui/buyer_card")
 
 local VERSION = "0.1.0-dev"
 local PLUGIN_WAIT = 20.0    -- seconds to wait for fish-tap before saying it is missing
@@ -597,6 +598,49 @@ local function sell_tick(dt: number)
     end
 end
 
+-- ---------------------------------------------------------------- buyer map cards
+
+-- Each buyer with a map card of its own gets the buyer card's words in it: what the catch
+-- (the cooler and the fish in the hand) would fetch there by water, and the buyer's demand
+-- levels. Rebuilt once a second; the labels are only written when the words change.
+local card_wait = 0.0
+local card_shown: { [string]: string } = {}
+
+local function card_tick(dt: number)
+    if not loaded then return end
+    card_wait -= dt
+    if card_wait > 0 then return end
+    card_wait = 1.0
+    local fish = cooler:list()
+    for _, e in out do table.insert(fish, e.rec) end
+    local catch = Cooler.new(#fish, fish)
+    for _, point in SellPoints.list do
+        local card = point.card
+        if not card then continue end
+        local title, desc = BuyerCard.build({
+            name = point.name, sentence = card.sentence,
+            salt = { level = market:demand(point.id, "salt", day), amount = Sell.quote(catch, market, point, day, "salt").total },
+            fresh = { level = market:demand(point.id, "fresh", day), amount = Sell.quote(catch, market, point, day, "fresh").total },
+        })
+        if card_shown[point.id] == title .. desc then continue end
+        local ok = Ui.label_set(card.desc, desc)
+        for _, key in card.names do ok = Ui.label_set(key, title) and ok end
+        card_shown[point.id] = title .. desc
+        log(string.format("map card %s: %s (%d + %d bytes)", point.id, if ok then "set" else "REFUSED", #title, #desc))
+    end
+end
+
+local function card_clear()
+    for _, point in SellPoints.list do
+        local card = point.card
+        if card and card_shown[point.id] then
+            Ui.label_clear(card.desc)
+            for _, key in card.names do Ui.label_clear(key) end
+        end
+    end
+    card_shown = {}
+end
+
 -- ---------------------------------------------------------------- fish-tap is required
 
 local function plugin_tick()
@@ -675,10 +719,12 @@ vise.on_tick(function(dt: number)
     hand_tick(dt)
     cooler_tick(dt)
     sell_tick(dt)
+    card_tick(dt)
 end)
 
 vise.on_unload(function()
     Ui.close_all()
+    card_clear()
     -- the fish in the hand is not in the save: back into the cooler when there is room
     buyers:cleanup()
     CoolerStore.cancel()
