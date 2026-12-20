@@ -605,15 +605,52 @@ end
 -- levels. Rebuilt once a second; the labels are only written when the words change.
 local card_wait = 0.0
 local card_shown: { [string]: string } = {}
+-- While there are fish to sell (in the hand, or in the cooler when it is with you), the
+-- buyer who would pay the most for them has an icon on the map and minimap, as the game's
+-- stolen-goods buyers do; with nothing to sell there is no icon at all. Fish in a car's
+-- trunk will count too once the mod keeps track of them.
+local BUYER_STYLE, BUYER_SPRITE = 0x76743D16, 0x59DE5C6C   -- the game's fishing activity icon
+local COOLER_WITH_YOU = 50.0   -- metres: a set-down cooler further off is not "with you"
+local best_blip: number? = nil
+local best_id: string? = nil
+
+local function cooler_with_you(): boolean
+    if CoolerProp.state() ~= "down" or not ped then return true end
+    local cx, cy, cz = CoolerProp.pos()
+    local px, py, pz = World.player_pos(ped)
+    if not (cx and cy and cz and px and py and pz) then return true end
+    return (cx - px) ^ 2 + (cy - py) ^ 2 + (cz - pz) ^ 2 <= COOLER_WITH_YOU ^ 2
+end
+
+local function best_buyer_icon(catch: any)
+    local best: any, best_total = nil, 0
+    if not in_mission then
+        for _, point in SellPoints.list do
+            local total = Sell.quote(catch, market, point, day).total
+            if total > best_total then best, best_total = point, total end
+        end
+    end
+    local id = if best then best.id else nil
+    if id == best_id then return end
+    if best_blip then Ui.blip_remove(best_blip) end
+    best_blip, best_id = nil, id
+    if best then
+        best_blip = Ui.blip(best.x, best.y, best.z, best.name, BUYER_STYLE, BUYER_SPRITE)
+        log(string.format("buyer icon: %s ($%d) %s", best.id, best_total, if best_blip then "shown" else "REFUSED"))
+    else
+        log("buyer icon: off")
+    end
+end
 
 local function card_tick(dt: number)
     if not loaded then return end
     card_wait -= dt
     if card_wait > 0 then return end
     card_wait = 1.0
-    local fish = cooler:list()
+    local fish = if cooler_with_you() then cooler:list() else {}
     for _, e in out do table.insert(fish, e.rec) end
     local catch = Cooler.new(#fish, fish)
+    best_buyer_icon(catch)
     for _, point in SellPoints.list do
         local card = point.card
         if not card then continue end
@@ -639,6 +676,8 @@ local function card_clear()
         end
     end
     card_shown = {}
+    if best_blip then Ui.blip_remove(best_blip) end
+    best_blip, best_id = nil, nil
 end
 
 -- ---------------------------------------------------------------- fish-tap is required
