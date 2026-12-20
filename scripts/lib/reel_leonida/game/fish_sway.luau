@@ -42,8 +42,12 @@ local FRONT = 0.6                   -- a short front (head and one spine bone) i
 local GRIP = 0.11                   -- m: a hand this near a chain bone holds the chain there
 local PER_CHAIN = 2                 -- bones of a chain that swing
 local SEND_EVERY = 2                -- ticks between pose calls (one call at a time: they are costly)
-local TTL = 6.0                     -- seconds a turn lasts in the pose service
-local RESEND = 4.0                  -- an unchanged turn is sent again after this long
+local TTL = 60.0                    -- seconds a turn lasts in the pose service
+local RESEND = 50.0                 -- an unchanged turn is sent again after this long
+-- A pose call measured 9 ms in game (2026-12-20), so a swing sent every other tick cost
+-- frames all the time a fish was held. Off until a pose call is cheap; the unbending is a
+-- handful of calls per fish.
+local SWING = false
 local SAME = math.rad(0.7)          -- a turn that moved less than this is unchanged
 local MATCH = 0.08                  -- m: the skeleton read against the game's bone positions
 local GIVE_UP = 1.0                 -- seconds of reads that do not match before asking again
@@ -367,8 +371,8 @@ local function read_rest(e: string, dt: number): boolean
     return true
 end
 
--- Call every tick with the fish in the player's hand, or nil when there is none (or when a
--- motion of the game's own is playing on it).
+-- Call every tick with the fish in the player's hand, or nil when there is none, when a
+-- motion of the game's own is playing on it, or when its hold is meant to let it hang bent.
 function M.step(dt: number, ped: string?, e: string?)
     if e == nil or ped == nil or not valid(e) then
         if fish then M.stop() end
@@ -413,7 +417,7 @@ function M.step(dt: number, ped: string?, e: string?)
     local want: { [number]: V3 } = {}
     for _, c in chains do
         local n = #c.bones - c.first + 1
-        if n < 1 then continue end
+        if n < 1 or not SWING then continue end
         local w = 2 * math.pi * c.freq
         local len = 0
         for i = 1, 3 do

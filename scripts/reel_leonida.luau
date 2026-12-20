@@ -236,7 +236,10 @@ local function hand_tick(dt: number)
     -- motion on it (into or out of the cooler).
     local in_hand = fish_to_store()
     local held = if storing_entry == nil and taking_entry == nil then in_hand else nil
-    FishSway.step(dt, p, if held then held.h:entity() else nil)
+    -- The iguana's hold hangs a fish head down with a curl, which is its look (Yought,
+    -- 2026-12-20: "this just looks better"); the fitted holds are the ones that kink it.
+    local pick = if held then held.h:carry() else nil
+    FishSway.step(dt, p, if held and pick and pick.kind == "fitted" then held.h:entity() else nil)
     -- A man carrying a dead animal does not scratch his face or cross his arms; with a fish
     -- he did (Yought, 2026-12-20). The game's own switch for those idle motions, off while a
     -- fish is in the hand. Asked again every second in case the game put it back.
