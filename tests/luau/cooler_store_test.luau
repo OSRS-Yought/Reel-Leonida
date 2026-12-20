@@ -34,6 +34,7 @@ pos[PED] = { 0, -3, 1 }
 check(Store.begin(PED, BOX, FISH) == true and Store.busy(), "a store begins")
 check(log[1] == "rod CCCA787D" and log[2] == "walk -0.12 -0.72", "the rod comes out, then the walk: " .. table.concat(log, " | "))
 check(Store.begin(PED, BOX, FISH) == false, "no second store while one runs")
+pos[PED] = { 0, -2.5, 1 }
 check(Store.tick(0.5) == nil and #log == 2, "nothing plays while walking")
 pos[PED] = { -0.1, -0.7, 1 }
 check(Store.tick(0.1) == nil, "arriving is not yet stored")
@@ -49,7 +50,13 @@ log = {}
 exists[FISH] = true
 pos[PED] = { 0, -3, 1 }
 check(Store.begin(PED, BOX, FISH) and log[1] == "walk -0.12 -0.72", "no take-out when the rod is in hand")
-check(Store.tick(4.9) == nil and #log == 1, "still walking")
+local walking = true
+for i = 1, 49 do
+    pos[PED] = { 0, -3 + i * 0.03, 1 }
+    walking = walking and Store.tick(0.1) == nil
+end
+check(walking and #log == 1, "still walking")
+pos[PED] = { 0, -1.5, 1 }
 Store.tick(0.2)
 check(log[2] == "clear" and log[3] == "settle", "settles anyway after five seconds")
 Store.cancel()
@@ -59,3 +66,13 @@ check(not Store.busy() and exists[FISH], "cancel leaves the fish")
 check(Store.begin(PED, BOX, FISH), "begin again")
 exists[FISH] = nil
 check(Store.tick(0.1) == "failed" and not Store.busy(), "a lost fish fails the store")
+
+-- a walk that never starts (the spot is a step away) counts as arrived after a moment
+log = {}
+exists[FISH] = true
+pos[PED] = { 0, -1.0, 1 }
+check(Store.begin(PED, BOX, FISH), "begin a step away")
+check(Store.tick(0.3) == nil and #log == 1, "standing still, not yet")
+Store.tick(0.2)
+check(log[2] == "clear" and log[3] == "settle", "standing still counts as arrived: " .. table.concat(log, " | "))
+Store.cancel()

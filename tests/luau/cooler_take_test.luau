@@ -30,6 +30,7 @@ check(Take.begin(PED, BOX) == false and not Take.busy(), "a cooler out of reach 
 pos[PED] = { 0, 3, 1 }
 check(Take.begin(PED, BOX) and Take.busy() and log[1] == "walk 0.00 0.52", "the walk begins: " .. table.concat(log, " | "))
 check(Take.begin(PED, BOX) == false, "no second take-out while one runs")
+pos[PED] = { 0, 2.5, 1 }
 check(Take.tick(0.5) == nil and #log == 1, "nothing plays while walking")
 pos[PED] = { 0.05, 0.55, 1 }
 check(Take.tick(0.1) == nil, "arriving")
@@ -44,3 +45,13 @@ pos[PED] = { 0, 3, 1 }
 check(Take.begin(PED, BOX), "begin again")
 exists[BOX] = nil
 check(Take.tick(0.1) == "failed" and not Take.busy(), "a vanished cooler fails")
+
+-- a walk that never starts counts as arrived after a moment
+exists[BOX] = true
+log = {}
+pos[PED] = { 0, 0.9, 1 }
+check(Take.begin(PED, BOX), "begin a step away")
+check(Take.tick(0.3) == nil and #log == 1, "standing still, not yet")
+Take.tick(0.2)
+check(log[2] == "clear" and log[3] == "settle", "standing still counts as arrived")
+Take.cancel()

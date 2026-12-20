@@ -23,6 +23,10 @@ local FRONT = 0.52                    -- metres in front of the cooler's middle
 local REACH = 4.0                     -- no walking to a cooler further away than this
 local NEAR = 0.12                     -- close enough to the spot to settle on it
 local WALK_FOR = 5.0                  -- seconds of walking before settling anyway
+-- A walk of a step or two often never starts (the game's go-to does nothing that near),
+-- which left the character standing the whole five seconds (in game 2026-12-19). Standing
+-- still this long on the way counts as arrived.
+local STILL_FOR, STILL_STEP = 0.4, 0.02
 local HAND_IN = 0.8                   -- the hand is at its lowest in the cooler
 local STOP_AT = 1.6                   -- lid shut; before the drink is lifted
 local NO_ONE = string.rep("\0", 16)
@@ -34,6 +38,7 @@ type Run = {
     ped: string, cooler: string,
     x: number, y: number, z: number, heading: number,
     t: number, playing: boolean, reached: boolean,
+    lx: number, ly: number, still: number,   -- last place seen, and seconds without moving
 }
 local run: Run? = nil
 
@@ -67,7 +72,7 @@ function M.begin(ped: string, cooler: string): boolean
     call("TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
         ped, sx, sy, pz, 1.0, NO_ONE, "0x0000000000000000", 786603, -1.0)
     run = { ped = ped, cooler = cooler, x = sx, y = sy, z = pz, heading = heading,
-        t = 0.0, playing = false, reached = false }
+        lx = px, ly = py, still = 0.0, t = 0.0, playing = false, reached = false }
     return true
 end
 
@@ -90,7 +95,14 @@ function M.tick(dt: number): string?
         end
         local px, py = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", r.ped, true)
         local d = if type(px) == "number" then math.sqrt((px - r.x) ^ 2 + (py - r.y) ^ 2) else math.huge
-        if d > NEAR and r.t < WALK_FOR then return nil end
+        if type(px) == "number" then
+            if math.sqrt((px - r.lx) ^ 2 + (py - r.ly) ^ 2) > STILL_STEP then
+                r.lx, r.ly, r.still = px, py, 0.0
+            else
+                r.still += dt
+            end
+        end
+        if d > NEAR and r.t < WALK_FOR and r.still < STILL_FOR then return nil end
         call("TASK::CLEAR_PED_TASKS", "h,b->", r.ped, true)
         call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.ped, r.x, r.y, r.z, false, false, false, 0.0)
         call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.ped, r.heading)
