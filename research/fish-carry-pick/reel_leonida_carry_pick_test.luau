@@ -350,6 +350,9 @@ local BOXES = { "prop_am_con_bag_player_fish_cooler_01a", "prop_am_coolbox_fish_
 local box_kind = 0
 local reach_t: number? = nil   -- seconds since the cooler part started, for the position log
 local reach_next = 0.0
+local reach_h = 0.0
+local STORE_AT = 0.75        -- metres between the player and the cooler when storing
+local STORE_GONE = 2.7      -- seconds into the clip at which the fish is inside (it drops out of sight there)
 local reach_fish: string? = nil
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
@@ -1337,9 +1340,18 @@ vise.on_tick(function(dt: number)
             local okf, fx, fy, fz = false, 0, 0, 0
             if f then okf, fx, fy, fz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", f, true) end
             if x and y and z and okf and type(fx) == "number" then
-                log(string.format("reach t %.1f fish-box %.2f %.2f %.2f flat %.2f", reach_t, fx - x, fy - y, fz - z,
-                    math.sqrt((fx - x) ^ 2 + (fy - y) ^ 2)))
+                -- Also in the player's frame at the start: ahead of / to the right of the cooler.
+                local h = math.rad(reach_h)
+                local dx, dy = fx - x, fy - y
+                log(string.format("reach t %.1f fish-box %.2f %.2f %.2f flat %.2f | ahead %.2f right %.2f", reach_t,
+                    dx, dy, fz - z, math.sqrt(dx * dx + dy * dy),
+                    -math.sin(h) * dx + math.cos(h) * dy, math.cos(h) * dx + math.sin(h) * dy))
             end
+        end
+        if reach_t >= STORE_GONE and reach_fish then
+            native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(reach_fish))
+            log("reach: fish taken away")
+            reach_fish = nil
         end
         if reach_t >= 5.4 then reach_t, reach_fish = nil, nil end
     end
@@ -1426,6 +1438,23 @@ vise.on_tick(function(dt: number)
                 say(string.format("Cooler %d of %d set down: %s. Hold a fish and press Num / to store.",
                     box_kind, #BOXES, BOXES[box_kind]))
                 return
+            end
+        end
+        -- Measured 2026-12-19: the clip lays the fish 0.75 m straight ahead of the character,
+        -- so stand the player that far from the cooler, facing it.
+        local bx, by = CoolerProp.pos()
+        if r[5] and ped and bx and by then
+            local okp, px, py, pz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+            if okp and type(px) == "number" then
+                local dx, dy = bx - px, by - py
+                local d = math.sqrt(dx * dx + dy * dy)
+                if d > 0.05 and d < 3.0 then
+                    reach_h = math.deg(math.atan2(-dx, dy))
+                    pcall(vise.native.call, "ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", ped,
+                        bx - dx / d * STORE_AT, by - dy / d * STORE_AT, pz, false, false, false, 0.0)
+                    pcall(vise.native.call, "ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, reach_h)
+                    log(string.format("reach stand: was %.2f m from the cooler, now %.2f, heading %.0f", d, STORE_AT, reach_h))
+                end
             end
         end
         local ok, res = pcall(vise.anim.play, ped or "",
