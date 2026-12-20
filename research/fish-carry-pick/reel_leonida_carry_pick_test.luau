@@ -1477,14 +1477,14 @@ vise.on_tick(function(dt: number)
                 local boxe = CoolerProp.entity()
                 local okc, cx, cy = pcall(vise.native.call, "ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", boxe or "")
                 if d < 3.0 and okc and type(cx) == "number" and type(cy) == "number" then
-                    store_side = store_side % 4 + 1
+                    store_side = 3   -- back: the only side where the lid stays on (Jeff, on coolbox 01a and others)
                     local sx, sy = cx, cy                       -- 1: in front of the cooler
                     if store_side == 2 then sx, sy = -cy, cx    -- 2: to its left
                     elseif store_side == 3 then sx, sy = -cx, -cy
                     elseif store_side == 4 then sx, sy = cy, -cx end
                     dx, dy, d = -sx, -sy, 1.0
                     px, py = bx + sx, by + sy
-                    say(string.format("Storing from side %d of 4 (%s)", store_side, SIDES[store_side]))
+                    say(string.format("Storing on cooler %d of %d: %s", box_kind, #BOXES, BOXES[box_kind]))
                     log(string.format("reach side %d %s, cooler forward %.2f %.2f", store_side, SIDES[store_side], cx, cy))
                 end
                 if d > 0.05 and d < 3.0 then
