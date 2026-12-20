@@ -44,7 +44,7 @@ for _, s in Species.list do table.insert(pool, s.model) end
 
 local store = Store.new()
 local cooler = Cooler.new(Tuning.COOLER_CAPACITY)
-local market = Market.new(nil, pool)
+local market = Market.new(nil, pool, SellPoints.ids(), SellPoints.home_waters())
 local tally: { [string]: { caught: number, sold: number } } = {}   -- the player's record per species
 local counted_fish: string? = nil   -- the held fish already counted as caught
 local flow: any = nil
@@ -246,7 +246,7 @@ local function show_view()
     local est: number? = nil
     local s = flow.model and Species.by_id[flow.model]
     if s and v.weight then
-        est = Price.quote({ oz = v.weight.weight_oz }, s, 1.0, market:multiplier(s.model, s.water, day))
+        est = Price.quote({ oz = v.weight.weight_oz }, s, 1.0, market:reference(s.model, day))
     end
     local title, body, prompt = CatchCard.text(v, cooler, est)
     -- Nothing but the prompt is drawn: the game's own card names the fish and its weight,
@@ -306,7 +306,7 @@ make_flow(nil)
 
 local function take_state(state: any)
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
-    market = Market.new(state.market, pool)
+    market = Market.new(state.market, pool, SellPoints.ids(), SellPoints.home_waters())
     tally = state.tally or {}
     loaded = true
     make_flow(if flow then flow:snapshot() else nil)
@@ -494,17 +494,9 @@ local sell_point: any = nil
 local sell_rows: { any } = {}
 local open_sell: (point: any) -> ()
 
+-- A buyer at HIGHEST for a water takes every fish of that water at once.
 local function is_top(point: any, water: string): boolean
-    return Market.top_buyer(day, water :: any, SellPoints.ids()) == point.id
-end
-
--- What this buyer pays per water today: their own rate, more where they are the day's
--- top buyer.
-local function mods_for(point: any): { salt: number, fresh: number }
-    local function rate(water: string): number
-        return point.buyer_mod * (if is_top(point, water) then Tuning.TOP_BONUS else 1)
-    end
-    return { salt = rate("salt"), fresh = rate("fresh") }
+    return market:level(point.id, water :: any, day) == Market.HIGHEST
 end
 
 local function count_sold(fish: { any })
@@ -517,10 +509,10 @@ end
 
 -- Sells everything the quote lists (one water with `only`). True when money changed hands.
 local function sell_all(point: any, only: string?, why: string): boolean
-    local q = Sell.quote(cooler, market, mods_for(point), day, only :: any)
+    local q = Sell.quote(cooler, market, point, day, only :: any)
     local sold = {}
     for _, line in q.lines do table.insert(sold, line.fish) end
-    local paid, err = Sell.commit(cooler, market, mods_for(point), day, World.pay, only :: any)
+    local paid, err = Sell.commit(cooler, market, point, day, World.pay, only :: any)
     if not paid then
         if err ~= "empty" then log("no sale at " .. point.id .. ": " .. tostring(err)) end
         return false
@@ -539,7 +531,7 @@ local function on_sell_pick(row: number)
     if r.kind == "all" then
         sell_all(point, nil, "sell all")
     elseif r.kind == "fish" then
-        local paid, fish = Sell.commit_one(cooler, market, mods_for(point), day, World.pay, r.index)
+        local paid, fish = Sell.commit_one(cooler, market, point, day, World.pay, r.index)
         if paid then
             count_sold({ fish })
             log(string.format("sold n=1 total=%d at=%s (one fish)", paid, point.id))
@@ -561,7 +553,7 @@ open_sell = function(point: any)
         if is_top(point, water) then sell_all(point, water, "top price, " .. water) end
     end
     if cooler:count() == 0 then return end
-    sell_rows = SellScreen.rows(Sell.quote(cooler, market, mods_for(point), day))
+    sell_rows = SellScreen.rows(Sell.quote(cooler, market, point, day))
     if Ui.list_open(sell_rows, on_sell_pick, function()
         list_mode = nil
         log("sell list closed")

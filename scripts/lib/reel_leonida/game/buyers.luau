@@ -38,9 +38,11 @@ function Buyers.point_for(self: any, ped: string): SellPoints.Point?
     local x, y, z = self.deps.pos(ped)
     if not (x and y and z) then return nil end
     for _, p in self.points do
-        if string.upper(p.staff_model) == model
-            and (x - p.x) ^ 2 + (y - p.y) ^ 2 + (z - p.z) ^ 2 <= SellPoints.STAFF_REACH ^ 2 then
-            return p
+        for _, s in SellPoints.staff(p) do
+            if string.upper(s.staff_model) == model
+                and (x - s.x) ^ 2 + (y - s.y) ^ 2 + (z - s.z) ^ 2 <= SellPoints.STAFF_REACH ^ 2 then
+                return p
+            end
         end
     end
     return nil

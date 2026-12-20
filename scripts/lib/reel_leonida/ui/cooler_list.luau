@@ -57,11 +57,8 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
     local rows: { Row } = {}
     fish_rows(rows, fish, page or 1, function(f)
         local s = Species.by_model[f.species]
-        local water = if s then s.water else "salt"
-        local price = Price.quote(f, s, 1.0, market:multiplier(f.species, water, day))
-        local trend = market:trend(water)
-        local arrow = if trend > 0 then " ▲" elseif trend < 0 then " ▼" else ""
-        return string.format("%s · %s · $%d%s", name_of(f), Fish.weight_text(f), price, arrow)
+        local price = Price.quote(f, s, 1.0, market:reference(f.species, day))
+        return string.format("%s · %s · $%d", name_of(f), Fish.weight_text(f), price)
     end)
     return rows
 end

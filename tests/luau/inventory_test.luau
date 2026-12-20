@@ -26,7 +26,7 @@ table.insert(listed, (permit(1)))
 check(c:count() == 1, "list() is a copy")
 local from_save = Cooler.new(1, { (permit(10)), (permit(20)) })
 check(from_save:count() == 2 and from_save:free() == 0, "a saved cooler over capacity keeps every fish")
-check(Tuning.COOLER_CAPACITY == 12 and Tuning.FLOOD_STEP == 0.02 and Tuning.TOP_BONUS == 1.25, "tuning has the plan's numbers")
+check(Tuning.COOLER_CAPACITY == 12 and Tuning.SALES_PER_LEVEL == 8 and Tuning.LEVEL_MULT[4] == 1.25, "tuning has the plan's numbers")
 
 -- hold_pose: the game's dead-fish-in-hand clip for a species
 local HoldPose = require("reel_leonida/data/hold_pose")

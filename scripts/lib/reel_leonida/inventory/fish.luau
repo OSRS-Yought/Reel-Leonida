@@ -18,7 +18,7 @@ export type Fish = {
 export type State = {
     version: number,
     cooler: { capacity: number, fish: { Fish } },
-    market: { last_day: number, mult: { [string]: number } },   -- keys "salt" and "fresh", only when ~= 1
+    market: { last_day: number, sold: { [string]: number } },   -- "<buyer id>/<water>" = fish sold there lately
 }
 
 local function number_or(v: any, fallback: number): number

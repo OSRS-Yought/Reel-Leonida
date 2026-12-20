@@ -14,7 +14,7 @@ end
 local state = Save.empty()
 table.insert(state.cooler.fish, fish("crf_permit_generic_m_00", 257))
 table.insert(state.cooler.fish, fish("crf_cobia_generic_m_00", 9, { source = "estimated", size_class = false, lure = false }))
-state.market = { last_day = 750000, mult = { salt = 0.85 } }
+state.market = { last_day = 750000, sold = { ["rusty_anchor/salt"] = 5 } }
 local text = Save.encode(state)
 check(string.sub(text, 1, 5) == "RL|1\n", "the first line is the header and version")
 local back, err = Save.decode(text)
@@ -25,7 +25,7 @@ check(a.species == "crf_permit_generic_m_00" and a.oz == 257 and a.source == "ga
     and a.lure == "0xBCB496219FFA23DF" and a.day == 750000 and a.hour == 7 and a.unix == 1797000000, "a fish comes back whole")
 check(math.abs(a.x - -1204.5) < 0.051 and math.abs(a.y - 388.1) < 0.051 and math.abs(a.z - 2.3) < 0.051, "positions to 0.1")
 check(b.source == "estimated" and b.size_class == nil and b.lure == nil and b.oz == 9, "empty fields come back as nil")
-check(back.market.last_day == 750000 and math.abs(back.market.mult.salt - 0.85) < 1e-9 and back.market.mult.fresh == nil,
+check(back.market.last_day == 750000 and back.market.sold["rusty_anchor/salt"] == 5 and back.market.sold["rusty_anchor/fresh"] == nil,
     "the market comes back")
 check(Save.encode(back) == text, "encode is stable")
 
@@ -37,6 +37,10 @@ check(select(2, Save.decode("RL|1\nC|12\nF|crf_permit_generic_m_00|heavy|g|||1|2
 check(select(2, Save.decode("RL|1\nC|lots\n")) == "bad_line 2", "a capacity that is not a number")
 check(select(2, Save.decode("RL|1\nC|12\nF|crf_permit_generic_m_00|5|q|||1|2|3|4|5|6\n")) == "bad_line 3", "an unknown source letter")
 check(select(2, Save.decode("RL|1\nC|12\nm|salt|oops\n")) == "bad_line 3", "a multiplier that is not a number")
+check(select(2, Save.decode("RL|1\nC|12\ns|anchor/salt|oops\n")) == "bad_line 3", "a sales count that is not a number")
+check(select(2, Save.decode("RL|1\nC|12\ns|anchor|3000\n")) == "bad_line 3", "a sales line with no water")
+local old = Save.decode("RL|1\nC|12\nM|9\nm|salt|850\n")
+check(old ~= nil and old.market.last_day == 9 and next(old.market.sold) == nil, "an older save's whole-map multiplier is read and dropped")
 
 local kept = Save.decode("RL|1\nC|12\nX|something|from|later\nM|5\n\r\nZ|more\n")
 check(kept ~= nil and #kept.cooler.fish == 0 and kept.market.last_day == 5, "unknown lines do not break the load")
@@ -52,12 +56,15 @@ local big = Save.empty()
 for i = 1, 12 do
     table.insert(big.cooler.fish, fish(longest, 16000 + i, { x = -32767.9, y = -32767.9, z = -2699.9, day = 999999, hour = 23, unix = 4102444800 }))
 end
-big.market = { last_day = 999999, mult = { salt = 0.5, fresh = 1.999 } }
+big.market = { last_day = 999999, sold = {} }
+for _, id in { "rusty_anchor", "nates_bar", "mojito_maes", "la_medusa", "flam_bar", "one_more_long_buyer_id" } do
+    big.market.sold[id .. "/salt"], big.market.sold[id .. "/fresh"] = 24, 23.999
+end
 check(#Save.encode(big) < 4096, "a full cooler of the longest names fits in 4,096 bytes (" .. #Save.encode(big) .. ")")
 check(#Save.decode(Save.encode(big)).cooler.fish == 12, "and comes back")
 
 local empty = Save.decode(Save.encode(Save.empty()))
-check(empty.cooler.capacity == Tuning.COOLER_CAPACITY and #empty.cooler.fish == 0 and next(empty.market.mult) == nil, "an empty save")
+check(empty.cooler.capacity == Tuning.COOLER_CAPACITY and #empty.cooler.fish == 0 and next(empty.market.sold) == nil, "an empty save")
 
 -- separators inside a field cannot break the format
 local odd = Save.empty()

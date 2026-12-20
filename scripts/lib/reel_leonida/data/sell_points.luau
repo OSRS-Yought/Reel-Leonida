@@ -13,7 +13,13 @@ export type Point = {
     x: number, y: number, z: number,
     buyer_mod: number,
     staff_model: string,   -- upper-case model ID text, as game/world.model gives it
+    -- More people who buy for the same place (a second bartender, a second branch). They
+    -- share the place's id, so its demand levels and prices are one and the same.
+    also: { Staff }?,
+    -- A place on its own water always starts the day at HIGHEST for it.
+    home_water: ("salt" | "fresh")?,
 }
+export type Staff = { x: number, y: number, z: number, staff_model: string }
 
 local M = {}
 
@@ -24,9 +30,33 @@ M.list = {
     { id = "rusty_anchor", kind = "restaurant", name = "The Rusty Anchor",
         x = -2258.32, y = -5268.49, z = 3.90, buyer_mod = 0.9,
         staff_model = "0X3294430CA07D09DF" }, -- vise-validate: model-hash
+    -- On Lake Leonida: freshwater is its home water. Two people work the bar (read in game
+    -- on 2026-12-20); either one buys.
+    { id = "ankala_sams", kind = "restaurant", name = "Ankala Sam's",
+        x = -2445.72, y = 4224.28, z = 23.59, buyer_mod = 0.9,
+        staff_model = "0X02B0B23DA28F4F6B", -- vise-validate: model-hash
+        also = { { x = -2446.99, y = 4215.48, z = 23.59,
+            staff_model = "0X8B7E5342261BC610" } }, -- vise-validate: model-hash
+        home_water = "fresh" },
 } :: { Point }
 
 M.STAFF_REACH = 15   -- metres from the spot within which a person of the model is the buyer
+
+-- Every person who buys for `p`: the place's own spot first, then its `also` list.
+function M.staff(p: Point): { Staff }
+    local out: { Staff } = { { x = p.x, y = p.y, z = p.z, staff_model = p.staff_model } }
+    for _, s in p.also or {} do table.insert(out, s) end
+    return out
+end
+
+-- Buyer id -> home water, for the market.
+function M.home_waters(): { [string]: string }
+    local out = {}
+    for _, p in M.list do
+        if p.home_water then out[p.id] = p.home_water end
+    end
+    return out
+end
 
 function M.ids(): { string }
     local ids = {}

@@ -1339,7 +1339,16 @@ local SWEEP: { { any } } = {
     { "Bluegill", 0x0962D042, { 0.002, -0.005, 0.02, 0, 0, 0 } }, -- alternatives from here on
     { "Tiger grouper", 0xC758F6C8, { 0.002, -0.02, -0.025, 0, 0, 0 } },
     { "Snook", 0x4815950F, { 0, 0, 0, 0, 0, 0 } },
-    { "Striped bass", 0x98FCBFD7, { 0, 0.01, 0.005, -59, -54, 26 } },
+    { "Striped bass", 0x98FCBFD7, { 0, 0.01, 0.005, -59, -54, 26 } },    -- Sweep 3: Yought says the tortoise set holds the fish in front of the belly, not under
+    -- the arm like the red snapper's accepted softshell tuck. The snapper as the reference,
+    -- then the thick fish on that same softshell hold and turn, no shift yet.
+    { "Northern red snapper", 0xF5C4C2BD, TUCK },
+    { "Saltwater fish", 0xF5C4C2BD, TUCK },
+    { "Black grouper", 0xF5C4C2BD, TUCK },
+    { "Hogfish", 0xF5C4C2BD, TUCK },
+    { "Red lionfish", 0xF5C4C2BD, TUCK },
+    { "Atlantic spadefish", 0xF5C4C2BD, TUCK },
+    { "Striped bass", 0xF5C4C2BD, TUCK },
 }
 local SWEEP_SETTLE = 4.0 -- 2.5 s caught two entries before the hands had settled
 type Sweep = { i: number, e: string?, t: number, stage: string, asks: number, held_t: number }

@@ -8,7 +8,8 @@
 --   C|12                         cooler capacity
 --   F|species|oz|g|size class|lure|x|y|z|day|hour|unix     one fish (g = game, e = estimated)
 --   M|4012                       the market's last day
---   m|salt|850                   a water category's multiplier x 1000
+--   s|rusty_anchor/salt|3000     fish of a water sold to a buyer lately, x 1000
+--   m|salt|850                   (older saves: a whole-map multiplier; read and dropped)
 --   T|species|caught|sold        the player's record for one species (fish weighed, fish sold)
 --
 -- A line that starts with a letter this version does not know is kept and written back
@@ -26,13 +27,11 @@ M.VERSION = 1
 -- MIGRATIONS[n] turns a version n state into a version n + 1 state. None yet.
 M.MIGRATIONS = {} :: { [number]: (any) -> any }
 
-local WATERS = { "salt", "fresh" }
-
 function M.empty(): any
     return {
         version = M.VERSION,
         cooler = { capacity = Tuning.COOLER_CAPACITY, fish = {} },
-        market = { last_day = 0, mult = {} },
+        market = { last_day = 0, sold = {} },
         tally = {},   -- [species] = { caught = n, sold = n }
     }
 end
@@ -58,9 +57,11 @@ function M.encode(state: any): string
         }, "|"))
     end
     table.insert(lines, "M|" .. whole(state.market.last_day))
-    for _, water in WATERS do
-        local v = state.market.mult[water]
-        if v ~= nil then table.insert(lines, "m|" .. water .. "|" .. whole(math.floor(v * 1000 + 0.5))) end
+    local sold_keys = {}
+    for k in state.market.sold or {} do table.insert(sold_keys, k) end
+    table.sort(sold_keys)
+    for _, k in sold_keys do
+        table.insert(lines, "s|" .. clean(k) .. "|" .. whole(math.floor(state.market.sold[k] * 1000 + 0.5)))
     end
     local species = {}
     for name in state.tally or {} do table.insert(species, name) end
@@ -134,9 +135,12 @@ function M.decode(text: any): (any?, string?)
                 if day == nil then return nil, bad end
                 state.market.last_day = day
             elseif kind == "m" then
+                -- a whole-map multiplier per water, from before demand was per buyer: read and dropped
+                if int(f[3]) == nil or (f[2] ~= "salt" and f[2] ~= "fresh") then return nil, bad end
+            elseif kind == "s" then
                 local thousandths = int(f[3])
-                if thousandths == nil or (f[2] ~= "salt" and f[2] ~= "fresh") then return nil, bad end
-                state.market.mult[f[2]] = thousandths / 1000
+                if thousandths == nil or thousandths < 0 or f[2] == nil or not string.match(f[2], "^[^/|]+/%a+$") then return nil, bad end
+                state.market.sold[f[2]] = thousandths / 1000
             elseif kind == "T" then
                 local caught, sold = int(f[3]), int(f[4])
                 if f[2] == nil or f[2] == "" or caught == nil or sold == nil or caught < 0 or sold < 0 then return nil, bad end

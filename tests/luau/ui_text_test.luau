@@ -33,20 +33,20 @@ check(t == "UNKNOWN FISH" and b == "Reel Leonida doesn't know this one yet." and
 t, b = CatchCard.kept(fish(257), filled(4))
 check(t == "KEPT" and b == "Permit, 16 lb 1 oz · Cooler 4/12", "kept: " .. b)
 
-local market = Market.new({ last_day = day, mult = {} }, POOL)
+local market = Market.new({ last_day = day, sold = {} }, POOL, { "anchor" })
 local rows = CoolerList.rows(Cooler.new(12), market, day)
 check(CoolerList.title(Cooler.new(12)) == "COOLER 0/12", "the title counts the fish")
 check(#rows == 1 and rows[1].text == "Empty. Catch something." and rows[1].enabled == false,
     "an empty cooler says so (picking it up is the cooler's own Y prompt)")
 
-market:sold("salt")
+for _ = 1, 20 do market:sold_to("anchor", "salt") end
 rows = CoolerList.rows(Cooler.new(12, { fish(257) }), market, day)
-check(#rows == 1 and rows[1].kind == "fish" and rows[1].index == 1 and rows[1].text == "Permit · 16 lb 1 oz · $228 ▼",
-    "a fish row with a down arrow: " .. rows[1].text)
+check(#rows == 1 and rows[1].kind == "fish" and rows[1].index == 1 and rows[1].text == "Permit · 16 lb 1 oz · $233",
+    "a fish row shows the going rate, whatever one buyer's demand is: " .. rows[1].text)
 check(rows[1].enabled ~= false, "a fish row can be picked: the fish goes to the hand")
 
 -- nine fish to a page, then MORE FISH
-local even = Market.new({ last_day = day, mult = {} }, POOL)
+local even = Market.new({ last_day = day, sold = {} }, POOL, { "anchor" })
 rows = CoolerList.rows(filled(12), even, day)
 check(#rows == 10 and rows[9].index == 9 and rows[9].text == "Permit · 16 lb 1 oz · $233"
     and rows[10].kind == "more", "a full cooler shows nine fish and MORE FISH")
