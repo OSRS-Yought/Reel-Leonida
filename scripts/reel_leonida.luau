@@ -587,33 +587,8 @@ open_sell = function(point: any)
     end
 end
 
--- Each buyer's point on the map carries what they want today in its name, and is made
--- again when that changes.
-local map_points: { [string]: { id: number?, name: string } } = {}
-local map_wait = 0
-
-local function map_tick(dt: number)
-    map_wait -= dt
-    if map_wait > 0 then return end
-    map_wait = 5
-    for _, point in SellPoints.list do
-        local name = SellScreen.map_name(point.name, {
-            salt = if is_top(point, "salt") then "HIGHEST" else market:demand("salt"),
-            fresh = if is_top(point, "fresh") then "HIGHEST" else market:demand("fresh"),
-        })
-        local had = map_points[point.id]
-        if not had or had.name ~= name then
-            if had and had.id then Ui.blip_remove(had.id) end
-            local id = Ui.blip(point.x, point.y, point.z, name)
-            map_points[point.id] = { id = id, name = name }
-            log(string.format("map point %s: %s (%s)", point.id, name, if id then "shown" else "not shown"))
-        end
-    end
-end
-
 local function sell_tick(dt: number)
     if not loaded then return end
-    map_tick(dt)
     local point = buyers:tick(dt, ped, in_mission)
     if point then
         log("SELL FISH pressed at " .. point.id)
