@@ -85,6 +85,8 @@ local PAIR_WAYS: { any } = {
     { pick = { 0x04, 0x6A05048A, 0x60, 0x35BF351F }, pick_at = { 0, 0, 0.35 } },
     { pick = PICK_UP, pick_at = { 0, 0, 0.35 }, store_entity = true },   -- both the game's kind
     { pick = PICK_UP, pick_at = { 0, 0, 0.35 }, ring = true },
+    { native = true },                                   -- the game's own pick-up of a carriable
+    { native = true, store_at = { 0, 0, 0.35 } },
 }
 local pair_way = 0
 local store_entity: number? = nil
@@ -448,7 +450,8 @@ local function prompt_cooler()
         local at = (w and w.store_at) or { nil, nil, nil }
         cooler_prompt = Ui.prompt_on(h, store_text, at[1], at[2], at[3])
     end
-    if w and not cooler_locked then
+    CoolerProp.set_native(w ~= nil and w.native == true)
+    if w and w.pick and not cooler_locked then
         pick_entity = Ui.entity_prompt_on(h, "PICK UP", w.pick, w.pick_at, if w.ring then { HOLD_RING } else nil)
     end
     if w then log(string.format("research: pair way %d, storage %s pick %s", pair_way, tostring(cooler_prompt or store_entity), tostring(pick_entity))) end
