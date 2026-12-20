@@ -333,6 +333,7 @@ local EV_RESOLVED = "reel_leonida.fish_carry.resolved"
 -- Candidates for storing a fish in the cooler: dictionaries read from the game's files
 -- (clip_interaction_prop.rpf), clip names from `openrage clips`. Num / plays the next one.
 local REACH_DICT = "gameplay@interaction_prop@ambient@cooler@"
+local REACH_KEEP = "scripted@hang_outs@ho_par_keyco@ig12_keep_fish"
 local REACH: { { string } } = {
     { "cooler_beer_02@stand@front@lh@ground", "rf_base", "beer cooler, left hand" },
     { "cooler_beer_02@stand@front@rh@ground", "rf_base", "beer cooler, right hand" },
@@ -1361,7 +1362,16 @@ vise.on_tick(function(dt: number)
             log("reach: fish taken away")
             reach_fish = nil
         end
-        if reach_t >= 5.4 then reach_t, reach_fish = nil, nil end
+        if reach_t >= 5.4 then
+            -- Seen in game: the lid stays where the clip left it. End the clip on the cooler
+            -- so it goes back to its own closed pose.
+            local box = CoolerProp.entity()
+            if box then
+                local oks, ress = pcall(vise.anim.stop, box, REACH_KEEP, "grab_pole_cool_box", 0.25)
+                log("reach box stop -> " .. tostring(oks) .. " " .. tostring(ress))
+            end
+            reach_t, reach_fish = nil, nil
+        end
     end
     pcall(watch, dt)
     for _ = 1, math.min(8, #out_lines) do
