@@ -4,7 +4,7 @@
 
 ## 1. What this is and why
 
-A from-scratch fishing mod for GTA VI story mode that turns fishing from a catch-and-release minigame into a whole fishing game: catch, keep, store, sell, cook, collect, upgrade gear and boats, and chase fish with forecast tools. It is built over many releases. Each release is playable on its own.
+A from-scratch fishing mod for GTA VI story mode that turns fishing from a catch-and-release minigame into a whole fishing game: catch, keep, store, sell, collect, upgrade gear and boats, and chase fish with forecast tools. It is built over many releases. Each release is playable on its own.
 
 **Why:** the base game only lets you keep a fish during one mission. The existing mod that adds keeping, Fishing Reimagined, ships a setup `.exe` and a helper `.exe` that antivirus engines flagged, and the author's own repo says not to run them. This mod gets the same features and more with nothing to distrust. It is readable, installed by copying files, and has no installer, no helper programs and no network access.
 
@@ -12,7 +12,7 @@ A from-scratch fishing mod for GTA VI story mode that turns fishing from a catch
 
 ## 2. Goals
 
-- Keep fish you catch, store them, and sell them for weight-based prices. Later, prep and cook them for health buffs.
+- Keep fish you catch, store them, and sell them for weight-based prices.
 - A **cooler you can carry**, set down and store like a stash bag, so you can bring one to freshwater spots. Kept fish survive saving and loading.
 - **Fish storage on boats** (livewell / fish box), with capacity growing with the boat's outfitting.
 - Use the game's real data wherever possible: real species, the game's own catch weight (to the ounce), and the game's own map icons and UI style.
@@ -136,7 +136,7 @@ plugins/
 
 ### 7.2 Fish records
 
-Each kept fish is an individual record: species, weight (oz), size class, lure used, location, in-game and real time, and whether the weight came from the game or was estimated. Records, cooking, quality and tournaments all build on this.
+Each kept fish is an individual record: species, weight (oz), size class, lure used, location, in-game and real time, and whether the weight came from the game or was estimated. Records, quality and tournaments all build on this.
 
 ### 7.3 Containers
 
@@ -227,13 +227,14 @@ Game-styled screens drawn by the mod (fonts, layout, colors and button prompts m
 | 0.1 Keep & Sell | Catch card, keep or release, cooler inventory (pause-menu screen), selling at sell points with map icons, a basic shifting market, saves; fish-tap plugin optional | 4–6 |
 | 0.2 Polish | Game-matched UI throughout, settings file, compatibility checks | 2–4 |
 | 0.3 Carry | Carryable cooler, set down, pick up, store at home; boat fish box | 3–5 |
-| 0.4 Cook | Prep and cook at stoves and grills; eat for health buffs | 3–5 |
-| 0.5 Catch log | Phone app: species collection, personal bests | — |
-| 0.6 Forecast | Paid forecasts with forced hotspots | — |
-| 0.7 Career | Angler reputation, tiers, tier-gated gear, waters and buyers; restaurant orders | — |
+| 0.4 Catch log | Phone app: species collection, personal bests | — |
+| 0.5 Forecast | Paid forecasts with forced hotspots | — |
+| 0.6 Career | Angler reputation, tiers, tier-gated gear, waters and buyers; restaurant orders | — |
 | later | Gear and lures, live bait, freshness and ice, tides and seasons, boats and outfitting, boat storage, legendary fish, trophy mounts, tournaments, rules, warden and black-market dealer, catch photos, rod customization, trawling | — |
 
-Calendar estimate for 0.1–0.4 at 2–3 test sessions a week: 5–8 weeks.
+Calendar estimate for 0.1–0.3 at 2–3 test sessions a week: 4–6 weeks.
+
+*Changed 2026-12-19 (Yought): cooking and grilling were cut. The game's health buffs are too generic for it to add anything. It was release 0.4, and the later releases moved up one.*
 
 ## 10. Repo and release
 
