@@ -254,7 +254,45 @@ end
 local FIND_FLAGS = { 71, 70, 127, 100359, 7, 6, 4, 2, 0, 65535 }
 local found_with: string? = nil
 local FIND_REACH = 7.0
-local list_logs, list_last = 0, ""
+
+-- RESEARCH 2026-12-20: no lookup finds a parked car that is not the player's. Every 2 s with
+-- no vehicle found: which single search flag (bit 0..30, and all bits) makes either search
+-- answer, and what the game's prompt and interaction targets are. Logged when it changes.
+local probe_wait, probe_last = 0.0, ""
+local function describe(h: any): string
+    if not valid(h) then return "none" end
+    local isv = call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", h)
+    return "entity, vehicle " .. tostring(isv) .. ", model " .. tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", h))
+end
+local function probe_find(ped: string, px: number, py: number, pz: number)
+    local now = os.clock()
+    if now < probe_wait then return end
+    probe_wait = now + 2.0
+    local out: { string } = {}
+    for _, name in { "VEHICLE::GET_CLOSEST_VEHICLE", "VEHICLE::GET_RANDOM_VEHICLE_IN_SPHERE" } do
+        local hits: { string } = {}
+        for bit = -1, 30 do
+            local flags = if bit < 0 then -1 else bit32.lshift(1, bit)
+            local ok, found = pcall(vise.native.call, name, "v3,f32,u64,i32->h", px, py, pz, 12.0, 0, flags)
+            if ok and valid(found) then table.insert(hits, tostring(bit)) end
+        end
+        table.insert(out, name .. " bits [" .. table.concat(hits, ",") .. "]")
+    end
+    local okp, pt = pcall(vise.native.call, "PLAYER::_GET_PROMPT_TARGET_ENTITY", "->h")
+    table.insert(out, "prompt target " .. (if okp then describe(pt) else "call failed"))
+    local okid, raw = pcall(vise.native.call, "PLAYER::PLAYER_ID", "->u64")
+    local pid = if okid then tonumber(tostring(raw)) else nil
+    if pid and pid >= 0 and pid < 64 then
+        local hb = buffer.create(0x20)
+        local oki, got = pcall(vise.native.call, "PLAYER::GET_PLAYER_INTERACTION_TARGET_ENTITY", "i32,buf,b,b->b", pid, hb, true, true)
+        table.insert(out, "interaction target " .. tostring(oki) .. " " .. tostring(got) .. " " .. describe(buffer.readstring(hb, 0, 16)))
+    end
+    local text = table.concat(out, "; ")
+    if text ~= probe_last then
+        probe_last = text
+        vise.log("[reel] research: find probe: " .. text)
+    end
+end
 
 local function behind(ped: string): (Spot?, string?)
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
@@ -281,40 +319,7 @@ local function behind(ped: string): (Spot?, string?)
             veh, how = found, "the game's prompt target"
         end
     end
-    if not veh then
-        -- the game's own list of vehicles around the player. Layout as in earlier games, with
-        -- this game's 16-byte handles: a count in the first 8 bytes, then the handles (a guess;
-        -- the buffer is far larger than that needs, and its first bytes are logged once).
-        local list = buffer.create(0x400)
-        buffer.writeu32(list, 0, 8)
-        local ok = pcall(vise.native.call, "PED::GET_PED_NEARBY_VEHICLES", "h,buf->", ped, list)
-        local best = 1e9
-        for _, start in { 8, 16 } do
-            for i = 0, 7 do
-                local hnd = buffer.readstring(list, start + i * 16, 16)
-                if valid(hnd) and call("ENTITY::DOES_ENTITY_EXIST", "h->b", hnd) == true then
-                    local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", hnd, true)
-                    if type(x) == "number" and type(y) == "number" and type(z) == "number" then
-                        local d = math.sqrt((x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2)
-                        if d < best and d <= FIND_REACH then
-                            best, veh, how = d, hnd, "the nearby vehicles list (handles from byte " .. tostring(start) .. ")"
-                        end
-                    end
-                end
-            end
-            if veh then break end
-        end
-        if list_logs < 6 then
-            local hex = {}
-            for i = 0, 71 do table.insert(hex, string.format("%02X", buffer.readu8(list, i))) end
-            local text = table.concat(hex)
-            if text ~= list_last then
-                list_last = text
-                list_logs += 1
-                vise.log("[reel] research: nearby vehicles call " .. tostring(ok) .. ", bytes " .. text)
-            end
-        end
-    end
+    if not veh then probe_find(ped, px, py, pz) end
     if veh and how ~= found_with then
         found_with = how
         vise.log("[reel] research: vehicle found by " .. how)
