@@ -26,6 +26,7 @@
 -- The choice is shown on the subtitle line. Log lines start with [reel-pick].
 
 local NpcDirector = require("npc_director")
+local CoolerProp = require("reel_leonida/game/cooler_prop")
 
 -- The fish Num 6 steps through: the five tested first, then every species the mod knows
 -- (from scripts/lib/reel_leonida/data/species.luau). Every one gets the current carry choice.
@@ -341,9 +342,13 @@ local REACH: { { string } } = {
     { "cooler_beer_02@stand@back@rh@ground", "rf_base", "beer cooler from behind, right hand" },
     -- The fishing hangout's own "keep the fish" moment (story000 clip_hang_outs.rpf); it
     -- also has grab_pole_fish, grab_pole_cool_box, grab_pole_cooler_beer, grab_pole_fishing_rod.
-    { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish", "grab_pole_fish" },
+    { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish", "grab_pole_fish", "grab_pole_cool_box" },
 }
 local reach = 0
+local BOXES = { "prop_am_coolbox_fish_01a", "prop_am_ice_cooler_01a", "prop_am_con_bag_player_fish_cooler_01a",
+    "prop_am_coolbox_01a", "prop_am_coolbox_02a", "prop_am_ld_drugs_meth_cooler_01a" }
+local box_kind = 0
+local reach_t: number? = nil   -- seconds since the cooler part started, for one position log
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
 local function say(s: string)
@@ -1318,6 +1323,15 @@ local function pressed(key: string): boolean
 end
 
 vise.on_tick(function(dt: number)
+    CoolerProp.tick(dt, player())
+    if reach_t then
+        reach_t += dt
+        if reach_t >= 2.5 then
+            reach_t = nil
+            local x, y, z = CoolerProp.pos()
+            log(string.format("reach box at 2.5 s: %.2f %.2f %.2f", x or 0, y or 0, z or 0))
+        end
+    end
     pcall(watch, dt)
     for _ = 1, math.min(8, #out_lines) do
         log(table.remove(out_lines, 1) :: string)
@@ -1385,9 +1399,24 @@ vise.on_tick(function(dt: number)
         nudge(-1)
     elseif pressed("DIVIDE") then
         -- The game's own reach-into-a-cooler clips, played on the player, one per press.
-        reach = reach % #REACH + 1
-        local r = REACH[reach]
+        -- On the hangout clip, the first press sets a cooler down in front of the player and
+        -- the next ones play the clip with it; other entries step on as before.
         local ped = player()
+        reach = #REACH   -- the six beer-cooler clips above were judged (take-out motions); stay on the hangout clip
+        local r = REACH[reach]
+        if r[5] and ped then
+            -- No cooler yet, or one is there and the hands are empty: set down the next kind.
+            local holding = select(2, pcall(vise.native.call, "ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped)) == true
+            if CoolerProp.state() == "none" or not holding then
+                box_kind = box_kind % #BOXES + 1
+                CoolerProp.set_model(BOXES[box_kind])
+                CoolerProp.place(ped, 0.7)
+                log("reach box model " .. BOXES[box_kind])
+                say(string.format("Cooler %d of %d set down: %s. Hold a fish and press Num / to store.",
+                    box_kind, #BOXES, BOXES[box_kind]))
+                return
+            end
+        end
         local ok, res = pcall(vise.anim.play, ped or "",
             if string.sub(r[1], 1, 1) == "!" then string.sub(r[1], 2) else REACH_DICT .. r[1], r[2],
             { blend_in = 0.25, blend_out = 0.25, auto_request = true })
@@ -1403,6 +1432,18 @@ vise.on_tick(function(dt: number)
                     if okf and type(resf) == "table" then tostring(resf.status) else "error " .. tostring(resf)))
             else
                 log("reach fish part: nothing carried")
+            end
+            local box = CoolerProp.entity()
+            if r[5] and box then
+                local okb, resb = pcall(vise.anim.play, box, string.sub(r[1], 2), r[5],
+                    { blend_in = 0.25, blend_out = 0.25, auto_request = true })
+                local x, y, z = CoolerProp.pos()
+                local okp, px, py, pz = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+                log(string.format("reach box part %s -> %s | box %.2f %.2f %.2f player %s", r[5],
+                    if okb and type(resb) == "table" then tostring(resb.status) else "error " .. tostring(resb),
+                    x or 0, y or 0, z or 0,
+                    if okp and type(px) == "number" then string.format("%.2f %.2f %.2f", px, py, pz) else "?"))
+                reach_t = 0.0
             end
         end
         say(string.format("Reach %d of %d: %s (%s)", reach, #REACH, r[3], status))
@@ -1422,6 +1463,7 @@ vise.on_tick(function(dt: number)
 end)
 
 vise.on_unload(function()
+    CoolerProp.remove()
     remove_all()
     pcall(vise.events.emit, EV_CLEAR, "all")
     pcall(vise.events.emit, EV_KINDS, "animal")

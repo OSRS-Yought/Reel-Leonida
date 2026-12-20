@@ -17,7 +17,7 @@ local Guard = require("reel_leonida/game/guard")
 
 local M = {}
 
-local MODEL = "prop_am_con_bag_player_fish_cooler_01a"
+local MODEL = "prop_am_con_bag_player_fish_cooler_01a"   -- research may swap it, see set_model
 local FEET = 1.0                      -- the player's position is this far above the ground
 local STYLE = 0x0D46CA60              -- the two-hands-in-front carry
 -- The game's carry table (research/carry-internals) gives this prop a carry of its own,
@@ -87,6 +87,12 @@ function M.place(ped: string, ahead: number, side: boolean?): boolean
     if call("VISE::_CREATE_OBJECT", "u64,v3,b->i32", key(), px, py, pz, true) ~= 1 then return false end
     asked = { x = px, y = py, z = pz, t = 0.0, wait = 0.0 }
     return true
+end
+
+-- Research: use another prop from the next place() on.
+function M.set_model(name: string)
+    M.remove()
+    MODEL = name
 end
 
 -- Research: carry the cooler with another style from the next pick-up on.
