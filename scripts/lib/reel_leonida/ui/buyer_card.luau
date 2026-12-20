@@ -20,9 +20,9 @@ M.MAX_BYTES = 511
 local RIGHT = 957          -- px from the text's left edge to where values end
 local LINE_END = 960       -- the divider's last stop
 -- Widths at size 46 in the card's condensed bold face. Worked out from three stops that
--- lined up in game ("$310 HIGHEST" 742, "LOW" 898, "$310" 890); the rest are estimates.
-local WORD_W: { [string]: number } = { LOW = 59, MEDIUM = 123, HIGH = 77, HIGHEST = 138 }
-local DIGIT_W, COMMA_W, SPACE_W, LETTER_W = 16.8, 8, 10, 19.7
+-- lined up in game ("$310 HIGHEST" 742, "LOW" 898, "$310" 890, "HIGHEST" alone 831); the rest are estimates.
+local WORD_W: { [string]: number } = { LOW = 59, MEDIUM = 116, HIGH = 70, HIGHEST = 126 }
+local DIGIT_W, COMMA_W, SPACE_W, LETTER_W = 16.8, 8, 22, 19.7
 
 local GREEN = "#6ECB63"
 local ICON = "~BLIP_STYLE_ACTIVITY_FISHING~ "
