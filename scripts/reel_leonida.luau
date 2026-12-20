@@ -9,12 +9,12 @@
 
 local Tuning = require("reel_leonida/data/tuning")
 local Species = require("reel_leonida/data/species")
-local HoldPose = require("reel_leonida/data/hold_pose")
 local Fishing = require("reel_leonida/game/fishing")
 local World = require("reel_leonida/game/world")
 local Ui = require("reel_leonida/game/ui")
 local CoolerProp = require("reel_leonida/game/cooler_prop")
 local FishHand = require("reel_leonida/game/fish_hand")
+local CoolerStore = require("reel_leonida/game/cooler_store")
 local FishTap = require("reel_leonida/catch/fish_tap")
 local Weight = require("reel_leonida/catch/weight")
 local Flow = require("reel_leonida/catch/flow")
@@ -111,7 +111,7 @@ local function give_hand()
     local f, p = hand_fish, ped
     if not f then return end
     local s = Species.by_model[f.species]
-    if p and s and FishHand.give(p, s.id, HoldPose.dict(s.model), HoldPose.CLIP) then return end
+    if p and s and FishHand.give(p, s.id) then return end
     log("the fish could not be put in the hand")
     if not store_fish("no hand") then
         hand_fish = nil
@@ -119,7 +119,27 @@ local function give_hand()
     end
 end
 
+-- STORE FISH: the character walks to the cooler and puts the fish in (game/cooler_store).
+-- The fish is booked when it has gone in. When the motion cannot start, it is booked at
+-- once, as before.
+local function store_by_hand()
+    local p, box, e = ped, CoolerProp.entity(), FishHand.entity()
+    if CoolerStore.busy() then return end
+    if p and box and e and CoolerStore.begin(p, box, e) then
+        log("storing: walking to the cooler")
+        return
+    end
+    store_fish("stored by hand, no motion")
+end
+
 local function hand_tick(dt: number)
+    local stored = CoolerStore.tick(dt)
+    if stored == "stored" then
+        FishHand.release()   -- the store has removed the fish itself
+        if not store_fish("stored by hand") then hand_fish = nil end
+    elseif stored == "failed" then
+        log("storing: the fish or the cooler went away")
+    end
     local event = FishHand.tick(dt, ped)
     if event == "in_hand" then
         log("fish in hand")
@@ -351,7 +371,7 @@ local function cooler_tick(dt: number)
     local id = cooler_prompt
     if not id or state ~= "down" then return end
     -- With a fish in the hand the cooler takes it: one press, no tap or hold.
-    local storing = hand_fish ~= nil and FishHand.state() == "hand" and cooler:free() > 0
+    local storing = hand_fish ~= nil and FishHand.state() == "hand" and cooler:free() > 0 and not CoolerStore.busy()
     local text = if storing then "STORE FISH" else "OPEN COOLER"
     if text ~= cooler_prompt_text then
         Ui.prompt_text(id, text)
@@ -361,7 +381,7 @@ local function cooler_tick(dt: number)
     if storing then
         if Ui.prompt_pressed(id) then
             close_list()
-            store_fish("stored by hand")
+            store_by_hand()
         end
         return
     end
@@ -410,6 +430,9 @@ local function poll(dt: number)
     end
     rod_out = Fishing.rod_out(p)
     local fish, model = Fishing.carried_ped(p)
+    -- The kept fish in the hand is a carried ped too, and it is not a catch: KEEP on it
+    -- (the button is also sprint) swapped the fish out from under the carry (2026-12-19).
+    if fish and fish == FishHand.entity() then fish, model = nil, nil end
     local x, y, z = World.player_pos(p)
     flow:poll(dt, {
         fish = fish, model = model, lure = if fish then Fishing.lure_model(p) else nil,
@@ -456,6 +479,7 @@ vise.on_unload(function()
     Ui.close_all()
     -- the fish in the hand is not in the save: back into the cooler when there is room
     if hand_fish then pcall(store_fish, "reload") end
+    CoolerStore.cancel()
     FishHand.remove()
     CoolerProp.remove()
 end)
