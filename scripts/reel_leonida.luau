@@ -510,6 +510,13 @@ local function cooler_tick(dt: number)
     end
 
     local state = CoolerProp.state()
+    -- TEMPORARY test key (Num 7): the cooler is set down beside the player, wherever it was.
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true and state ~= "carried" and state ~= "coming" then
+        close_list()
+        drop_cooler_prompt()
+        log("test key: cooler brought to the player, " .. tostring(CoolerProp.place(p, 1.0, true)))
+        return
+    end
     -- The cooler stays where it was left. It is in the world only while the player is near.
     local at = cooler_at
     local px, py = World.player_pos(p)
