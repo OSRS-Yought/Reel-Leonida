@@ -14,6 +14,7 @@
 -- What is in the cooler lives in inventory/cooler and the save. This file is only the box.
 
 local Guard = require("reel_leonida/game/guard")
+local Vehicles = require("reel_leonida/data/vehicles")
 
 local M = {}
 
@@ -178,6 +179,43 @@ end
 export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
+-- A named bone of a vehicle in the vehicle's own frame (right, ahead, up), nil when it has none.
+local function bone_at(veh: string, name: string): (number?, number?, number?)
+    local okh, hash = pcall(vise.anim.hash, name)
+    if not okh or type(hash) ~= "number" then return nil, nil, nil end
+    if hash >= 0x80000000 then hash -= 0x100000000 end
+    local idx = call("ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME", "h,i32->i32", veh, hash)
+    if type(idx) ~= "number" or idx < 0 then return nil, nil, nil end
+    local x, y, z = call("ENTITY::GET_WORLD_POSITION_OF_ENTITY_BONE", "h,i32->v3", veh, idx)
+    if type(x) ~= "number" then return nil, nil, nil end
+    local lx, ly, lz = call("ENTITY::GET_OFFSET_FROM_ENTITY_GIVEN_WORLD_COORDS", "h,v3->v3", veh, x, y, z)
+    if type(lx) ~= "number" or type(ly) ~= "number" or type(lz) ~= "number" then return nil, nil, nil end
+    return lx, ly, lz
+end
+
+local ENGINE_BEHIND = -0.3   -- metres behind the middle at which an engine counts as rear (a guess)
+local ends: { [string]: string } = {}   -- by model, so the bones are read once per kind of car
+
+-- "none", "back", "front" or "either" (the model does not say).
+function M.trunk_end(veh: string): string
+    local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
+    local key = tostring(model)
+    local known = ends[key]
+    if known then return known end
+    local kind = Vehicles.kind(model)
+    local found = "either"
+    if kind == "none" then
+        found = "none"
+    elseif kind == "bed" or kind == "van" then
+        found = "back"
+    else
+        local _, ey = bone_at(veh, "engine")
+        if ey then found = if ey < ENGINE_BEHIND then "front" else "back" end
+    end
+    ends[key] = found
+    return found
+end
+
 local function behind(ped: string): (Spot?, string?)
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if type(px) ~= "number" then return nil, nil end
@@ -189,11 +227,19 @@ local function behind(ped: string): (Spot?, string?)
     if type(vx) ~= "number" or type(fx) ~= "number" then return nil, nil end
     local dx, dy = px - vx, py - vy
     local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
-    -- at either end: some cars have their trunk at the front (Yought, 2026-12-20)
     if math.abs(ahead) < LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
         return nil, string.format("the player is not at an end of the vehicle (right %.2f ahead %.2f)", right, ahead)
     end
     local front = ahead > 0
+    -- Which end takes a cooler (Yought, 2026-12-20: "where the cooler should be loaded from ... in
+    -- every car", and no motorcycles). No end for a vehicle with nowhere to put one; the back for
+    -- a load bed or a box body; otherwise the end away from the engine, when the model says
+    -- where its engine is. Either end when it does not.
+    local want = M.trunk_end(veh)
+    if want == "none" then return nil, "this kind of vehicle takes no cooler" end
+    if (want == "front") ~= front and want ~= "either" then
+        return nil, "the trunk of this vehicle is at the other end (" .. want .. ")"
+    end
     return { veh = veh, right = right * 0.3, ahead = if front then ahead - LOAD_IN else ahead + LOAD_IN,
         up = pz - FEET - vz + LOAD_UP, front = front }, nil
 end
@@ -238,7 +284,7 @@ function M.vehicle_bones(veh: string): string
         end
     end
     local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
-    return "model " .. tostring(model) .. ": " .. (if #out > 0 then table.concat(out, "; ") else "no bone by these names")
+    return "model " .. tostring(model) .. " kind " .. Vehicles.kind(model) .. " end " .. M.trunk_end(veh) .. ": " .. (if #out > 0 then table.concat(out, "; ") else "no bone by these names")
 end
 
 -- While the cooler is carried: the trunk spot of the vehicle the player stands behind.
