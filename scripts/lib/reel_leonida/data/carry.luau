@@ -67,7 +67,8 @@ local FITTED: { [string]: { hold: number, pose: { number } } } = {
     -- Atlantic Spanish mackerel: not here. The killdeer hold clamps the hand over its head with
     -- a fin through the fingers (Yought, 2026-12-20: "a bad hold"); it keeps the iguana hold he
     -- took to in game on 2026-12-19.
-    ["0x8B19306E7F81E808"] = { hold = 0x4815950F, pose = { 0.002, -0.02, -0.005, 0, 0, 0 } }, -- Snook, parakeet; vise-validate: model-hash
+    -- Snook: not here either. The parakeet hold clamps its head the same way (Yought,
+    -- 2026-12-20: "tf is this?"); iguana hold.
     ["0x6BF3296CA050F086"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Black grouper, brown pelican under the arm; vise-validate: model-hash
     ["0xF9E6D0D00315F95F"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Hogfish, brown pelican under the arm; vise-validate: model-hash
     ["0x43593B465A4CAEE5"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Red lionfish, brown pelican under the arm; vise-validate: model-hash

@@ -76,6 +76,7 @@ local since_send = 0
 local cost_ms, cost_n = 0, 0
 local bad = 0
 local asks = 0
+local miss = ""
 local last_root: V3? = nil
 local vel: V3 = { 0, 0, 0 }
 local acc: V3 = { 0, 0, 0 }
@@ -320,7 +321,11 @@ local function read_rest(e: string, dt: number): boolean
             local mm = if w then to_model(e, w[1], w[2], w[3]) else nil
             if not mm then good = false break end
             local d = (q[1] - mm[1]) ^ 2 + (q[2] - mm[2]) ^ 2 + (q[3] - mm[3]) ^ 2
-            if d ~= d or d > MATCH ^ 2 then good = false break end
+            if d ~= d or d > MATCH ^ 2 then
+                miss = string.format("bone %d read %.2f %.2f %.2f, game %.2f %.2f %.2f, posed %d", bone, q[1], q[2], q[3], mm[1], mm[2], mm[3], posed)
+                good = false
+                break
+            end
         end
         if not good then break end
     end
@@ -334,7 +339,7 @@ local function read_rest(e: string, dt: number): boolean
             asks += 1
             if asks > ASKS then
                 stage = 3
-                log("off for this fish: the skeleton read never matched it")
+                log("off for this fish: the skeleton read never matched it (" .. miss .. ")")
             else
                 stage = 1
                 local lo, hi = halves(e)
