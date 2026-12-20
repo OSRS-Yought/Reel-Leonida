@@ -587,8 +587,23 @@ open_sell = function(point: any)
     end
 end
 
+-- TEMPORARY (mapping new buyers; remove before release): says once who the player faces.
+local faced: string? = nil
+
+local function face_log()
+    local target = if ped then Ui.focus_target(ped) else nil
+    if target == faced then return end
+    faced = target
+    if not target then return end
+    local x, y, z = World.player_pos(target)
+    if x and y and z then
+        log(string.format("facing model=%s at %.2f, %.2f, %.2f", tostring(World.model(target)), x, y, z))
+    end
+end
+
 local function sell_tick(dt: number)
     if not loaded then return end
+    face_log()
     local point = buyers:tick(dt, ped, in_mission)
     if point then
         log("SELL FISH pressed at " .. point.id)
