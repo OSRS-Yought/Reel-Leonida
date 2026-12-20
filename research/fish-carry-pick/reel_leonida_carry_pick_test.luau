@@ -339,6 +339,9 @@ local REACH = {
     { "cooler_meth@stand@open@front@lh@ground", "rf_base", "lidded cooler, left hand" },
     { "cooler_meth@stand@open@front@rh@ground", "rf_base", "lidded cooler, right hand" },
     { "cooler_beer_02@stand@back@rh@ground", "rf_base", "beer cooler from behind, right hand" },
+    -- The fishing hangout's own "keep the fish" moment (story000 clip_hang_outs.rpf); it
+    -- also has grab_pole_fish, grab_pole_cool_box, grab_pole_cooler_beer, grab_pole_fishing_rod.
+    { "!scripted@hang_outs@ho_par_keyco@ig12_keep_fish", "grab_pole_jason", "hangout: keep the fish" },
 }
 local reach = 0
 
@@ -1385,7 +1388,8 @@ vise.on_tick(function(dt: number)
         reach = reach % #REACH + 1
         local r = REACH[reach]
         local ped = player()
-        local ok, res = pcall(vise.anim.play, ped or "", REACH_DICT .. r[1], r[2],
+        local ok, res = pcall(vise.anim.play, ped or "",
+            if string.sub(r[1], 1, 1) == "!" then string.sub(r[1], 2) else REACH_DICT .. r[1], r[2],
             { blend_in = 0.25, blend_out = 0.25, auto_request = true })
         local status = if ok and type(res) == "table" then tostring(res.status) else "error " .. tostring(res)
         log(string.format("reach %d %s %s -> %s", reach, r[1], r[2], status))
