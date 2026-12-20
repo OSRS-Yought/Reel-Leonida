@@ -12,6 +12,11 @@ local MAX_PAY = 100000
 
 -- The player's idle motions (face scratch, crossed arms), on or off. Signature from VISE's
 -- sweep of the ped natives; whether it stops those motions is untried (2026-12-20).
+-- Whether the player is seated in a vehicle (at a boat's wheel, in a car).
+function M.in_vehicle(ped: string): boolean
+    return Guard.call("PED::IS_PED_IN_ANY_VEHICLE", "h,b,b,b->b", ped, false, false, false) == true
+end
+
 function M.idle_motions(ped: string, on: boolean)
     Guard.call("PED::SET_PED_CAN_PLAY_AMBIENT_ANIMS", "h,b->", ped, on)
 end

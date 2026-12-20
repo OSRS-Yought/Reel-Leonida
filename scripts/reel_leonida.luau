@@ -83,6 +83,7 @@ local cooler_locked = false   -- the cooler's pick-up is off while a fish is in 
 local cooler_at: any = nil
 local cooler_blip: number? = nil
 local follow_wait, moved_save, fasten_wait = 0.0, 0.0, 0.0
+local ride_wait, riding = 0.0, false
 local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
 local list_mode: string? = nil     -- "inside" while the list is open
 local list_rows: { any } = {}
@@ -542,12 +543,20 @@ local function cooler_tick(dt: number)
     local holding = flow ~= nil and flow.held ~= nil
     local up = cooler_prompt ~= nil
     local lid_moving = CoolerStore.busy() or CoolerTake.busy()
+    -- At a boat's wheel the fastened cooler is in reach, and its line took the press meant
+    -- for the boat (in game 2026-12-20): no line while seated in a vehicle.
+    ride_wait -= dt
+    if ride_wait <= 0 then
+        ride_wait = 0.3
+        riding = World.in_vehicle(p)
+    end
     if holding and up then
         close_list()
         drop_cooler_prompt()
-    elseif lid_moving and up then
+    elseif (lid_moving or riding) and up then
+        if riding then close_list() end
         drop_cooler_prompt()
-    elseif not holding and not lid_moving and not up and state == "down" then
+    elseif not holding and not lid_moving and not riding and not up and state == "down" then
         prompt_cooler()
     end
     if state ~= "down" then return end
