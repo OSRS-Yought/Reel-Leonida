@@ -401,57 +401,80 @@ end
 -- Seen in game 2026-12-19 (Yought): these pick the prompt's button and ring, not its text.
 -- 0xDE9414A9 = left trigger with a ring (the focus on a person); 0x267A1B80 and 0x06EC1D85
 -- = no interaction at all; 0xD76C500E = an interaction with no button shown.
--- Round four (2026-12-20). Seen in game: a prompt of the mod's with the modifier
--- 0x9AE074FF (PLAYER::_ADD_INTERACTION_OPTION_FLAG, a key of the game's
--- playeractionmodifiers table) is drawn with a ring that fills on hold, but with two
--- prompts on the cooler only one shows. Each press tries one way of showing both:
--- 1 = PICK UP 0.25 m above the cooler's origin; 2 = PICK UP made first, OPEN COOLER made
--- again after it; 3 = OPEN COOLER 0.25 m up, PICK UP on the origin.
+-- Round five (2026-12-20). Seen in game: a prompt with the modifier 0x9AE074FF
+-- (PLAYER::_ADD_INTERACTION_OPTION_FLAG, a key of the game's playeractionmodifiers table)
+-- is drawn with a ring that fills on hold; two standalone prompts on the cooler never show
+-- together. A body's PICK UP + LOOT are two ENTITY interactions, so this registers the
+-- cooler's two prompts that way. Struct layout from the research thread's reading of the
+-- native: A = target (+0x00 entity, +0x24 kind, 2 = an entity), B = settings (all zero =
+-- the game's defaults, as the game itself passes for bodies).
 local HOLD = 0x9AE074FF
-local RESEARCH_WAYS = 3
-local research_way = 0
-local research_prompt: number? = nil
+local entity_prompts: { number } = {}
+
+local function entity_prompt(h: string, text: string, hold: boolean): number?
+    local a, b = buffer.create(0x40), buffer.create(0x100)
+    buffer.writestring(a, 0, h)
+    buffer.writeu32(a, 0x24, 2)
+    local ok, id = pcall(vise.native.call, "PLAYER::_REGISTER_ENTITY_INTERACTION", "buf,buf->i32", a, b)
+    if not ok or type(id) ~= "number" or id == 0 then
+        log("research: entity prompt not made: " .. tostring(id))
+        return nil
+    end
+    table.insert(entity_prompts, id)
+    local tb = buffer.create(#text + 1)
+    buffer.writestring(tb, 0, text)
+    pcall(vise.native.call, "VISE::_SET_INTERACTION_PROMPT_TEXT", "i32,buf->", id, tb)
+    if hold then pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", id, HOLD) end
+    pcall(vise.native.call, "PLAYER::_INCLUDE_INTERACTION", "i32->", id)
+    pcall(vise.native.call, "PLAYER::_GRANT_INTERACTION", "i32->", id)
+    return id
+end
+
+local function entity_prompts_drop()
+    for _, id in entity_prompts do
+        pcall(vise.native.call, "PLAYER::_UNREGISTER_STANDALONE_INTERACTION", "i32->", id)
+    end
+    table.clear(entity_prompts)
+end
+
+local research_pick: number? = nil
+local research_open: number? = nil
+local research_was: { [number]: boolean } = {}
+
+local function research_pressed(id: number?): boolean
+    if not id then return false end
+    local ok, done = pcall(vise.native.call, "PLAYER::_GET_HAS_INTERACTION_BEEN_COMPLETED", "i32->b", id)
+    local now = ok and done == true
+    local before = research_was[id] == true
+    research_was[id] = if now then true else nil
+    return now and not before
+end
 
 local function cooler_tick(dt: number)
     local p = ped
-    local rp = research_prompt
-    if rp and Ui.prompt_pressed(rp) then
-        log("research: PICK UP prompt pressed")
-        Ui.prompt_remove(rp)
-        research_prompt, rp = nil, nil
+    if research_pressed(research_pick) then
+        log("research: entity PICK UP completed")
+        entity_prompts_drop()
+        research_pick, research_open = nil, nil
         if p then carry_cooler(p) end
+    elseif research_pressed(research_open) then
+        log("research: entity OPEN COOLER completed")
+        open_list("inside")
     end
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true and p and CoolerProp.state() == "none" then
         -- research: no rod needed, the first press sets the mod's cooler down
         log("research: cooler asked for, " .. tostring(CoolerProp.place(p, 1.0, true)))
     elseif select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
-        research_way = research_way % RESEARCH_WAYS + 1
-        if rp then Ui.prompt_remove(rp) end
-        research_prompt = nil
+        entity_prompts_drop()
+        research_pick, research_open = nil, nil
         local h = CoolerProp.entity()
-        local id: number? = nil
-        if h then
-            prompt_cooler()
-            if research_way == 1 then
-                id = Ui.prompt_on(h, "PICK UP", 0, 0, 0.25)
-            elseif research_way == 2 then
-                drop_cooler_prompt()
-                id = Ui.prompt_on(h, "PICK UP")
-                prompt_cooler()
-            else
-                drop_cooler_prompt()
-                cooler_prompt = Ui.prompt_on(h, "OPEN COOLER", 0, 0, 0.25)
-                cooler_prompt_text = "OPEN COOLER"
-                id = Ui.prompt_on(h, "PICK UP")
-            end
+        if h and CoolerProp.state() == "down" then
+            drop_cooler_prompt()
+            research_pick = entity_prompt(h, "PICK UP", true)
+            research_open = entity_prompt(h, "OPEN COOLER", false)
         end
-        local flagged = "no prompt"
-        if id then
-            flagged = tostring(pcall(vise.native.call, "PLAYER::_ADD_INTERACTION_OPTION_FLAG", "i32,u32->", id, HOLD))
-        end
-        research_prompt = id
-        log(string.format("research: way %d of %d, PICK UP prompt %s, hold %s, open prompt %s", research_way, RESEARCH_WAYS, tostring(id), flagged, tostring(cooler_prompt)))
-        pcall(vise.subtitle.show, string.format("Cooler two-prompt test %d of %d", research_way, RESEARCH_WAYS), 4000)
+        log(string.format("research: entity prompts, pick %s open %s", tostring(research_pick), tostring(research_open)))
+        pcall(vise.subtitle.show, "Cooler entity prompts", 4000)
     end
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
@@ -741,6 +764,7 @@ vise.on_unload(function()
     Ui.close_all()
     -- the fish in the hand is not in the save: back into the cooler when there is room
     buyers:cleanup()
+    entity_prompts_drop()
     CoolerStore.cancel()
     CoolerTake.cancel()
     for i = #out, 1, -1 do
