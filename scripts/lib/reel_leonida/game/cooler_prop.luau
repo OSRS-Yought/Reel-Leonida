@@ -207,7 +207,8 @@ export type Place = { sign: number, ahead: number, up: number, hide: boolean }
 local LID_IN, LID_DOWN = 0.45, 0.40     -- metres past the hinge and below it (guesses)
 local BED_IN, BED_UP = 0.55, 0.05       -- metres inside a tailgate and above its hinge (guesses)
 local GATE_AT = 0.45                    -- a hinge this close to the model's end is a tailgate
-local places: { [string]: Place | false } = {}   -- by model: read once per kind of car
+local places: { [string]: Place | false } = {}
+local reasons: { [string]: string } = {}   -- by model: read once per kind of car
 
 local function model_ends(model: any): (number?, number?)
     local lo, hi = buffer.create(0x20), buffer.create(0x20)
@@ -222,7 +223,7 @@ function M.trunk_place(veh: string): (Place?, string)
     local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
     local key = tostring(model)
     local known = places[key]
-    if known ~= nil then return (if known then known else nil), "known" end
+    if known ~= nil then return (if known then known else nil), reasons[key] or "known" end
     local why = "read"
     local place: Place? = nil
     if call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", model) ~= true then
@@ -246,6 +247,7 @@ function M.trunk_place(veh: string): (Place?, string)
         end
     end
     places[key] = place or false
+    reasons[key] = why
     return place, why
 end
 
@@ -263,8 +265,10 @@ local function behind(ped: string): (Spot?, string?)
     if math.abs(ahead) < LOAD_BEHIND or math.abs(right) > LOAD_ASIDE then
         return nil, string.format("the player is not at an end of the vehicle (right %.2f ahead %.2f)", right, ahead)
     end
-    local place = M.trunk_place(veh)
-    if not place then return nil, "this vehicle takes no cooler" end
+    local place, read = M.trunk_place(veh)
+    if not place then
+        return nil, "this vehicle takes no cooler (" .. read .. "; model " .. tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) .. ")"
+    end
     if (ahead > 0) ~= (place.sign > 0) then return nil, "the trunk of this vehicle is at the other end" end
     return { veh = veh, right = 0.0, ahead = place.ahead, up = place.up, front = place.sign > 0, hide = place.hide }, nil
 end
@@ -313,9 +317,9 @@ function M.vehicle_bones(veh: string): string
 end
 
 -- While the cooler is carried: the trunk spot of the vehicle the player stands behind.
-function M.trunk_spot(ped: string): Spot?
-    if not entity or not carried then return nil end
-    return (behind(ped))
+function M.trunk_spot(ped: string): (Spot?, string?)
+    if not entity or not carried then return nil, nil end
+    return behind(ped)
 end
 
 -- The storage lid (door 5 at whichever end it is: seen in game on a front trunk) opened or shut, and the

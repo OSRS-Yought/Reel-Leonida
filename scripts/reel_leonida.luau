@@ -87,6 +87,7 @@ local ride_wait, riding = 0.0, false
 -- Loading the carried cooler into a vehicle (Yought, 2026-12-20: a trunk interaction with
 -- the cooler in hand, the trunk opening, not a put-down from a distance). FIRST TRY.
 local trunk_wait = 0.0
+local trunk_why: string? = nil
 local trunk_spot: any? = nil       -- the vehicle the player stands behind, cooler in hand
 local trunk_prompt: number? = nil
 local trunk_run: any? = nil        -- { spot, t, stage } while the cooler is going in
@@ -544,7 +545,12 @@ local function cooler_tick(dt: number)
     trunk_wait -= dt
     if trunk_wait <= 0 then
         trunk_wait = 0.3
-        local spot = if state == "carried" and not riding then CoolerProp.trunk_spot(p) else nil
+        local spot, why = nil, nil
+        if state == "carried" and not riding then spot, why = CoolerProp.trunk_spot(p) end
+        if why ~= trunk_why then
+            trunk_why = why
+            if why then log("trunk: no LOAD COOLER: " .. why) end
+        end
         local was = trunk_spot
         if (spot and spot.veh) ~= (was and was.veh) or (spot and spot.front) ~= (was and was.front) then
             if trunk_prompt then Ui.prompt_remove(trunk_prompt) end
