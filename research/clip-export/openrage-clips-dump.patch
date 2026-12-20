@@ -1,0 +1,86 @@
+diff --git a/crates/openrage-cli/src/cli.rs b/crates/openrage-cli/src/cli.rs
+index d0767a3..42f29de 100644
+--- a/crates/openrage-cli/src/cli.rs
++++ b/crates/openrage-cli/src/cli.rs
+@@ -499,6 +499,9 @@ pub(crate) enum Command {
+         /// Print the values of every track of this clip at a few frames.
+         #[arg(long)]
+         clip: Option<String>,
++        /// Write every clip with every track's value at every frame as JSON to this file.
++        #[arg(long)]
++        dump: Option<std::path::PathBuf>,
+     },
+     /// Show a GTA IV cutscene (.cut): its sections, cast with their models and clips,
+     /// and subtitles.
+diff --git a/crates/openrage-cli/src/cmd/view.rs b/crates/openrage-cli/src/cmd/view.rs
+index 42c9a88..a53a81a 100644
+--- a/crates/openrage-cli/src/cmd/view.rs
++++ b/crates/openrage-cli/src/cmd/view.rs
+@@ -164,7 +164,7 @@ fn render_model(
+     Ok(())
+ }
+ 
+-pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
++pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, dump: Option<&Path>, keys: Option<Arc<GtaVKeys>>) -> Result<()> {
+     if openrage_app::anim::is_motion_dictionary(path) {
+         let dict = openrage_app::anim::load_motions(game_dir, path)?;
+         outln!("{}: {} motions", dict.name, dict.motions.len());
+@@ -175,6 +175,45 @@ pub(crate) fn cmd_clips(game_dir: &Path, path: &str, clip: Option<&str>, keys: O
+     }
+     let dict = openrage_app::anim::load_clips(game_dir, keys, path)?;
+     outln!("{} clips, {} animations", dict.clips.len(), dict.animations.len());
++    if let Some(out) = dump {
++        let clips: Vec<serde_json::Value> = dict
++            .clips
++            .iter()
++            .map(|c| {
++                let parts: Vec<serde_json::Value> = c
++                    .parts
++                    .iter()
++                    .map(|p| serde_json::json!({"animation": p.animation, "start": p.start, "end": p.end, "rate": p.rate}))
++                    .collect();
++                serde_json::json!({"name": c.name, "duration": c.duration(), "sequential": c.sequential, "parts": parts})
++            })
++            .collect();
++        let anims: Vec<serde_json::Value> = dict
++            .animations
++            .iter()
++            .map(|a| {
++                let tracks: Vec<serde_json::Value> = a
++                    .tracks
++                    .iter()
++                    .enumerate()
++                    .map(|(t, tr)| {
++                        let vals: Vec<Vec<f32>> = (0..a.frames)
++                            .map(|f| a.value(t, f as f32).map(|v| v.to_vec()).unwrap_or_default())
++                            .collect();
++                        serde_json::json!({
++                            "bone_hash": format!("{:08x}", tr.bone_hash),
++                            "kind_hash": format!("{:08x}", tr.kind_hash),
++                            "track": tr.track, "format": tr.format, "values": vals,
++                        })
++                    })
++                    .collect();
++                serde_json::json!({"frames": a.frames, "duration": a.duration, "tracks": tracks})
++            })
++            .collect();
++        let doc = serde_json::json!({"path": path, "clips": clips, "animations": anims});
++        std::fs::write(out, serde_json::to_vec(&doc)?)?;
++        outln!("wrote {}", out.display());
++    }
+     if openrage_app::detect::game_of(game_dir, &["gta6"]) == Some(openrage_app::batch::Game::Gta6) {
+         for model in openrage_app::gta6_models::animation_models(game_dir, path, &dict) {
+             outln!("fits {model}");
+diff --git a/crates/openrage-cli/src/main.rs b/crates/openrage-cli/src/main.rs
+index 16f38fd..86c66c2 100644
+--- a/crates/openrage-cli/src/main.rs
++++ b/crates/openrage-cli/src/main.rs
+@@ -293,7 +293,7 @@ fn run() -> Result<()> {
+             let view = ModelOutput { export: export.as_deref(), render: render.as_deref(), yaw, anim: anim.as_deref() };
+             cmd_model(&game_dir, &path, outfit, view, keys)
+         }
+-        Command::Clips { path, clip } => cmd_clips(&game_dir, &path, clip.as_deref(), keys),
++        Command::Clips { path, clip, dump } => cmd_clips(&game_dir, &path, clip.as_deref(), dump.as_deref(), keys),
+         Command::ExportOpenformats { path, out } => cmd_export_openformats(&game_dir, &path, &out, keys),
+         Command::ImportXml { path, file, out, mods } => {
+             cmd_import_xml(&game_dir, &path, &file, out.as_deref(), mods, keys)
