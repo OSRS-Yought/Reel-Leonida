@@ -382,6 +382,10 @@ local function on_pick(row: number)
     if r.kind == "more" then
         list_page += 1
         open_list("inside")
+    elseif r.kind == "carry" then
+        close_list()
+        local p = ped
+        if p and not cooler_locked then carry_cooler(p) end
     elseif r.kind == "fish" then
         -- taking a fish out: it goes to the hand, like a beer from one of the game's coolers
         -- one at a time on the way out; fish already out (in a hand, on the ground) stay

@@ -16,7 +16,7 @@ local M = {}
 export type Row = {
     text: string,
     enabled: boolean?,       -- false for a row that cannot be picked
-    kind: string,            -- "empty", "fish", "more"
+    kind: string,            -- "empty", "fish", "more", "carry"
     index: number?,          -- the fish's place in the cooler, for "fish" rows
 }
 
@@ -52,7 +52,10 @@ end
 function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
     local fish = cooler:list()
     if #fish == 0 then
-        return { { text = "Empty. Catch something.", enabled = false, kind = "empty" } }
+        return {
+            { text = "Empty. Catch something.", enabled = false, kind = "empty" },
+            { text = "PICK UP COOLER", kind = "carry" },
+        }
     end
     local rows: { Row } = {}
     fish_rows(rows, fish, page or 1, function(f)
@@ -60,6 +63,8 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
         local price = Price.quote(f, s, 1.0, market:reference(f.species, day))
         return string.format("%s · %s · $%d", name_of(f), Fish.weight_text(f), price)
     end)
+    -- the last row (Yought, 2026-12-20: fine here if the cooler cannot have a line for it)
+    table.insert(rows, { text = "PICK UP COOLER", kind = "carry" })
     return rows
 end
 

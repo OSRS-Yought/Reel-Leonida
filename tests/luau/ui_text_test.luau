@@ -36,23 +36,23 @@ check(t == "KEPT" and b == "Permit, 16 lb 1 oz · Cooler 4/12", "kept: " .. b)
 local market = Market.new({ last_day = day, sold = {} }, POOL, { "anchor" })
 local rows = CoolerList.rows(Cooler.new(12), market, day)
 check(CoolerList.title(Cooler.new(12)) == "COOLER 0/12", "the title counts the fish")
-check(#rows == 1 and rows[1].text == "Empty. Catch something." and rows[1].enabled == false,
+check(#rows == 2 and rows[2].kind == "carry" and rows[1].text == "Empty. Catch something." and rows[1].enabled == false,
     "an empty cooler says so (picking it up is the cooler's own Y prompt)")
 
 for _ = 1, 20 do market:sold_to("anchor", "salt") end
 rows = CoolerList.rows(Cooler.new(12, { fish(257) }), market, day)
-check(#rows == 1 and rows[1].kind == "fish" and rows[1].index == 1 and rows[1].text == "Permit · 16 lb 1 oz · $233",
+check(#rows == 2 and rows[2].text == "PICK UP COOLER" and rows[1].kind == "fish" and rows[1].index == 1 and rows[1].text == "Permit · 16 lb 1 oz · $233",
     "a fish row shows the going rate, whatever one buyer's demand is: " .. rows[1].text)
 check(rows[1].enabled ~= false, "a fish row can be picked: the fish goes to the hand")
 
 -- nine fish to a page, then MORE FISH
 local even = Market.new({ last_day = day, sold = {} }, POOL, { "anchor" })
 rows = CoolerList.rows(filled(12), even, day)
-check(#rows == 10 and rows[9].index == 9 and rows[9].text == "Permit · 16 lb 1 oz · $233"
+check(#rows == 11 and rows[11].kind == "carry" and rows[9].index == 9 and rows[9].text == "Permit · 16 lb 1 oz · $233"
     and rows[10].kind == "more", "a full cooler shows nine fish and MORE FISH")
 rows = CoolerList.rows(filled(12), even, day, 2)
-check(#rows == 4 and rows[1].index == 10 and rows[3].index == 12 and rows[4].kind == "more", "page two has the last three")
+check(#rows == 5 and rows[1].index == 10 and rows[3].index == 12 and rows[4].kind == "more", "page two has the last three")
 rows = CoolerList.rows(filled(12), even, day, 3)
 check(rows[1].index == 1, "the page after the last is the first")
 rows = CoolerList.rows(filled(9), even, day)
-check(#rows == 9 and rows[9].kind == "fish", "nine fish fit one page")
+check(#rows == 10 and rows[9].kind == "fish", "nine fish fit one page")
