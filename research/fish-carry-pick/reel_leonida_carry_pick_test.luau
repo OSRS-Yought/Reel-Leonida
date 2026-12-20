@@ -882,6 +882,13 @@ local sway_grip_t = 99
 local sway_rest: buffer? = nil -- the carried pose's model-space bone block, read once
 local sway_seen = ""
 local sway_pos: { { number } } = {}
+-- Straightening (2026-12-20). Every hold's own carried pose folds the fish at the root of the
+-- tail (measured in the sweeps: 8 to 43 degrees, in the fish's up-down plane; Yought: "the
+-- fish is bent in the middle"). The turn that lines the tail up behind the front again is
+-- worked out from the carried pose itself and added to the tail's first two driven bones.
+local STRAIGHTEN = true
+local STRAIGHTEN_MAX = math.rad(60)
+local sway_fix = { 0, 0, 0 } -- model space, axis times angle
 local function bone_index(e: string, name: string): number
     local okh, h = pcall(vise.anim.hash, name)
     if not okh or type(h) ~= "number" then return -1 end
@@ -1034,6 +1041,26 @@ local function sway_step(dt: number, ped: string, e: string?)
                 sway_pos[bone] = { buffer.readf32(block, o + 16), buffer.readf32(block, o + 20), buffer.readf32(block, o + 24) }
             end
         end
+        sway_fix = { 0, 0, 0 }
+        local tb, fb = sway_chains[1].bones, sway_chains[2].bones
+        if STRAIGHTEN and #tb >= 2 and #fb >= 1 then
+            local o0, f1, t1 = sway_pos[tb[1]], sway_pos[fb[#fb]], sway_pos[tb[math.min(3, #tb)]]
+            local fx, fy, fz = o0[1] - f1[1], o0[2] - f1[2], o0[3] - f1[3] -- from the head back through the root
+            local tx, ty, tz = t1[1] - o0[1], t1[2] - o0[2], t1[3] - o0[3]
+            local fl, tl = math.sqrt(fx * fx + fy * fy + fz * fz), math.sqrt(tx * tx + ty * ty + tz * tz)
+            if fl > 0.005 and tl > 0.005 then
+                fx, fy, fz, tx, ty, tz = fx / fl, fy / fl, fz / fl, tx / tl, ty / tl, tz / tl
+                -- t x f, scaled to the angle between them: turns the tail onto the line.
+                local cx, cy, cz = ty * fz - tz * fy, tz * fx - tx * fz, tx * fy - ty * fx
+                local sn = math.sqrt(cx * cx + cy * cy + cz * cz)
+                local ang = math.min(math.atan2(sn, tx * fx + ty * fy + tz * fz), STRAIGHTEN_MAX)
+                if sn > 0.0001 and ang > math.rad(3) then
+                    sway_fix = { cx / sn * ang, cy / sn * ang, cz / sn * ang }
+                end
+                table.insert(out_lines, string.format("sw straighten: tail bent %.1f deg, turn %.2f %.2f %.2f", math.deg(math.atan2(sn, tx * fx + ty * fy + tz * fz)),
+                    sway_fix[1], sway_fix[2], sway_fix[3]))
+            end
+        end
         -- For the record: each bone's own x axis against the direction to the next bone, by
         -- both ways of reading the stored turn (a = q v q*, b = q* v q).
         for _, c in sway_chains do
@@ -1093,7 +1120,7 @@ local function sway_step(dt: number, ped: string, e: string?)
     local spread = math.max(1, math.ceil(driven / SWAY_PER_TICK))
     sway_turn += 1
     local sway_id = 0
-    for _, c in sway_chains do
+    for ci, c in sway_chains do
         local n = #c.bones - c.first + 1
         if n < 1 then continue end
         -- The chain's lag: a spring toward -gain * acceleration, in the fish's model space.
@@ -1135,6 +1162,10 @@ local function sway_step(dt: number, ped: string, e: string?)
             local wx = (uy * sway_s[3] - uz * sway_s[2]) * share
             local wy = (uz * sway_s[1] - ux * sway_s[3]) * share
             local wz = (ux * sway_s[2] - uy * sway_s[1]) * share
+            if ci == 1 and k <= 2 then
+                local part = if m == 1 then 1 elseif k == 1 then 0.6 else 0.4
+                wx, wy, wz = wx + sway_fix[1] * part, wy + sway_fix[2] * part, wz + sway_fix[3] * part
+            end
             -- Into the bone's own axes: v' = conj(q) v q.
             local o = bone * 0x30
             local qx, qy, qz, qw = buffer.readf32(block, o), buffer.readf32(block, o + 4), buffer.readf32(block, o + 8), buffer.readf32(block, o + 12)
@@ -1415,6 +1446,7 @@ local function sweep_dump(entry: { any }, e: string, ped: string)
 end
 
 local function sweep_drop(s: Sweep)
+    sway_stop()
     if s.e and valid(s.e) then native("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(s.e)) end
     s.e = nil
 end
@@ -1509,6 +1541,8 @@ local function sweep_tick(dt: number)
             end
         end
     elseif s.stage == "held" then
+        -- The straightener runs through the sway, so the dump shows the fish as it will look.
+        if s.t > 1.5 and s.e then sway_step(dt, ped, s.e) end
         -- Sweeps 1 and 2 logged a few entries with the left arm still raised (left wrist,
         -- bone 119, above the hip): wait for it to come down, 6 s more at most.
         local wrist = local_bone(ped, ped, 119)
