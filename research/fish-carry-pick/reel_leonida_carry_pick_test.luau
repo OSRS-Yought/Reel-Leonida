@@ -17,7 +17,7 @@
 -- values in the running game, so the animal it belongs to is carried the same way until
 -- Num . or a game restart):
 --   Num 4: next value to change (shift X, Y, Z in metres; turn X, Y, Z in degrees).
---   Num + / Num -: that value up / down one step.     Num /: small or big steps.
+--   Num + / Num -: that value up / down one step.     Num /: play the next cooler reach clip.
 --   Num .: every changed carry back to the game's own values.
 -- Num 8: asks the game which carry it would use for the last fish right now (shown on the
 --        subtitle line: it should name the current choice).
@@ -328,6 +328,19 @@ local EV_POSE_RESET = "reel_leonida.fish_carry.pose_reset"
 local EV_POSE_STATUS = "reel_leonida.fish_carry.pose_status"
 local EV_RESOLVE = "reel_leonida.fish_carry.resolve"
 local EV_RESOLVED = "reel_leonida.fish_carry.resolved"
+
+-- Candidates for storing a fish in the cooler: dictionaries read from the game's files
+-- (clip_interaction_prop.rpf), clip names from `openrage clips`. Num / plays the next one.
+local REACH_DICT = "gameplay@interaction_prop@ambient@cooler@"
+local REACH = {
+    { "cooler_beer_02@stand@front@lh@ground", "rf_base", "beer cooler, left hand" },
+    { "cooler_beer_02@stand@front@rh@ground", "rf_base", "beer cooler, right hand" },
+    { "cooler_beer_02@stand@front@2h@ground", "rf_base", "beer cooler, both hands" },
+    { "cooler_meth@stand@open@front@lh@ground", "rf_base", "lidded cooler, left hand" },
+    { "cooler_meth@stand@open@front@rh@ground", "rf_base", "lidded cooler, right hand" },
+    { "cooler_beer_02@stand@back@rh@ground", "rf_base", "beer cooler from behind, right hand" },
+}
+local reach = 0
 
 local function log(s: string) vise.log("[reel-pick] " .. s) end
 local function say(s: string)
@@ -1368,8 +1381,15 @@ vise.on_tick(function(dt: number)
     elseif pressed("SUBTRACT") then
         nudge(-1)
     elseif pressed("DIVIDE") then
-        big_steps = not big_steps
-        say(if big_steps then "Big steps: 10 cm, 30 degrees" else "Small steps: 2 cm, 5 degrees")
+        -- The game's own reach-into-a-cooler clips, played on the player, one per press.
+        reach = reach % #REACH + 1
+        local r = REACH[reach]
+        local ped = player()
+        local ok, res = pcall(vise.anim.play, ped or "", REACH_DICT .. r[1], r[2],
+            { blend_in = 0.25, blend_out = 0.25, auto_request = true })
+        local status = if ok and type(res) == "table" then tostring(res.status) else "error " .. tostring(res)
+        log(string.format("reach %d %s %s -> %s", reach, r[1], r[2], status))
+        say(string.format("Reach %d of %d: %s (%s)", reach, #REACH, r[3], status))
     elseif pressed("DECIMAL") then
         poses = {}
         vise.events.emit(EV_POSE_RESET)
@@ -1393,4 +1413,4 @@ vise.on_unload(function()
 end)
 
 vise.events.emit(EV_QUERY)
-log("loaded: Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove; shift: Num 4 value, Num + / Num -, Num / step, Num . reset")
+log("loaded: Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove; shift: Num 4 value, Num + / Num -, Num / cooler reach, Num . reset")
