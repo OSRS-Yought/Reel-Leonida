@@ -441,7 +441,7 @@ local function storage_text(): string
         local sp = Species.by_model[entry.rec.species]
         return "STOW " .. string.upper(if sp then sp.name else "fish")
     end
-    return string.format("STORAGE (%d/%d)", cooler:count(), cooler.capacity)
+    return string.format("COOLER %d/%d", cooler:count(), cooler.capacity)
 end
 
 local function prompt_cooler()
