@@ -251,11 +251,28 @@ function M.trunk_place(veh: string): (Place?, string)
     return place, why
 end
 
+local FIND_FLAGS = { 71, 70, 127, 100359, 7, 6, 4, 2, 0, 65535 }
+local found_with: number? = nil
+
 local function behind(ped: string): (Spot?, string?)
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if type(px) ~= "number" then return nil, nil end
-    local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", px, py, pz, LOAD_REACH, 0, 71)
-    if not ok or not valid(veh) then return nil, "no vehicle near the player" end
+    -- Search flags 71 only found the player's own car (in game 2026-12-20: "no vehicle near the
+    -- player" beside parked and traffic cars). The other values are tried in turn; the one that
+    -- answers is logged so the list can be cut down.
+    local veh: any = nil
+    for _, flags in FIND_FLAGS do
+        local ok, found = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", px, py, pz, LOAD_REACH, 0, flags)
+        if ok and valid(found) then
+            veh = found
+            if flags ~= found_with then
+                found_with = flags
+                vise.log("[reel] research: closest vehicle answered with search flags " .. tostring(flags))
+            end
+            break
+        end
+    end
+    if not veh then return nil, "no vehicle near the player" end
     if call("PED::IS_PED_ON_SPECIFIC_VEHICLE", "h,h->b", ped, veh) == true then return nil, nil end   -- a deck: see fasten
     local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
     local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
