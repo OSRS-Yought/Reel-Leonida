@@ -355,6 +355,8 @@ local box_kind = 0
 local reach_t: number? = nil   -- seconds since the cooler part started, for the position log
 local reach_next = 0.0
 local reach_h = 0.0
+local store_side = 0
+local SIDES = { "front", "left", "back", "right" }
 local STORE_LEFT = 0.16      -- radians the player faces to the left of the cooler
 local STORE_AT = 0.76        -- metres between the player and the cooler when storing
 local STORE_GONE = 2.7      -- seconds into the clip at which the fish is inside (it drops out of sight there)
@@ -1469,6 +1471,22 @@ vise.on_tick(function(dt: number)
             if okp and type(px) == "number" then
                 local dx, dy = bx - px, by - py
                 local d = math.sqrt(dx * dx + dy * dy)
+                -- The lid opens one way, and it is knocked off when the character stands in
+                -- its path (seen in game). Stand on the next of the cooler's four sides each
+                -- time, counted from the cooler's own forward direction.
+                local boxe = CoolerProp.entity()
+                local okc, cx, cy = pcall(vise.native.call, "ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", boxe or "")
+                if d < 3.0 and okc and type(cx) == "number" and type(cy) == "number" then
+                    store_side = store_side % 4 + 1
+                    local sx, sy = cx, cy                       -- 1: in front of the cooler
+                    if store_side == 2 then sx, sy = -cy, cx    -- 2: to its left
+                    elseif store_side == 3 then sx, sy = -cx, -cy
+                    elseif store_side == 4 then sx, sy = cy, -cx end
+                    dx, dy, d = -sx, -sy, 1.0
+                    px, py = bx + sx, by + sy
+                    say(string.format("Storing from side %d of 4 (%s)", store_side, SIDES[store_side]))
+                    log(string.format("reach side %d %s, cooler forward %.2f %.2f", store_side, SIDES[store_side], cx, cy))
+                end
                 if d > 0.05 and d < 3.0 then
                     -- Headings are in RADIANS in this game (read back in game 2026-12-19: 5.6 for
                     -- a forward vector of 0.60, 0.80), zero = +y, growing to the left. The clip
