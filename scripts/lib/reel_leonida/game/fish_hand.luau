@@ -30,12 +30,12 @@ local EV_POSE = "reel_leonida.fish_carry.pose"
 -- Seconds after the fish appears. The hand-over was first seen working at 1 / 3 / 4 s
 -- (2026-12-19), which Yought found slow; these are shorter and untried, so the hand-over
 -- is asked again when the fish has not reached the hand.
-local KILL_AT = 0.3        -- a live fish cannot be carried
-local FIT_AT = 1.5         -- dead and settled: measure it and tell the plugin its carry
-local HAND_AT = 2.0        -- the plugin's answer is in place: hand it over
+local KILL_AT = 0.1        -- a live fish cannot be carried
+local FIT_AT = 0.5         -- dead and settled: measure it and tell the plugin its carry
+local HAND_AT = 0.8        -- the plugin's answer is in place: hand it over
 local SHOW_AFTER = 0.4     -- after the hand-over, so it is not seen flying to the hand
 local CARRY_SETTLE = 1.5   -- seconds after a hand-over before "not carrying" counts
-local RETRY_AFTER = 2.5    -- seconds between hand-over asks (it took about 1.5 s when it worked)
+local RETRY_AFTER = 1.5    -- seconds between hand-over asks (it took about 1.5 s when it worked)
 local TRIES = 3            -- hand-overs asked before the fish is left where it is
 local ROD_AFTER = 1.0      -- seconds in the hand before the rod is taken out again
 local SPAWN_WAIT = 10.0

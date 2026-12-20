@@ -30,6 +30,13 @@ local NO_ONE = string.rep("\0", 16)
 local FIND_EVERY, FIND_FOR = 0.25, 10.0
 local STYLE_WAIT = 3.0                -- seconds to wait for the carry style to load
 local HAND_AFTER = 0.15               -- seconds between marking the cooler and handing it over
+-- Bending down for it: the game's own two-handed pick-up of a light box from the ground
+-- (clip list read from the game files 2026-12-20: rf_enter 0.80 s, rf_base 3.47 s). The
+-- cooler goes to the hands at GRAB, when they are down at it. GRAB is a first guess.
+local LIFT_DICT = "gameplay@interaction_prop@pickup@med_box_light@default@stand@2h@ground"
+local LIFT_ENTER, LIFT_BASE = "rf_enter", "rf_base"
+local LIFT_ENTER_FOR = 0.80
+local GRAB = 1.5
 local REST = 2.0                      -- seconds after a put-down before the cooler is swapped
 local CARRY_SETTLE = 1.5              -- seconds after a pick-up before "not carrying" counts
 
@@ -43,6 +50,7 @@ local ready = false                      -- the cooler has been marked carriable
 local style_for = 0.0
 local carried_for = 0.0
 local handing: number? = nil             -- seconds since the cooler was marked for a pick-up
+local lift_base = false                  -- the second clip of the bend has been started
 local resting: number? = nil             -- seconds since a carried cooler was put down
 local pickable = true                    -- false while the game must not offer to pick it up
 
@@ -147,6 +155,14 @@ function M.pick_up(ped: string): boolean
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     if Guard.off("TASK::TASK_CARRIABLE") then return false end
     handing = 0.0
+    lift_base = false
+    -- face it, then bend down for it
+    local cx, cy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
+    local px, py = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    if type(cx) == "number" and type(px) == "number" then
+        call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, math.atan2(-(cx - px), cy - py))
+    end
+    Guard.try("anim.play", vise.anim.play, ped, LIFT_DICT, LIFT_ENTER, { blend_in = 0.2, blend_out = 0.0, auto_request = true })
     return true
 end
 
@@ -247,8 +263,13 @@ function M.tick(dt: number, ped: string?): string?
         if hd then
             hd += dt
             handing = hd
-            if hd >= HAND_AFTER then
+            if not lift_base and hd >= LIFT_ENTER_FOR then
+                lift_base = true
+                Guard.try("anim.play", vise.anim.play, ped, LIFT_DICT, LIFT_BASE, { blend_in = 0.0, blend_out = 0.3, auto_request = true })
+            end
+            if hd >= math.max(HAND_AFTER, GRAB) then
                 handing = nil
+                Guard.try("anim.stop", vise.anim.stop, ped, LIFT_DICT, LIFT_BASE, 0.3)
                 call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, true)
                 call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, ped, 0, 0)
                 carried, carried_for = true, 0.0
