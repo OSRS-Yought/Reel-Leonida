@@ -254,6 +254,8 @@ end
 local FIND_FLAGS = { 71, 70, 127, 100359, 7, 6, 4, 2, 0, 65535 }
 local found_with: string? = nil
 local FIND_REACH = 7.0
+local RAY_REACH = 5.0
+local ray_last, ray_logs = "", 0
 
 -- RESEARCH 2026-12-20: no lookup finds a parked car that is not the player's. Every 2 s with
 -- no vehicle found: which single search flag (bit 0..30, and all bits) makes either search
@@ -325,6 +327,42 @@ local function behind(ped: string): (Spot?, string?)
         local found = buffer.tostring(hb)
         if ok and got == true and valid(found) and call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", found) == true then
             veh, how = found, "the game's interaction target"
+        end
+    end
+    if not veh then
+        -- a ray from the player the way they face: what it hits first, if that is a vehicle.
+        -- The searches above never answer for a car that is not the player's (in game 2026-12-20).
+        local fpx, fpy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+        if type(fpx) == "number" and type(fpy) == "number" then
+            local note: { string } = {}
+            for _, mask in { 2, -1 } do
+                for _, up in { -0.2, 0.3, -0.6 } do
+                    local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+                        "v3,v3,i32,h,i32->i32", px, py, pz + up, px + fpx * RAY_REACH, py + fpy * RAY_REACH, pz + up, mask, ped, 7)
+                    if okr and type(ray) == "number" then
+                        local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+                        local okg, status = pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32",
+                            ray, hit, at, normal, ent, false)
+                        local found = buffer.readstring(ent, 0, 16)
+                        local isv = valid(found) and call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", found) == true
+                        table.insert(note, string.format("mask %d up %.1f: ray %s status %s hit %d entity %s vehicle %s", mask, up,
+                            tostring(ray), if okg then tostring(status) else "failed", buffer.readu32(hit, 0), tostring(valid(found)), tostring(isv)))
+                        if isv then
+                            veh, how = found, "a ray, mask " .. tostring(mask)
+                            break
+                        end
+                    else
+                        table.insert(note, "mask " .. tostring(mask) .. ": ray call failed")
+                    end
+                end
+                if veh then break end
+            end
+            local text = table.concat(note, "; ")
+            if text ~= ray_last and ray_logs < 12 then
+                ray_last = text
+                ray_logs += 1
+                vise.log("[reel] research: rays: " .. text)
+            end
         end
     end
     if not veh then probe_find(ped, px, py, pz) end
