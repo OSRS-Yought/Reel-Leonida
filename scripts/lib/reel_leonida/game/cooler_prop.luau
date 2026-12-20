@@ -164,6 +164,14 @@ local function make_ready(dt: number, ped: string)
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     ready = not Guard.off("TASK::TASK_CARRIABLE")
     style_for = 0.0
+    -- TRY (2026-12-19): the hangout cooler shows a second interaction of the game's own
+    -- beside the mod's prompt. Hold the game's back from the start and see which stays.
+    local t = {}
+    for i = 0, 3 do
+        table.insert(t, tostring(call("ENTITY::_GET_ENTITY_INTERACTION_ENABLED", "h,i32->b", h, i)))
+    end
+    call("ENTITY::_PREVENT_ENTITY_INTERACTION", "h,b->", h, true)
+    vise.log("[reel] cooler ready; the game's interactions held back; slots were " .. table.concat(t, " "))
 end
 
 -- Call every tick with the player. Returns "found" on the tick the asked-for cooler turns
