@@ -8,6 +8,7 @@
 -- Log lines start with [reel].
 
 local Tuning = require("reel_leonida/data/tuning")
+local Carry = require("reel_leonida/data/carry")
 local Species = require("reel_leonida/data/species")
 local Fishing = require("reel_leonida/game/fishing")
 local World = require("reel_leonida/game/world")
@@ -87,6 +88,7 @@ local PAIR_WAYS: { any } = {
     { pick = PICK_UP, pick_at = { 0, 0, 0.35 }, ring = true },
     { native = true },                                   -- the game's own pick-up of a carriable
     { native = true, store_at = { 0, 0, 0.35 } },
+    { native = true, animal = true },                    -- and the flags a dead animal has
 }
 local pair_way = 0
 local store_entity: number? = nil
@@ -450,7 +452,12 @@ local function prompt_cooler()
         local at = (w and w.store_at) or { nil, nil, nil }
         cooler_prompt = Ui.prompt_on(h, store_text, at[1], at[2], at[3])
     end
-    CoolerProp.set_native(w ~= nil and w.native == true)
+    local masks: { string }? = nil
+    if w and w.animal then
+        masks = {}
+        for _, i in Carry.FLAGS do table.insert(masks, Carry.flag_mask(i)) end
+    end
+    CoolerProp.set_native(w ~= nil and w.native == true, masks)
     if w and w.pick and not cooler_locked then
         pick_entity = Ui.entity_prompt_on(h, "PICK UP", w.pick, w.pick_at, if w.ring then { HOLD_RING } else nil)
     end
@@ -537,7 +544,7 @@ local function cooler_tick(dt: number)
     if pick_entity and Ui.entity_prompt_pressed(pick_entity) then
         log("research: PICK UP line completed")
         what = "hold"
-    elseif cooler_locked or pair_way > 0 then
+    elseif cooler_locked or (pair_way > 0 and not PAIR_WAYS[pair_way].native) then
         tap_hold:reset()
         if pressed then what = "tap" end
     else

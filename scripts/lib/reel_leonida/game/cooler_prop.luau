@@ -164,8 +164,11 @@ end
 -- and is not swapped after a put-down.
 local native = false
 local marked = false
-function M.set_native(on: boolean)
+local animal_flags: { string }? = nil   -- also the carrying flags a dead animal has (as masks)
+function M.set_native(on: boolean, masks: { string }?)
     native = on
+    if masks ~= animal_flags then marked = false end
+    animal_flags = masks
     if not on and entity and marked and not carried then
         call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", entity, 0x20000, false)
         marked = false
@@ -255,6 +258,9 @@ function M.tick(dt: number, ped: string?): string?
         if native and ready and not carried and not handing and marked ~= pickable then
             marked = pickable
             call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0x20000, marked)
+            for _, m in animal_flags or {} do
+                call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", h, m, marked)
+            end
             vise.log("[reel] research: cooler " .. (if marked then "marked carriable" else "unmarked"))
         end
         local r = resting
