@@ -53,5 +53,5 @@ check(log[#log] == "remove clerk", "cleanup removes it")
 -- a place with two people: either one is its buyer
 models.sam1, models.sam2 = "0X02B0B23DA28F4F6B", "0X8B7E5342261BC610"
 at.sam1, at.sam2 = { -2445.7, 4224.3, 23.6 }, { -2447.0, 4215.5, 23.6 }
-check(b:point_for("sam1") ~= nil and b:point_for("sam1").id == "ankala_sams"
-    and b:point_for("sam2") ~= nil and b:point_for("sam2").id == "ankala_sams", "both people at a two-person place buy for it")
+check(b:point_for("sam1") ~= nil and b:point_for("sam1").id == "anakala_sams"
+    and b:point_for("sam2") ~= nil and b:point_for("sam2").id == "anakala_sams", "both people at a two-person place buy for it")

@@ -32,7 +32,7 @@ M.list = {
         staff_model = "0X3294430CA07D09DF" }, -- vise-validate: model-hash
     -- On Lake Leonida: freshwater is its home water. Two people work the bar (read in game
     -- on 2026-12-20); either one buys.
-    { id = "ankala_sams", kind = "restaurant", name = "Ankala Sam's",
+    { id = "anakala_sams", kind = "restaurant", name = "Anakala Sam's",
         x = -2445.72, y = 4224.28, z = 23.59, buyer_mod = 0.9,
         staff_model = "0X02B0B23DA28F4F6B", -- vise-validate: model-hash
         also = { { x = -2446.99, y = 4215.48, z = 23.59,
