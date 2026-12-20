@@ -448,7 +448,7 @@ end)
 
 local director = NpcDirector.Director.new({ default_cleanup_mode = "delete" })
 local made: { string } = {}
-type Job = { e: string, t: number, killed: boolean, said: boolean }
+type Job = { e: string, t: number, killed: boolean, said: boolean, f: number, hand: number? }
 local jobs: { Job } = {}
 local last_fish: string? = nil
 
@@ -1335,20 +1335,26 @@ vise.on_tick(function(dt: number)
             native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", j.e, 0,
                 "0x0000000000000000", "0x0000000000000000", false, false)
         end
-        if not j.said and j.t >= 2.0
-            and select(2, pcall(vise.native.call, "TASK::GET_IS_CARRIABLE_ENTITY", "h->b", j.e)) == true then
+        -- Seen in game 2026-12-19: GET_IS_CARRIABLE_ENTITY only turns true as the player picks
+        -- the fish up, so waiting for it measured nothing until then. Measure 3 s after the
+        -- spawn instead (2 s dead), then try to hand the fish over by script the way the
+        -- cooler is handed over: plainly at 4 s, and with carrying flag 17 at 5.5 s.
+        if not j.said and j.t >= 3.0 then
             j.said = true
             review_fit(j.e, j.f)
-            local v = best_carry(j.e)
-            log(string.format("fish carriable after %.1f s; game's pick %s", j.t,
-                if v then string.format("%s (0x%08X)", carry_name(v), v) else "?"))
-            -- Experiment (2026-12-19): can the script hand the fish over, as it does the
-            -- cooler, so KEEP needs no PICK UP press? Only with empty hands.
-            local ped = player()
-            if AUTO_HAND and ped and v
-                and select(2, pcall(vise.native.call, "ENTITY::_GET_IS_CARRYING_SOMETHING", "h->b", ped)) ~= true then
-                local okt, errt = pcall(vise.native.call, "TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", j.e, v, ped, 0, 0)
-                log(string.format("hand-over asked: carry 0x%08X -> %s %s", v, tostring(okt), tostring(errt)))
+        end
+        local ped = player()
+        local stage = j.hand or 0
+        if AUTO_HAND and j.said and ped and ((stage == 0 and j.t >= 4.0) or (stage == 1 and j.t >= 5.5)) then
+            j.hand = stage + 1
+            local held = select(2, pcall(vise.native.call, "PED::_GET_FIRST_ENTITY_PED_IS_CARRYING", "h->h", ped))
+            if valid(held) then
+                log(string.format("hand-over %d: skipped, hands full (%s)", stage + 1, if held == j.e then "this fish" else "something else"))
+            else
+                local cfg = CARRIES[choice][1]
+                if stage == 1 then native("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", j.e, bit(17), true) end
+                local okt, errt = pcall(vise.native.call, "TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", j.e, cfg, ped, 0, 0)
+                log(string.format("hand-over %d asked: carry 0x%08X -> %s %s", stage + 1, cfg, tostring(okt), tostring(errt)))
             end
         end
     end
