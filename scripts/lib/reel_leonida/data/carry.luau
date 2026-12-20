@@ -21,6 +21,7 @@ M.ACTION = {
     [M.FROG] = 0x9EBE199A, [M.IGUANA] = 0x4BABDBCD, [M.RAT] = 0x7118F0A1,
     [M.ARMADILLO] = 0x500000F4, [M.SOFTSHELL] = 0xCEB30912,
     [M.TURTLE] = 0x471542B8, [M.CAIMAN] = 0x66EB7C7D,
+    [0x1AFF408D] = 0xBB68EBC3, [0x25E20C4C] = 0x959B9287, [0x2ACBC2B7] = 0x959B9287, [0x42C055F4] = 0x959B9287, [0x44B16C54] = 0xBB74205B, [0x4815950F] = 0x6025B894, [0xC758F6C8] = 0xCE2CCCA9, [0xFBC1556C] = 0xC7B0CB9D,
 } :: { [number]: number }
 M.SLOTS = 6
 
@@ -40,6 +41,36 @@ M.BIG_FROM = 0.80     -- from here: two arms in front (the snapping turtle's car
 local OWN: { [string]: { hold: number, pose: { number } } } = {
     ["0xB6E532E2CA5A44DB"] = { hold = M.RAT, pose = { -0.05, -0.14, -0.08, -15, 0, -19 } }, -- vise-validate: model-hash
     ["0x150551C453EA7AF1"] = { hold = M.SOFTSHELL, pose = { 0, 0, 0, -59, -54, 26 } }, -- vise-validate: model-hash
+}
+-- Holds fitted per species from the hands-free sweeps (research/fish-carry-pick, sweeps 1
+-- to 4, 2026-12-20): every one-hand row was measured twice in game with no finger inside
+-- the fish and the nose level or up; the thick fish go under the arm on the pelican's or
+-- the heron's carry. These apply below BIG_FROM only; a bigger one of the species goes on
+-- two arms like any big fish. The values go to every slot as they are (not mirrored): that
+-- is how the sweeps sent them.
+local FITTED: { [string]: { hold: number, pose: { number } } } = {
+    ["0x394D5729078711DB"] = { hold = 0x42C055F4, pose = { -0.01, -0.008, 0, 45, 0, 10 } }, -- Rock sea bass, jay; vise-validate: model-hash
+    ["0x31A72D634EE06CFC"] = { hold = 0x44B16C54, pose = { -0.001, -0.063, -0.045, -30, -5, -20 } }, -- Striped bass, owl; vise-validate: model-hash
+    ["0x7EFE132328B8A025"] = { hold = 0x2ACBC2B7, pose = { 0, 0, 0.005, 25, 0, 0 } }, -- Bluegill, sanderling; vise-validate: model-hash
+    ["0x7EB1764F767D6DB6"] = { hold = 0x44B16C54, pose = { 0.002, -0.005, -0.005, 0, 0, 0 } }, -- Koi carp, owl; vise-validate: model-hash
+    ["0x7DB8AF74BA896E37"] = { hold = 0x44B16C54, pose = { 0.002, -0.03, -0.008, -25, 25, -15 } }, -- Channel catfish, owl; vise-validate: model-hash
+    ["0xF2ECFE4F3DADC788"] = { hold = 0x2ACBC2B7, pose = { 0, 0, 0, 25, 0, 10 } }, -- Lake chubsucker, sanderling; vise-validate: model-hash
+    ["0x0D8BB09A64DBF5F9"] = { hold = 0x4815950F, pose = { 0, 0, 0, 0, 0, 0 } }, -- Frankenfish, parakeet; vise-validate: model-hash
+    ["0xB6A3DAC55A48CBAF"] = { hold = 0x44B16C54, pose = { 0.002, -0.006, -0.015, -25, 5, -5 } }, -- Tiger grouper, owl; vise-validate: model-hash
+    ["0x20A01E0A3DFB74DF"] = { hold = 0x2ACBC2B7, pose = { 0, 0, 0, 30, 0, 10 } }, -- Bluestriped grunt, sanderling; vise-validate: model-hash
+    ["0xD2EB9FFBE65A59E4"] = { hold = 0x0962D042, pose = { 0, 0, 0, 0, 0, 0 } }, -- Atlantic thread herring, frog; vise-validate: model-hash
+    ["0x55583DCC6F7F4F4D"] = { hold = 0xC758F6C8, pose = { 0.002, 0.002, -0.003, 0, 0, 0 } }, -- Stoplight parrotfish, pigeon; vise-validate: model-hash
+    ["0x04739EA95782A9C9"] = { hold = 0x2ACBC2B7, pose = { -0.008, 0.005, -0.005, 25, 0, 5 } }, -- Redfin pickerel, sanderling; vise-validate: model-hash
+    ["0x16F688DD327AB1AF"] = { hold = 0x4815950F, pose = { -0.005, 0.005, -0.008, 0, 0, 0 } }, -- Yellowtail snapper, parakeet; vise-validate: model-hash
+    ["0xA7CF530F0F0C474F"] = { hold = 0x0962D042, pose = { 0, 0, 0, 0, 0, 0 } }, -- Redbreast sunfish, frog; vise-validate: model-hash
+    ["0x763AEC56FEF02612"] = { hold = 0xC758F6C8, pose = { 0, -0.003, 0.005, 0, 0, 0 } }, -- Largemouth bass, pigeon; vise-validate: model-hash
+    ["0xC70D3751ADB2F360"] = { hold = 0x25E20C4C, pose = { -0.01, -0.035, 0.01, 20, 0, 0 } }, -- Atlantic Spanish mackerel, killdeer; vise-validate: model-hash
+    ["0x8B19306E7F81E808"] = { hold = 0x4815950F, pose = { 0.002, -0.02, -0.005, 0, 0, 0 } }, -- Snook, parakeet; vise-validate: model-hash
+    ["0x6BF3296CA050F086"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Black grouper, brown pelican under the arm; vise-validate: model-hash
+    ["0xF9E6D0D00315F95F"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Hogfish, brown pelican under the arm; vise-validate: model-hash
+    ["0x43593B465A4CAEE5"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Red lionfish, brown pelican under the arm; vise-validate: model-hash
+    ["0xC141C11066A12B8F"] = { hold = 0xFBC1556C, pose = { 0, 0, 0, 0, 0, 0 } }, -- Atlantic spadefish, brown pelican under the arm; vise-validate: model-hash
+    ["0x9C2151090FF80B2A"] = { hold = 0x1AFF408D, pose = { 0, 0, 0, 0, 0, 0 } }, -- Saltwater fish, great blue heron under the arm; vise-validate: model-hash
 }
 -- Eels: the iguana's hold folds them and both snake holds coil them. A short one hangs
 -- from the armadillo's hold; a long one (green moray, 1.74 m) lies across the back of the
@@ -87,6 +118,8 @@ function M.pick(model: string, length: number, nose: number): Pick
         local k = length / COBIA_LEN
         config, kind = M.TURTLE, "front"
         pose = { round2(HAND_AT - HEAD_HAND * nose), round2(COBIA_Y * k), round2(COBIA_Z * k), 0, COBIA_TILT, 0 }
+    elseif FITTED[model] then
+        config, pose, kind = FITTED[model].hold, table.clone(FITTED[model].pose), "fitted"
     elseif length < M.TINY_UNDER then
         config, kind = M.FROG, "small"
     end
@@ -100,7 +133,7 @@ function M.pose_messages(action: number, pose: { number }): { string }
     for slot = 0, M.SLOTS - 1 do
         local d = (if add then add[slot] else nil) or { 0, 0, 0, 0, 0, 0 }
         local m = if ONE_HAND[action] and slot == 0 then -1 else 1
-        table.insert(out, string.format("0x%08X %d %.2f %.2f %.2f %.0f %.0f %.0f", action, slot,
+        table.insert(out, string.format("0x%08X %d %.3f %.3f %.3f %.0f %.0f %.0f", action, slot,
             m * pose[1] + d[1], pose[2] + d[2], pose[3] + d[3], pose[4] + d[4], m * pose[5] + d[5], m * pose[6] + d[6]))
     end
     return out
