@@ -39,7 +39,9 @@ inline constexpr float kMaxTurn = 360.0f;  // degrees
 // What a slot may hold before this plugin will touch it: anything else means the layout is
 // not what was read from build 1.0.2.1.
 inline constexpr float kSaneShift = 5.0f, kSaneTurn = 720.0f;
-inline constexpr std::size_t kMaxPoses = 32;
+// 32 animation sets of six slots: the mod poses one set per kind of hold (seen in game
+// 2026-12-19: a cap of 32 slots ran out on the sixth set).
+inline constexpr std::size_t kMaxPoses = 192;
 
 inline constexpr const char* kEventPose = "reel_leonida.fish_carry.pose";
 inline constexpr const char* kEventPoseReset = "reel_leonida.fish_carry.pose_reset";
