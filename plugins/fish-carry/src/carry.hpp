@@ -29,7 +29,7 @@
 
 namespace fishcarry {
 
-inline constexpr const char* kVersion = "0.0.10-research";
+inline constexpr const char* kVersion = "0.0.11-research";
 
 // The one game build this was read from: GTA VI 1.0.2.1, game_scarlett_master.exe.
 inline constexpr uint64_t kImageSize = 184995840ull;

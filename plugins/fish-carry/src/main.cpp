@@ -767,7 +767,13 @@ bool trace_ready() noexcept
 void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
 {
 #ifdef _WIN32
-    const std::string text = payload.data && payload.len <= 96 ? std::string{payload.data, payload.len} : "";
+    // The text may arrive wrapped (quotes): keep only the letters, digits, spaces and dashes.
+    std::string text;
+    for (std::size_t i = 0; payload.data && i < payload.len && i < 96; ++i) {
+        const char ch = payload.data[i];
+        if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-' || (ch == ' ' && !text.empty()))
+            text += ch;
+    }
     if (!trace_ready())
         return;
     char line[256];
