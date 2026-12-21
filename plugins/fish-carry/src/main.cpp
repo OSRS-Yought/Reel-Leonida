@@ -1126,10 +1126,10 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
     const uint64_t base = g_game.base();
     uint8_t start[sizeof kModelLookupStart]{};
     char line[300];
-    if (given < 5 || (given - 1) % 4 != 0 || base == 0 || g_pub_pools.at != 0 ||
+    if (given < 5 || (given - 1) % 4 != 0 || base == 0 ||
         !read_game(base + kModelLookupRva, start, sizeof start) ||
         std::memcmp(start, kModelLookupStart, sizeof start) != 0) {
-        g_game.log(true, "fish-carry: carcass needs \"0x<animal> (0x<fish> 0x<item> 0x<item> 0x<item>)...\", once, on the known game build");
+        g_game.log(true, "fish-carry: carcass needs \"0x<animal> (0x<fish> 0x<item> 0x<item> 0x<item>)...\" on the known game build");
         return;
     }
     const std::size_t fish_n = (given - 1) / 4;
