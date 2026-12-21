@@ -144,6 +144,16 @@ function Hand.carry(self: any): Carry.Pick?
     return self.picked
 end
 
+-- Asks the game to take a fish that lies somewhere (state "ground") back into the hand: for a
+-- fish in a vehicle's storage, which the game's own list does not show (2026-12-20). FIRST TRY.
+function Hand.take(self: any, ped: string): boolean
+    local f, p = self.fish, self.picked
+    if not f or not p or self.stage ~= "ground" then return false end
+    call("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", p.config, ped)
+    call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", f, p.config, ped, 0, 0)
+    return not Guard.off("TASK::TASK_CARRIABLE")
+end
+
 -- Where the fish is, or nil.
 function Hand.pos(self: any): (number?, number?, number?)
     local h = self.fish

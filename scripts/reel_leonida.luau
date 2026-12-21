@@ -221,6 +221,65 @@ local function store_by_hand()
     store_fish(entry, "stored by hand, no motion")
 end
 
+-- The vehicle a let-go fish lies in or on, by a ray straight down through it (vehicles only).
+local function vehicle_under(e: any): string?
+    local h = e.h:entity()
+    local x, y, z = e.h:pos()
+    if not (h and x and y and z) then return nil end
+    local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+        "v3,v3,i32,h,i32->i32", x, y, z + 1.5, x, y, z - 1.0, 2, h, 7)
+    if not okr or type(ray) ~= "number" then return nil end
+    local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+    pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
+    if buffer.readu32(hit, 0) == 0 then return nil end
+    local veh = buffer.readstring(ent, 0, 16)
+    if veh == string.rep("\0", 16) then return nil end
+    if select(2, pcall(vise.native.call, "ENTITY::IS_ENTITY_A_VEHICLE", "h->b", veh)) ~= true then return nil end
+    return veh
+end
+
+-- A fish lying in a vehicle gets a line of its own, TAKE <FISH>, while the hands are free: the
+-- game's storage list does not show a fish (Yought, 2026-12-20). FIRST TRY.
+local take_prompt: number? = nil
+local take_entry: any? = nil
+local take_wait = 0.0
+local function take_tick(dt: number, free: boolean)
+    local p = ped
+    local tp, te = take_prompt, take_entry
+    if tp and te and p and Ui.prompt_pressed(tp) then
+        log("TAKE pressed: " .. Fish.weight_text(te.rec) .. ", asked " .. tostring(te.h:take(p)))
+        Ui.prompt_remove(tp)
+        take_prompt, take_entry, take_wait = nil, nil, 2.0
+        return
+    end
+    take_wait -= dt
+    if take_wait > 0 then return end
+    take_wait = 0.3
+    local near: any? = nil
+    if p and free then
+        local px, py, pz = World.player_pos(p)
+        local best = 2.5 ^ 2
+        for _, e in out do
+            if e.veh and e.h:state() == "ground" then
+                local fx, fy, fz = e.h:pos()
+                if fx and fy and fz and px and py and pz then
+                    local d2 = (fx - px) ^ 2 + (fy - py) ^ 2 + (fz - pz) ^ 2
+                    if d2 < best then near, best = e, d2 end
+                end
+            end
+        end
+    end
+    if near == take_entry then return end
+    if take_prompt then Ui.prompt_remove(take_prompt) end
+    take_prompt, take_entry = nil, near
+    local h = if near then near.h:entity() else nil
+    if near and h then
+        local sp = Species.by_model[near.rec.species]
+        take_prompt = Ui.prompt_on(h, "TAKE " .. string.upper(if sp then sp.name else "FISH"))
+        log("TAKE offered on a fish in a vehicle: " .. tostring(take_prompt))
+    end
+end
+
 -- TEMPORARY research (2026-12-20): the game's own STOW takes a carried fish into a trunk and
 -- will not give it back. For 20 s after a fish leaves the hand: is it still in the world, where.
 local let_go_watch: any? = nil
@@ -284,7 +343,20 @@ local function hand_tick(dt: number)
             log("a fish out of the cooler is gone from the world")
             if not store_fish(e, "lost") then forget(e) end
         end
-        if out[i] == e and e.h:state() == "ground" then
+        if out[i] == e and e.h:state() ~= "ground" then
+            e.veh, e.veh_wait = nil, nil
+        elseif out[i] == e and not e.veh then
+            -- A fish the game has stowed in a vehicle is still in the world, lying in it (log,
+            -- 2026-12-20): a ray down through it finds the vehicle. Looked for one second after
+            -- it left the hand, then every three.
+            e.veh_wait = (e.veh_wait or 1.0) - dt
+            if e.veh_wait <= 0 then
+                e.veh_wait = 3.0
+                e.veh = vehicle_under(e)
+                if e.veh then log("fish lies in a vehicle: " .. Fish.weight_text(e.rec)) end
+            end
+        end
+        if out[i] == e and e.h:state() == "ground" and not e.veh then
             local fx, fy = e.h:pos()
             if fx and fy and px and py and (fx - px) ^ 2 + (fy - py) ^ 2 > Tuning.FISH_LEFT ^ 2 then
                 log("let go " .. Fish.weight_text(e.rec) .. " (left behind)")
@@ -296,6 +368,7 @@ local function hand_tick(dt: number)
     -- The fish in the hand hangs straight and swings; not while the game plays its own
     -- motion on it (into or out of the cooler).
     local in_hand = fish_to_store()
+    take_tick(dt, in_hand == nil and not riding and CoolerProp.state() ~= "carried" and not list_mode)
     local held = if storing_entry == nil and taking_entry == nil then in_hand else nil
     -- The iguana's hold hangs a fish head down with a curl, which is its look (Yought,
     -- 2026-12-20: "this just looks better"); the fitted holds are the ones that kink it.
