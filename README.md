@@ -1,6 +1,6 @@
 <img width="1774" height="887" alt="image" src="https://github.com/user-attachments/assets/4fe70684-de2a-4c06-b81f-ac4c874d2404" />
 
-# <img width="140" align="middle" alt="image" src="https://github.com/user-attachments/assets/ad1e01bd-8191-42b1-8ff2-9512ea1c6dfd" /> Reel Leonida
+# <img width="140" align="middle" alt="Reel Leonida" src="https://github.com/user-attachments/assets/ad1e01bd-8191-42b1-8ff2-9512ea1c6dfd" /> Reel Leonida
 
 Fishing overhaul mod for GTA VI story mode, runs on VISE / VODKA.
 
@@ -21,7 +21,7 @@ Installing is just copying files into your game folder and uninstalling is delet
 
 ## Roadmap
 
-<img width="1671" height="941" alt="72b926f3-3981-4790-80ef-7401286b4566" src="https://github.com/user-attachments/assets/b78443d8-59af-42ad-b31e-a5efe766785a" />
+<img width="1671" height="941" alt="Reel Leonida roadmap" src="https://github.com/user-attachments/assets/b78443d8-59af-42ad-b31e-a5efe766785a" />
 
 This is the rough plan, and it'll probably shift around some as I figure out what the game will and won't let me do. Anything marked *idea* isn't decided yet.
 
