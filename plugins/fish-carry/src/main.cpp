@@ -743,6 +743,7 @@ vise_handle_t g_trace_event{};
 vise_handle_t g_loot_like{};
 vise_handle_t g_carcass{};
 vise_handle_t g_grade{};
+vise_handle_t g_text_event{};
 
 bool trace_ready() noexcept
 {
@@ -1156,6 +1157,183 @@ void flag_reset() noexcept
     }
 }
 
+// Names for the fish items. VISE's _ITEM_SET_NAME points an item's name labels at the text
+// hash joaat("vise_item_<8 hex>") and answers that hash only on the plain text lookup
+// (0x0375D280). The game's lists and prompt lines build a LocalizedText, which goes straight
+// to the text store find 0x037580D0 and found nothing: the row read "TAKE" with no name
+// (seen 2026-12-21). So the words go into the game's own text table, where every path looks.
+// Read from the exe (0x1404FFE10 / 0x1404FFEF0 / 0x14003B530): the loaded text blocks are in
+// a pool at image+0x0AB44380 (elements at +0x38, u32 element size +0x40, u32 count +0x44,
+// in-use bits +0x60); element -> pointer -> table header {u32 groups (power of 2), groups
+// pointer at +8}; a group is 16 control bytes (hash & 0x7F, top bit = free) then 16 slots of
+// {u32 hash, u64 text object at +8}, 0x110 bytes; group index (hash >> 7) & (groups - 1), on
+// to the next group while a group has no free byte. A plain text object is {vtable, words}.
+constexpr uint64_t kTextPoolRva = 0x0AB44380;
+constexpr uint32_t kTextLike = 0x194E64E7; // a carcass item's name label (= its item hash)
+constexpr std::size_t kTextGroup = 0x110, kTextMax = 160, kTextWords = 96;
+struct TextAdd {
+    uint32_t hash;
+    uint64_t control;
+    uint8_t old_control;
+};
+TextAdd g_text_adds[kTextMax];
+uint8_t g_text_objects[kTextMax][0x20];
+char g_text_words[kTextMax][kTextWords];
+std::size_t g_text_added = 0;
+
+// the slot of `hash` in a table (0 when absent); *free_control = the first free control byte
+// on its way
+uint64_t text_find(uint64_t groups, uint32_t n, uint32_t hash, uint64_t* free_control) noexcept
+{
+    const uint8_t mark = static_cast<uint8_t>(hash & 0x7F);
+    uint32_t g = (hash >> 7) & (n - 1);
+    for (uint32_t step = 0; step < n; ++step, g = (g + 1) & (n - 1)) {
+        uint8_t group[kTextGroup];
+        const uint64_t at = groups + static_cast<uint64_t>(g) * kTextGroup;
+        if (!read_game(at, group, sizeof group))
+            return 0;
+        int free_at = -1;
+        for (int i = 0; i < 16; ++i) {
+            uint32_t key = 0;
+            std::memcpy(&key, group + 16 + i * 16, 4);
+            if (group[i] == mark && key == hash)
+                return at + 16 + i * 16ull;
+            if ((group[i] & 0x80) != 0 && free_at < 0)
+                free_at = i;
+        }
+        if (free_at >= 0) {
+            if (free_control)
+                *free_control = at + static_cast<uint64_t>(free_at);
+            return 0;
+        }
+    }
+    return 0;
+}
+
+// the text table that holds `hash`: its groups and group count
+bool text_table_of(uint64_t base, uint32_t hash, uint64_t* groups, uint32_t* n, uint64_t* slot) noexcept
+{
+    uint64_t elements = 0, bits = 0;
+    uint32_t size = 0, count = 0;
+    if (!read_game(base + kTextPoolRva + 0x38, &elements, 8) || !read_game(base + kTextPoolRva + 0x40, &size, 4) ||
+        !read_game(base + kTextPoolRva + 0x44, &count, 4) || !read_game(base + kTextPoolRva + 0x60, &bits, 8) ||
+        elements == 0 || bits == 0 || size < 8 || size > 0x400 || count == 0 || count > 4096)
+        return false;
+    for (uint32_t i = 0; i < count; ++i) {
+        uint8_t used = 0;
+        uint64_t p = 0, header = 0, g = 0;
+        uint32_t gn = 0;
+        if (!read_game(bits + i / 8, &used, 1) || (used >> (i % 8) & 1) == 0 ||
+            !read_game(elements + static_cast<uint64_t>(i) * size, &p, 8) || p == 0 || !read_game(p, &header, 8) ||
+            header == 0 || !read_game(header, &gn, 4) || !read_game(header + 8, &g, 8) || g == 0 || gn == 0 ||
+            (gn & (gn - 1)) != 0 || gn > (1u << 20))
+            continue;
+        const uint64_t at = text_find(g, gn, hash, nullptr);
+        if (at != 0) {
+            *groups = g;
+            *n = gn;
+            *slot = at;
+            return true;
+        }
+    }
+    return false;
+}
+
+uint32_t joaat_lower(const char* text) noexcept
+{
+    uint32_t h = 0;
+    for (; *text; ++text) {
+        char c = *text;
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<char>(c - 'A' + 'a');
+        h += static_cast<uint8_t>(c);
+        h += h << 10;
+        h ^= h >> 6;
+    }
+    h += h << 3;
+    h ^= h >> 11;
+    h += h << 15;
+    return h;
+}
+
+// "0x<item> <words>": the words every text lookup gives for that VISE item's name label
+void VISE_CALL on_text(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    uint64_t v[1]{};
+    char line[300];
+    const uint64_t base = g_game.base();
+    if (!payload.data || payload.len < 4 || payload.len > 160 || base == 0)
+        return;
+    std::size_t from = 0;
+    while (from < payload.len && payload.data[from] != ' ')
+        ++from;
+    if (fishcarry::parse_hex({payload.data, from}, v, 1) != 1 || v[0] == 0 || v[0] > 0xFFFFFFFFull)
+        return;
+    while (from < payload.len && payload.data[from] == ' ')
+        ++from;
+    const std::size_t len = payload.len - from;
+    if (len == 0 || len >= kTextWords)
+        return;
+    char label[32];
+    std::snprintf(label, sizeof label, "vise_item_%08x", static_cast<unsigned>(v[0]));
+    const uint32_t hash = joaat_lower(label);
+    uint64_t groups = 0, like_slot = 0, like_object = 0, like_words = 0, control = 0;
+    uint32_t n = 0;
+    uint8_t probe[4];
+    if (!text_table_of(base, kTextLike, &groups, &n, &like_slot) || !read_game(like_slot + 8, &like_object, 8) ||
+        like_object == 0 || !read_game(like_object + 8, &like_words, 8) || !read_game(like_words, probe, sizeof probe)) {
+        std::snprintf(line, sizeof line, "fish-carry: text: no table holds 0x%08X as plain words; 0x%08X not named",
+                      kTextLike, hash);
+        g_game.log(true, line);
+        return;
+    }
+    // ours already: new words in place
+    for (std::size_t i = 0; i < g_text_added; ++i)
+        if (g_text_adds[i].hash == hash) {
+            std::memcpy(g_text_words[i], payload.data + from, len);
+            g_text_words[i][len] = '\0';
+            return;
+        }
+    const uint64_t there = text_find(groups, n, hash, &control);
+    if (there != 0 || control == 0 || g_text_added >= kTextMax) {
+        std::snprintf(line, sizeof line, "fish-carry: text: 0x%08X not added (there %d, room %d, mine %u)", hash,
+                      there != 0, control != 0, static_cast<unsigned>(g_text_added));
+        g_game.log(true, line);
+        return;
+    }
+    const std::size_t i = g_text_added;
+    if (!read_game(like_object, g_text_objects[i], sizeof g_text_objects[i]))
+        return;
+    std::memcpy(g_text_words[i], payload.data + from, len);
+    g_text_words[i][len] = '\0';
+    const uint64_t words = reinterpret_cast<uint64_t>(g_text_words[i]);
+    std::memcpy(g_text_objects[i] + 8, &words, 8);
+    const uint64_t object = reinterpret_cast<uint64_t>(g_text_objects[i]);
+    // group base = control & ~0x10F does not hold (groups are 0x110 apart): work it out
+    const uint64_t group = groups + (control - groups) / kTextGroup * kTextGroup;
+    const uint64_t slot = group + 16 + (control - group) * 16;
+    const uint8_t mark = static_cast<uint8_t>(hash & 0x7F);
+    uint8_t old = 0;
+    // the slot first, the control byte last: a reader sees a free slot or a whole one
+    if (!read_game(control, &old, 1) || !write_game(slot + 8, &object, 8) || !write_game(slot, &hash, 4) ||
+        !write_game(control, &mark, 1))
+        return;
+    g_text_adds[g_text_added++] = {hash, control, old};
+    std::snprintf(line, sizeof line, "fish-carry: text: item 0x%08X label 0x%08X = \"%s\" (table of %u groups, entry %u)",
+                  static_cast<unsigned>(v[0]), hash, g_text_words[i], n, static_cast<unsigned>(g_text_added));
+    g_game.log(false, line);
+}
+
+void text_reset() noexcept
+{
+    while (g_text_added > 0) {
+        const TextAdd& a = g_text_adds[--g_text_added];
+        uint8_t now = 0;
+        if (read_game(a.control, &now, 1) && now == static_cast<uint8_t>(a.hash & 0x7F))
+            write_game(a.control, &a.old_control, 1);
+    }
+}
+
 struct Published {
     uint64_t at = 0;       // where the game keeps the pointer; the u16 count is at `at + 8`
     uint64_t was = 0;      // the game's own array
@@ -1544,6 +1722,7 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
 
 void carcass_reset() noexcept
 {
+    text_reset();
     flag_reset();
     unpublish(g_pub_entries);
     unpublish(g_pub_keys);
@@ -1579,6 +1758,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_text_event)) host->unsubscribe_event(host->ctx, g_text_event);
     if (vise_handle_valid(g_grade)) host->unsubscribe_event(host->ctx, g_grade);
     if (vise_handle_valid(g_carcass)) host->unsubscribe_event(host->ctx, g_carcass);
     if (vise_handle_valid(g_loot_like)) host->unsubscribe_event(host->ctx, g_loot_like);
@@ -1597,6 +1777,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     g_loot_like = {};
     g_carcass = {};
     g_grade = {};
+    g_text_event = {};
 }
 
 } // namespace
@@ -1656,6 +1837,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.grade"), &on_grade, nullptr,
                                        &g_grade);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.text"), &on_text, nullptr,
+                                       &g_text_event);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
