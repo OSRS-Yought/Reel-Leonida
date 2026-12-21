@@ -1,0 +1,56 @@
+# Builds the fish-carry plugin from the source in this repo.
+#
+# Every push and pull request that touches it: run its tests and build fish-carry.asi, and
+# keep the file and its SHA-256 as a downloadable build artifact. While the plugin is a
+# research build it is not attached to releases.
+#
+# The build needs nothing secret. It downloads one thing, pinned: VISE source headers at the
+# revision in plugins/fish-carry/VISE_PIN.
+name: fish-carry
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "plugins/fish-carry/**"
+      - ".github/workflows/fish-carry.yml"
+  pull_request:
+    paths:
+      - "plugins/fish-carry/**"
+      - ".github/workflows/fish-carry.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq cmake g++ g++-mingw-w64-x86-64-posix
+
+      - name: Run the plugin tests and build fish-carry.asi
+        run: plugins/fish-carry/build.sh
+
+      - name: Check the file is self-contained
+        run: |
+          x86_64-w64-mingw32-objdump -p plugins/fish-carry/build/win64/fish-carry.asi \
+            | grep "DLL Name" | tee imports.txt
+          # Only Windows' own libraries. No compiler runtime DLLs to ship beside it.
+          ! grep -v -i -E "KERNEL32\.dll|msvcrt\.dll" imports.txt
+
+      - name: Show the SHA-256
+        run: cat plugins/fish-carry/build/win64/fish-carry.asi.sha256 | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fish-carry
+          if-no-files-found: error
+          path: |
+            plugins/fish-carry/build/win64/fish-carry.asi
+            plugins/fish-carry/build/win64/fish-carry.asi.sha256
