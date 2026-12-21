@@ -600,10 +600,45 @@ local VS = "gameplay@interaction_prop@veh_storage@"
 local GATE_STOW, GATE_LIFT = VS .. "storage@tg_down_90cm@med_box_no_handles@stow@stand@lh", VS .. "storage@tg_down_90cm@med_box_no_handles@remove@stand@lh"
 local SIDE_STOW, SIDE_LIFT = VS .. "quick_stow@pickup_classic@side@duffle_bag@stow@lh", VS .. "quick_stow@pickup_classic@side@duffle_bag@remove@lh"
 
+-- Beside a bed the player is moved to a set distance from the bed's wall before the motion:
+-- from anywhere else the cooler went through the wall (Yought, 2026-12-20). The distance and
+-- the moment the cooler leaves the hand are tuned in game with test keys (M.tune).
+local side_stand, side_release = 0.45, 2.0
+local sliding: { ped: string, fx: number, fy: number, tx: number, ty: number, z: number, t: number }? = nil
+local SLIDE_FOR = 0.3
+
+function M.tune(what: string, by: number): number
+    if what == "stand" then
+        side_stand = math.clamp(side_stand + by, 0.1, 1.2)
+        return side_stand
+    end
+    side_release = math.clamp(side_release + by, 0.9, 4.4)
+    return side_release
+end
+
+-- Starts the step to the standing spot beside the bed; false when there is none to take.
+function M.side_step(ped: string, spot: Spot): boolean
+    if not spot.side then return false end
+    local right = stands(ped, spot.veh)
+    local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", spot.veh)
+    local lo, hi = buffer.create(0x20), buffer.create(0x20)
+    if not right or not pcall(vise.native.call, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, lo, hi) then return false end
+    local half = (buffer.readf32(hi, 0) - buffer.readf32(lo, 0)) / 2
+    if half ~= half or half < 0.5 or half > 2.0 then return false end
+    local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local vx, vy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", spot.veh, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", spot.veh)
+    if type(px) ~= "number" or type(vx) ~= "number" or type(fx) ~= "number" then return false end
+    local r = (if right > 0 then 1 else -1) * (half + side_stand)
+    sliding = { ped = ped, fx = px, fy = py, tx = vx + r * fy + spot.ahead * fx, ty = vy - r * fx + spot.ahead * fy, z = pz, t = 0.0 }
+    vise.log(string.format("[reel] beside the bed: step to %.2f m from the centre line (half width %.2f, was %.2f)", math.abs(r), half, math.abs(right)))
+    return true
+end
+
 -- The motion that puts the cooler in at this spot: clip set, seconds of its rf_enter, when the
 -- cooler leaves the hand, when it is over.
 function M.stow_clip(spot: Spot): (string, number, number, number)
-    if spot.side then return SIDE_STOW, 0.83, 2.6, 4.6 end
+    if spot.side then return SIDE_STOW, 0.83, side_release, math.max(4.6, side_release + 1.0) end
     if spot.hide == false then return GATE_STOW, 0.83, 2.2, 4.2 end
     return VS .. "storage@no_tg_60cm@med_box_no_handles@stow@stand@lh", 0.70, 1.6, 3.0
 end
@@ -689,6 +724,7 @@ function M.pick_up(ped: string): boolean
         end
         from_trunk.side = not at_end
         from_trunk.lower = at_end and not gate_down(from_trunk.veh)
+        if from_trunk.side then M.side_step(ped, from_trunk) end
         vise.log("[reel] cooler out of a bed: " .. (if at_end then (if from_trunk.lower then "over the tailgate, lowered for it" else "over the lowered tailgate") else "over the side"))
     end
     if from_trunk then M.trunk_lid(from_trunk, true, ped) else M.unfasten() end
@@ -788,6 +824,13 @@ function M.tick(dt: number, ped: string?): string?
     if h and call("ENTITY::DOES_ENTITY_EXIST", "h->b", h) == false then
         entity, carried, ready = nil, false, false
         return "lost"
+    end
+    local sl = sliding
+    if sl then
+        sl.t += dt
+        local k = math.min(sl.t / SLIDE_FOR, 1.0)
+        call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", sl.ped, sl.fx + (sl.tx - sl.fx) * k, sl.fy + (sl.ty - sl.fy) * k, sl.z, false, false, false, 0.0)
+        if k >= 1.0 then sliding = nil end
     end
     local w = watch
     if h and w then

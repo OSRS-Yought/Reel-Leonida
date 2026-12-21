@@ -527,7 +527,13 @@ local function cooler_tick(dt: number)
     local run = trunk_run
     if run then
         run.t += dt
-        if run.stage == 1 and run.t >= run.enter then
+        if run.stage == 0 then
+            -- the step to the standing spot beside a bed comes first
+            if run.t >= 0.3 then
+                run.stage, run.t = 1, 0.0
+                pcall(vise.anim.play, p, run.dict, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
+            end
+        elseif run.stage == 1 and run.t >= run.enter then
             run.stage = 2
             pcall(vise.anim.play, p, run.dict, "rf_base", { blend_in = 0.0, blend_out = 0.3, auto_request = true })
         elseif run.stage == 2 and run.t >= run.in_at then
@@ -566,7 +572,11 @@ local function cooler_tick(dt: number)
         trunk_run = { spot = trunk_spot, t = 0.0, stage = 1, dict = dict, enter = enter, in_at = in_at, done = done }
         trunk_spot = nil
         CoolerProp.trunk_lid(trunk_run.spot, true, p)
-        pcall(vise.anim.play, p, dict, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
+        if CoolerProp.side_step(p, trunk_run.spot) then
+            trunk_run.stage = 0
+        else
+            pcall(vise.anim.play, p, dict, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
+        end
         log("trunk: LOAD COOLER pressed")
         return
     end
@@ -582,6 +592,15 @@ local function cooler_tick(dt: number)
     if not drop_sent then
         drop_sent = true
         log("cooler in the hand, shift sent " .. tostring(CoolerProp.set_drop(COOLER_DROP[1], COOLER_DROP[2], COOLER_DROP[3])))
+    end
+    -- TEMPORARY tuning (Num 4 / 6, Num 2 / 8): beside a truck bed, how far from its wall the
+    -- player stands and when the cooler leaves the hand.
+    for key, t in { NUMPAD4 = { "stand", -0.05 }, NUMPAD6 = { "stand", 0.05 }, NUMPAD2 = { "release", -0.1 }, NUMPAD8 = { "release", 0.1 } } do
+        if select(2, pcall(vise.input.just_pressed, key)) == true then
+            local v = CoolerProp.tune(t[1], t[2])
+            log(string.format("tuning: bed side %s %.2f", t[1], v))
+            pcall(vise.subtitle.show, if t[1] == "stand" then string.format("Stand %.0f cm from the bed", v * 100) else string.format("Cooler let go at %.1f s", v), 3000)
+        end
     end
     -- TEMPORARY test key (Num 7): the cooler is set down beside the player, wherever it was.
     if select(2, pcall(vise.input.just_pressed, "NUMPAD7")) == true and state ~= "carried" and state ~= "coming" then
