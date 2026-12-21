@@ -21,7 +21,7 @@ Installing is just copying files into your game folder and uninstalling is delet
 
 ## Roadmap
 
-<img width="1671" height="941" alt="Reel Leonida roadmap" src="https://github.com/user-attachments/assets/b78443d8-59af-42ad-b31e-a5efe766785a" />
+<img width="1670" height="941" alt="Reel Leonida roadmap" src="https://github.com/user-attachments/assets/0f10a01b-5b88-4a01-8ce3-998ddd6f5e2b" />
 
 This is the rough plan, and it'll probably shift around some as I figure out what the game will and won't let me do. Anything marked *idea* isn't decided yet.
 
