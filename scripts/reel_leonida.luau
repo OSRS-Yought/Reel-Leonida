@@ -1153,7 +1153,32 @@ end
 
 FishTap.start()
 
+-- Nothing is asked of the world while the game is loading: on a launch (2026-12-20) the mod ran
+-- behind the loading screen, the cooler fell through unloaded ground and the closest-vehicle
+-- call faulted inside the game. The screen must have been faded in for a second.
+local world_ready_for = 0.0
+local world_ready_said = false
+local function world_ready(dt: number): boolean
+    local ok, faded_in = pcall(vise.native.call, "CAMERA::IS_SCREEN_FADED_IN", "->b")
+    if ok and faded_in ~= true then
+        world_ready_for = 0
+        if world_ready_said then
+            world_ready_said = false
+            log("waiting: the screen is faded out")
+        end
+        return false
+    end
+    world_ready_for += dt
+    if world_ready_for < 1.0 then return false end
+    if not world_ready_said then
+        world_ready_said = true
+        log("the world is up: running")
+    end
+    return true
+end
+
 vise.on_tick(function(dt: number)
+    if not world_ready(dt) then return end
     running_for += dt
     Ui.tick()
     local state = store:poll()
