@@ -27,7 +27,9 @@ end
 local function ptr(b: buffer, off: number): number
     return buffer.readu32(b, off) + buffer.readu32(b, off + 4) * 4294967296
 end
-local function say(s: string) vise.log("[reel-loot] " .. s) end
+-- vise.log keeps 16 lines a tick: lines wait in a queue and go out 10 a tick
+local queue: { string } = {}
+local function say(s: string) table.insert(queue, "[reel-loot] " .. s) end
 
 local function find(map: number, key: number): (number?, string?)
     local head = vise.memory.read(map, 0x18)
@@ -69,7 +71,7 @@ local function show(name: string, key: number, depth: number)
                     local row = vise.memory.read(rows + r * 0x28, 0x28)
                     if row then
                         say(string.format("%s   row %d: %s", name, r, hex(row, 0, 0x28)))
-                        if depth < 2 then show(name .. " > " .. string.format("%08X", buffer.readu32(row, 0)), buffer.readu32(row, 0), depth + 1) end
+                        if depth < 3 then show(name .. " > " .. string.format("%08X", buffer.readu32(row, 0)), buffer.readu32(row, 0), depth + 1) end
                     end
                 end
             end
@@ -79,8 +81,16 @@ local function show(name: string, key: number, depth: number)
 end
 
 local done = false
+local sent = 0
 vise.on_tick(function(_dt: number)
-    if done then return end
+    if done then
+        for _ = 1, 10 do
+            if sent >= #queue then return end
+            sent += 1
+            vise.log(queue[sent])
+        end
+        return
+    end
     done = true
     local p = vise.memory.read(IMAGE + 0x099A9F98, 8)
     if not p then say("manager pointer unreadable") return end

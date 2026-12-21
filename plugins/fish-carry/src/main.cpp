@@ -857,17 +857,82 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
 
 // RESEARCH (loot_like). The game's trunk script asks MISC::_CHECK_LOOT_TABLE_FOR_ENTITY
 // (impl image+0x03EB8AA0) what a carried animal becomes when stowed. That native looks the
-// model up (image+0x000BF810: model key -> the game's record of that model) and reads one
-// number from it, at +0x68: the key of the model's loot table. An iguana has one, which is
-// what gives it a carcass item and a row in the trunk's list; a fish has none. This copies
-// the animal's key to fish that have 0 there, and puts 0 back when the plugin stops.
+// model up (image+0x000BF810: model key -> the game's record of that model), reads the key
+// of the model's loot table at +0x68 and asks the loot manager (*(image+0x099A9F98)) for it.
+// The iguana's key leads to a table whose leaves are its carcass items; a fish has a key of
+// its own that is in no map of the manager, so a stowed fish gets no item and no list row.
+// This adds an entry for each fish key to the map that holds the animal's, pointing at the
+// ANIMAL's rows (a proof: a stowed fish should then become the animal's carcass item), and
+// takes the entries out again when the plugin stops.
+// Manager: +0 pointer to extra maps (0x18 each), +8 u16 count, +0x10 the base map.
+// Map: +8 u32 group count (a power of two), +0xC u32 entries, +0x10 pointer to groups.
+// Group (0x290): 16 control bytes (key & 0x7F; top bit set = free) then 16 slots of 0x28.
+// Slot: +0 u32 key, +0x10 rows, +0x18 u16 row count, +0x20 mode, +0x24 flags.
 // Payload "0x<animal model> 0x<fish model> ...".
 constexpr uint64_t kModelLookupRva = 0x000BF810;
 constexpr uint8_t kModelLookupStart[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B};
 constexpr uint64_t kLootKeyAt = 0x68;
+constexpr uint64_t kLootManagerRva = 0x099A9F98;
+constexpr uint64_t kLootGroup = 0x290;
+constexpr uint64_t kLootSlot = 0x28;
 using ModelLookupFn = void*(uint64_t model, uint32_t* out_index, bool any);
-uint64_t g_loot_writes[192];
-std::size_t g_loot_written = 0;
+struct LootAdd {
+    uint64_t control;
+    uint64_t slot;
+    uint64_t count;
+    uint8_t was;
+};
+LootAdd g_loot_adds[96];
+std::size_t g_loot_added = 0;
+
+struct LootMap {
+    uint64_t at = 0;
+    uint32_t groups_n = 0;
+    uint32_t entries = 0;
+    uint64_t groups = 0;
+};
+
+bool loot_map(uint64_t at, LootMap& map) noexcept
+{
+    uint8_t head[0x18]{};
+    if (!read_game(at, head, sizeof head))
+        return false;
+    map.at = at;
+    std::memcpy(&map.groups_n, head + 8, 4);
+    std::memcpy(&map.entries, head + 0xC, 4);
+    std::memcpy(&map.groups, head + 0x10, 8);
+    return map.groups_n != 0 && (map.groups_n & (map.groups_n - 1)) == 0 && map.groups_n <= 0x10000 &&
+           map.groups != 0;
+}
+
+// The slot of `key`, or 0. When it is absent and `free_control` is given, that receives the
+// address of the control byte the game's own insert would take (first free one on the way).
+uint64_t loot_find(const LootMap& map, uint32_t key, uint64_t* free_control) noexcept
+{
+    static uint8_t group[kLootGroup];
+    uint32_t g = (key >> 7) & (map.groups_n - 1);
+    for (uint32_t n = 0; n < map.groups_n; ++n) {
+        const uint64_t at = map.groups + static_cast<uint64_t>(g) * kLootGroup;
+        if (!read_game(at, group, sizeof group))
+            return 0;
+        int free_at = -1;
+        for (int i = 0; i < 16; ++i) {
+            uint32_t have = 0;
+            std::memcpy(&have, group + 0x10 + i * kLootSlot, 4);
+            if (group[i] == (key & 0x7F) && have == key)
+                return at + 0x10 + i * kLootSlot;
+            if ((group[i] & 0x80) != 0 && free_at < 0)
+                free_at = i;
+        }
+        if (free_at >= 0) {
+            if (free_control)
+                *free_control = at + static_cast<uint64_t>(free_at);
+            return 0;
+        }
+        g = (g + 1) & (map.groups_n - 1);
+    }
+    return 0;
+}
 
 void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
 {
@@ -884,40 +949,96 @@ void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
         return;
     }
     auto* lookup = reinterpret_cast<ModelLookupFn*>(base + kModelLookupRva);
-    char line[200];
+    char line[240];
     const uint64_t animal = reinterpret_cast<uint64_t>(lookup(models[0], nullptr, false));
     uint32_t key = 0;
-    if (animal == 0 || !read_game(animal + kLootKeyAt, &key, 4) || key == 0) {
-        std::snprintf(line, sizeof line, "fish-carry: loot_like: the animal's record is 0x%llX, key 0x%08X: nothing to copy",
-                      static_cast<unsigned long long>(animal), key);
+    uint64_t manager = 0;
+    uint8_t head[0x10]{};
+    if (animal == 0 || !read_game(animal + kLootKeyAt, &key, 4) || key == 0 ||
+        !read_game(base + kLootManagerRva, &manager, 8) || manager == 0 ||
+        !read_game(manager, head, sizeof head)) {
+        std::snprintf(line, sizeof line, "fish-carry: loot_like: animal record 0x%llX key 0x%08X manager 0x%llX: cannot go on",
+                      static_cast<unsigned long long>(animal), key, static_cast<unsigned long long>(manager));
         g_game.log(true, line);
         return;
     }
-    unsigned found = 0, had = 0, set = 0;
+    // every map of the manager: the base one, then the extra ones
+    static LootMap maps[17];
+    std::size_t maps_n = 0;
+    uint64_t extra = 0;
+    uint16_t extra_n = 0;
+    std::memcpy(&extra, head, 8);
+    std::memcpy(&extra_n, head + 8, 2);
+    if (loot_map(manager + 0x10, maps[maps_n]))
+        ++maps_n;
+    for (uint16_t i = 0; i < extra_n && i < 16; ++i)
+        if (loot_map(extra + i * 0x18ull, maps[maps_n]))
+            ++maps_n;
+    int home = -1;
+    uint64_t animal_slot = 0;
+    for (std::size_t m = 0; m < maps_n && home < 0; ++m) {
+        animal_slot = loot_find(maps[m], key, nullptr);
+        if (animal_slot != 0)
+            home = static_cast<int>(m);
+    }
+    uint8_t slot[kLootSlot]{};
+    if (home < 0 || !read_game(animal_slot, slot, sizeof slot)) {
+        std::snprintf(line, sizeof line, "fish-carry: loot_like: the animal's key 0x%08X is in none of %u maps",
+                      key, static_cast<unsigned>(maps_n));
+        g_game.log(true, line);
+        return;
+    }
+    unsigned found = 0, had = 0, blank = 0, added = 0, failed = 0;
     for (std::size_t i = 1; i < given; ++i) {
         const uint64_t fish = reinterpret_cast<uint64_t>(lookup(models[i], nullptr, false));
-        uint32_t now = 0;
-        if (fish == 0 || fish == animal || !read_game(fish + kLootKeyAt, &now, 4))
+        uint32_t fkey = 0;
+        if (fish == 0 || fish == animal || !read_game(fish + kLootKeyAt, &fkey, 4))
             continue;
         ++found;
-        if (now != 0) {
-            ++had;
-            if (had <= 3) {
-                std::snprintf(line, sizeof line, "fish-carry: loot_like: model 0x%016llX already has key 0x%08X",
-                              static_cast<unsigned long long>(models[i]), now);
-                g_game.log(false, line);
-            }
+        if (fkey == 0) {
+            ++blank;
             continue;
         }
-        if (g_loot_written < 192 && write_game(fish + kLootKeyAt, &key, 4)) {
-            g_loot_writes[g_loot_written++] = fish + kLootKeyAt;
-            ++set;
+        bool known = false;
+        for (std::size_t m = 0; m < maps_n && !known; ++m)
+            known = loot_find(maps[m], fkey, nullptr) != 0;
+        if (known) {
+            ++had;
+            continue;
         }
+        LootMap& map = maps[home];
+        uint64_t control = 0;
+        // leave the map at least a quarter free: the game's own inserts must never be the
+        // ones to find it full
+        if (g_loot_added >= 96 || map.entries + 1 > map.groups_n * 12 ||
+            loot_find(map, fkey, &control) != 0 || control == 0) {
+            ++failed;
+            continue;
+        }
+        const uint64_t group = control - ((control - map.groups) % kLootGroup);
+        const uint64_t at = group + 0x10 + (control - group) * kLootSlot;
+        uint8_t was = 0;
+        uint8_t mine[kLootSlot];
+        std::memcpy(mine, slot, sizeof mine);
+        std::memcpy(mine, &fkey, 4);
+        const uint8_t mark = static_cast<uint8_t>(fkey & 0x7F);
+        const uint32_t entries = map.entries + 1;
+        // slot first, control byte last: a lookup only sees the slot once it is whole
+        if (!read_game(control, &was, 1) || (was & 0x80) == 0 || !write_game(at, mine, sizeof mine) ||
+            !write_game(control, &mark, 1)) {
+            ++failed;
+            continue;
+        }
+        write_game(map.at + 0xC, &entries, 4);
+        map.entries = entries;
+        g_loot_adds[g_loot_added++] = {control, at, map.at + 0xC, was};
+        ++added;
     }
     std::snprintf(line, sizeof line,
-                  "fish-carry: loot_like: animal record 0x%llX key 0x%08X; %u of %u fish records found, %u had a key, %u given the animal's",
-                  static_cast<unsigned long long>(animal), key, found,
-                  static_cast<unsigned>(given - 1), had, set);
+                  "fish-carry: loot_like: animal key 0x%08X in map %d of %u (%u entries, %u groups); %u of %u fish records found: "
+                  "%u given the animal's table, %u already had one, %u have no key, %u failed",
+                  key, home, static_cast<unsigned>(maps_n), maps[home].entries, maps[home].groups_n, found,
+                  static_cast<unsigned>(given - 1), added, had, blank, failed);
     g_game.log(false, line);
 #else
     (void)payload;
@@ -926,10 +1047,18 @@ void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
 
 void loot_like_reset() noexcept
 {
-    const uint32_t zero = 0;
-    for (std::size_t i = 0; i < g_loot_written; ++i)
-        write_game(g_loot_writes[i], &zero, 4);
-    g_loot_written = 0;
+    const uint8_t blank[kLootSlot]{};
+    for (std::size_t i = g_loot_added; i-- > 0;) {
+        const LootAdd& a = g_loot_adds[i];
+        write_game(a.control, &a.was, 1);
+        write_game(a.slot, blank, sizeof blank);
+        uint32_t entries = 0;
+        if (read_game(a.count, &entries, 4) && entries > 0) {
+            --entries;
+            write_game(a.count, &entries, 4);
+        }
+    }
+    g_loot_added = 0;
 }
 
 bool host_usable(const vise_host_api_v1* host) noexcept
