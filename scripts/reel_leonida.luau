@@ -1197,8 +1197,21 @@ local function stow_research(dt: number)
     log(string.format("research: trace %d start sent %s", trace_n, tostring(ok)))
 end
 
+-- TEMPORARY research (Num 6): asks the fish-carry plugin (0.0.12) to give every fish model
+-- the green iguana's loot table key, the number the game's trunk script reads to turn a
+-- stowed animal into a carcass item with a row in the trunk's list. With it a stowed fish
+-- should get a row (named like the iguana, for this test).
+local function loot_research()
+    if select(2, pcall(vise.input.just_pressed, "NUMPAD6")) ~= true then return end
+    local models = { "0xF5AFAB9D3DC3D199" } -- vise-validate: model-hash
+    for _, sp in Species.list do table.insert(models, sp.id) end
+    local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.loot_like", table.concat(models, " "))
+    log(string.format("research: loot_like asked for %d fish, sent %s", #models - 1, tostring(ok)))
+end
+
 local function card_tick(dt: number)
     stow_research(dt)
+    loot_research()
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
         icon_page = (icon_page + 1) % (math.ceil(#ICONS / ICONS_PER_PAGE) + 1)
         card_wait = 0

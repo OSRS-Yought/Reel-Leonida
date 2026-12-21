@@ -740,6 +740,7 @@ struct TraceApi {
 };
 TraceApi g_trace{};
 vise_handle_t g_trace_event{};
+vise_handle_t g_loot_like{};
 
 bool trace_ready() noexcept
 {
@@ -854,6 +855,83 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
 #endif
 }
 
+// RESEARCH (loot_like). The game's trunk script asks MISC::_CHECK_LOOT_TABLE_FOR_ENTITY
+// (impl image+0x03EB8AA0) what a carried animal becomes when stowed. That native looks the
+// model up (image+0x000BF810: model key -> the game's record of that model) and reads one
+// number from it, at +0x68: the key of the model's loot table. An iguana has one, which is
+// what gives it a carcass item and a row in the trunk's list; a fish has none. This copies
+// the animal's key to fish that have 0 there, and puts 0 back when the plugin stops.
+// Payload "0x<animal model> 0x<fish model> ...".
+constexpr uint64_t kModelLookupRva = 0x000BF810;
+constexpr uint8_t kModelLookupStart[] = {0x56, 0x57, 0x55, 0x53, 0x48, 0x85, 0xC9, 0x74, 0x4B};
+constexpr uint64_t kLootKeyAt = 0x68;
+using ModelLookupFn = void*(uint64_t model, uint32_t* out_index, bool any);
+uint64_t g_loot_writes[192];
+std::size_t g_loot_written = 0;
+
+void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
+{
+#ifdef _WIN32
+    static uint64_t models[84];
+    std::size_t given = 0;
+    if (payload.data && payload.len <= 4096)
+        given = fishcarry::parse_hex({payload.data, payload.len}, models, 84);
+    const uint64_t base = g_game.base();
+    uint8_t start[sizeof kModelLookupStart]{};
+    if (given < 2 || base == 0 || !read_game(base + kModelLookupRva, start, sizeof start) ||
+        std::memcmp(start, kModelLookupStart, sizeof start) != 0) {
+        g_game.log(true, "fish-carry: loot_like needs \"0x<animal> 0x<fish> ...\" on the known game build");
+        return;
+    }
+    auto* lookup = reinterpret_cast<ModelLookupFn*>(base + kModelLookupRva);
+    char line[200];
+    const uint64_t animal = reinterpret_cast<uint64_t>(lookup(models[0], nullptr, false));
+    uint32_t key = 0;
+    if (animal == 0 || !read_game(animal + kLootKeyAt, &key, 4) || key == 0) {
+        std::snprintf(line, sizeof line, "fish-carry: loot_like: the animal's record is 0x%llX, key 0x%08X: nothing to copy",
+                      static_cast<unsigned long long>(animal), key);
+        g_game.log(true, line);
+        return;
+    }
+    unsigned found = 0, had = 0, set = 0;
+    for (std::size_t i = 1; i < given; ++i) {
+        const uint64_t fish = reinterpret_cast<uint64_t>(lookup(models[i], nullptr, false));
+        uint32_t now = 0;
+        if (fish == 0 || fish == animal || !read_game(fish + kLootKeyAt, &now, 4))
+            continue;
+        ++found;
+        if (now != 0) {
+            ++had;
+            if (had <= 3) {
+                std::snprintf(line, sizeof line, "fish-carry: loot_like: model 0x%016llX already has key 0x%08X",
+                              static_cast<unsigned long long>(models[i]), now);
+                g_game.log(false, line);
+            }
+            continue;
+        }
+        if (g_loot_written < 192 && write_game(fish + kLootKeyAt, &key, 4)) {
+            g_loot_writes[g_loot_written++] = fish + kLootKeyAt;
+            ++set;
+        }
+    }
+    std::snprintf(line, sizeof line,
+                  "fish-carry: loot_like: animal record 0x%llX key 0x%08X; %u of %u fish records found, %u had a key, %u given the animal's",
+                  static_cast<unsigned long long>(animal), key, found,
+                  static_cast<unsigned>(given - 1), had, set);
+    g_game.log(false, line);
+#else
+    (void)payload;
+#endif
+}
+
+void loot_like_reset() noexcept
+{
+    const uint32_t zero = 0;
+    for (std::size_t i = 0; i < g_loot_written; ++i)
+        write_game(g_loot_writes[i], &zero, 4);
+    g_loot_written = 0;
+}
+
 bool host_usable(const vise_host_api_v1* host) noexcept
 {
     const std::size_t needed =
@@ -866,6 +944,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_loot_like)) host->unsubscribe_event(host->ctx, g_loot_like);
     if (vise_handle_valid(g_trace_event)) host->unsubscribe_event(host->ctx, g_trace_event);
     if (vise_handle_valid(g_ui_row)) host->unsubscribe_event(host->ctx, g_ui_row);
     if (vise_handle_valid(g_ped_row)) host->unsubscribe_event(host->ctx, g_ped_row);
@@ -878,6 +957,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     if (vise_handle_valid(g_set)) host->unsubscribe_event(host->ctx, g_set);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = g_ui_row = g_trace_event = {};
+    g_loot_like = {};
 }
 
 } // namespace
@@ -928,6 +1008,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.trace"), &on_trace,
                                        nullptr, &g_trace_event);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.loot_like"),
+                                       &on_loot_like, nullptr, &g_loot_like);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
@@ -950,6 +1033,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     g_pose.reset(g_game);
     ped_row_reset();
     ui_row_reset();
+    loot_like_reset();
     g_game.bind(nullptr); // nothing below reaches the host any more
     g_carry.clear_all();
 }
