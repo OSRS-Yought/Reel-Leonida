@@ -87,6 +87,7 @@ local ride_wait, riding = 0.0, false
 -- Loading the carried cooler into a vehicle (Yought, 2026-12-20: a trunk interaction with
 -- the cooler in hand, the trunk opening, not a put-down from a distance). FIRST TRY.
 local trunk_wait = 0.0
+local load_save = 0.0
 local trunk_why: string? = nil
 local trunk_spot: any? = nil       -- the vehicle the player stands behind, cooler in hand
 local trunk_prompt: number? = nil
@@ -124,11 +125,19 @@ function hand.remove(_self: any, _index: number): any?
     return entry.rec
 end
 
+-- The cooler's place for the save; in a vehicle it also names the vehicle, so that a reload
+-- of the mod finds it there again.
+local function cooler_place(): any
+    local at = cooler_at
+    if type(at) ~= "table" then return at end
+    return { x = at.x, y = at.y, z = at.z, heading = at.heading, veh = CoolerProp.load_record() }
+end
+
 local function save()
     if not loaded then return end
     local ok, why = store:write({
         version = Save.VERSION,
-        cooler = { capacity = cooler.capacity, fish = cooler:list(), at = cooler_at },
+        cooler = { capacity = cooler.capacity, fish = cooler:list(), at = cooler_place() },
         market = market:state(),
         tally = tally,
     })
@@ -355,6 +364,9 @@ make_flow(nil)
 local function take_state(state: any)
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
     cooler_at = state.cooler.at
+    if type(cooler_at) == "table" and cooler_at.veh then
+        log("cooler was in a vehicle: " .. (if CoolerProp.restore_load(cooler_at.veh) then "that vehicle is still here" else "that vehicle is gone, cooler at its last place"))
+    end
     market = Market.new(state.market, pool, SellPoints.ids(), SellPoints.home_waters())
     tally = state.tally or {}
     loaded = true
@@ -530,7 +542,9 @@ local function cooler_tick(dt: number)
         if run.stage == 0 then
             -- the step to the standing spot beside a bed comes first
             if run.t >= 0.3 then
-                local dc = CoolerProp.door_clip(run.spot)
+                -- No hand pull on the way in: the clip pulls with the left hand, and that hand
+                -- holds the cooler (Yought, 2026-12-20: "jank"). The door swings by itself.
+                local dc: string? = nil
                 if dc then
                     -- the hand opens the rear door before the reach
                     run.stage, run.t, run.door = -1, 0.0, dc
@@ -555,6 +569,7 @@ local function cooler_tick(dt: number)
         elseif run.stage == 2 and run.t >= run.in_at then
             run.stage = 3
             log("cooler into the trunk: " .. tostring(CoolerProp.load_now(run.spot)))
+            load_save = 3.0   -- saved with its vehicle once it has turned up there
         elseif run.stage == 3 and run.t >= run.done then
             pcall(vise.anim.stop, p, run.dict, "rf_base", 0.3)
             CoolerProp.trunk_lid(run.spot, false, nil)
@@ -587,7 +602,7 @@ local function cooler_tick(dt: number)
         local dict, enter, in_at, done = CoolerProp.stow_clip(trunk_spot)
         trunk_run = { spot = trunk_spot, t = 0.0, stage = 1, dict = dict, enter = enter, in_at = in_at, done = done }
         trunk_spot = nil
-        CoolerProp.trunk_lid(trunk_run.spot, true, p, true)
+        CoolerProp.trunk_lid(trunk_run.spot, true, p)
         if CoolerProp.side_step(p, trunk_run.spot) then
             trunk_run.stage = 0
         else
@@ -619,7 +634,16 @@ local function cooler_tick(dt: number)
     -- The cooler stays where it was left. It is in the world only while the player is near.
     local at = cooler_at
     local px, py = World.player_pos(p)
-    if type(at) == "table" and px and py then
+    if load_save > 0 then
+        load_save -= dt
+        if load_save <= 0 then save() end
+    end
+    local back = if state == "none" and px and py then CoolerProp.reload_loaded(px, py, Tuning.COOLER_SHOWN) else nil
+    if back ~= nil then
+        log("cooler back into its vehicle: " .. tostring(back))
+    elseif CoolerProp.loaded() and state == "none" then
+        -- its vehicle is out of range: nothing to make until the player is near it
+    elseif type(at) == "table" and px and py then
         local d2 = (at.x - px) ^ 2 + (at.y - py) ^ 2
         if state == "none" and d2 < Tuning.COOLER_SHOWN ^ 2 then
             if not CoolerProp.place_at(at.x, at.y, at.z, at.heading) then log("the game did not take the cooler request") end

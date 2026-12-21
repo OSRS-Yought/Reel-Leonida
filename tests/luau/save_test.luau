@@ -94,3 +94,15 @@ check(next(Save.decode("RL|1\nC|12\n").tally) == nil, "a save from before the ta
 check(select(2, Save.decode("RL|1\nC|12\nT|crf_a|x|1\n")) == "bad_line 3", "a tally count that is not a number")
 for _, s in Species.list do big.tally[s.model] = { caught = 99999, sold = 99999 } end
 check(#Save.encode(big) < 4096, "a full cooler plus every species' record fits in 4,096 bytes (" .. #Save.encode(big) .. ")")
+
+-- the cooler in a vehicle: the vehicle record rides on the K line
+do
+    local s = Save.empty()
+    s.cooler.at = { x = 1, y = 2, z = 3, heading = 0, veh = "AB12,0x1,0.000,1.000,0.500,0.000,0,-1,0" }
+    local text = Save.encode(s)
+    local back = Save.decode(text)
+    check(back ~= nil and back.cooler.at.veh == "AB12,0x1,0.000,1.000,0.500,0.000,0,-1,0", "vehicle record survives a save")
+    s.cooler.at.veh = nil
+    back = Save.decode(Save.encode(s))
+    check(back ~= nil and back.cooler.at.veh == nil, "no vehicle record when not in a vehicle")
+end

@@ -66,7 +66,7 @@ local ready = false                      -- the cooler has been marked carriable
 local style_for = 0.0
 local carried_for = 0.0
 local handing: number? = nil             -- seconds since the cooler was marked for a pick-up
-local door_first: { t: number, swung: boolean, dict: string }? = nil   -- the hand is opening a rear door before the lift
+local door_first: { t: number, swung: boolean, dict: string, playing: boolean }? = nil   -- the hand is opening a rear door before the lift
 local from_trunk: any? = nil             -- the trunk spot the cooler is being lifted out of
 local lid_shut: any? = nil               -- { spot, t }: the lid to shut a moment after the lift
 local lift_base = false                  -- the second clip of the bend has been started
@@ -117,8 +117,10 @@ end
 
 -- Asks the game for a cooler on the ground `ahead` metres in front of the player (to the
 -- player's right when `side` is true). False when the game would not take the request.
+local forget_load: () -> () = function() end   -- set below, where the vehicle load is kept
 function M.place(ped: string, ahead: number, side: boolean?): boolean
     M.remove()
+    forget_load()   -- set down beside the player: no longer in a vehicle
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if type(x) ~= "number" then return false end
     local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
@@ -166,6 +168,7 @@ local LOAD_REACH, LOAD_BEHIND, LOAD_ASIDE = 4.5, 1.2, 1.3
 local LOAD_IN, LOAD_UP = 1.0, 0.5
 local load: { veh: string, right: number, ahead: number, up: number, front: boolean? }? = nil
 
+forget_load = function() load = nil end
 local function apply_load(): string?
     local h, l = entity, load
     if not h or not l then return nil end
@@ -606,6 +609,63 @@ function M.loaded(): boolean
     return load ~= nil
 end
 
+-- For the save: which vehicle holds the cooler and where in it, as one text (nil when none).
+-- A reload of the mod forgot the vehicle and the cooler went back to where it last stood on
+-- the ground (Yought, 2026-12-20). The vehicle is named by its handle and model; after the
+-- game itself has been restarted the handle names nothing (or something else), which the
+-- model check and "is a vehicle" are there to catch.
+function M.load_record(): string?
+    local l = load :: any
+    if not l then return nil end
+    local hex: { string } = {}
+    for i = 1, #l.veh do table.insert(hex, string.format("%02X", string.byte(l.veh, i))) end
+    return table.concat({ table.concat(hex), tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", l.veh)),
+        string.format("%.3f", l.right), string.format("%.3f", l.ahead), string.format("%.3f", l.up),
+        string.format("%.3f", l.turn or (if l.front then math.pi else 0.0)),
+        if l.hide then "1" else "0", tostring(l.seat or -1), if l.front then "1" else "0" }, ",")
+end
+
+-- Takes a saved record back. True when that vehicle is still there.
+function M.restore_load(record: string): boolean
+    local f = string.split(record, ",")
+    if #f < 9 or #f[1] % 2 ~= 0 or #f[1] == 0 then return false end
+    local bytes: { string } = {}
+    for i = 1, #f[1], 2 do
+        local n = tonumber(string.sub(f[1], i, i + 1), 16)
+        if not n then return false end
+        table.insert(bytes, string.char(n))
+    end
+    local veh = table.concat(bytes)
+    local right, ahead, up, turn = tonumber(f[3]), tonumber(f[4]), tonumber(f[5]), tonumber(f[6])
+    if not (right and ahead and up and turn) then return false end
+    if not valid(veh) or call("ENTITY::DOES_ENTITY_EXIST", "h->b", veh) ~= true
+        or call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", veh) ~= true then return false end
+    if tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) ~= f[2] then return false end
+    local seat = tonumber(f[8])
+    load = { veh = veh, right = right, ahead = ahead, up = up, turn = turn, hide = f[7] == "1",
+        seat = if seat and seat >= 0 then seat else nil, front = f[9] == "1" } :: any
+    return true
+end
+
+-- A cooler that belongs in a vehicle and is not in the world is made again at that vehicle
+-- (out of sight below it for a lidded trunk) and fastened when it turns up. `near` = the
+-- player's place and how close they must be. Nil when there is nothing to do.
+function M.reload_loaded(px: number, py: number, within: number): boolean?
+    local l = load
+    if not l or entity or asked then return nil end
+    if not valid(l.veh) or call("ENTITY::DOES_ENTITY_EXIST", "h->b", l.veh) == false then
+        load = nil
+        return false
+    end
+    local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", l.veh, true)
+    if type(vx) ~= "number" or type(vy) ~= "number" or type(vz) ~= "number" then return nil end
+    if (vx - px) ^ 2 + (vy - py) ^ 2 > within ^ 2 then return nil end
+    local keep = l
+    local ok = M.place_at(vx, vy, vz + l.up - (if (l :: any).hide then UNSEEN_BELOW else 0.0), nil)
+    load = keep
+    return ok
+end
+
 function M.fastened(): boolean
     return fastened ~= nil
 end
@@ -863,9 +923,9 @@ function M.pick_up(ped: string): boolean
     local dc = if from_trunk then M.door_clip(from_trunk) else nil
     if dc then
         -- the hand opens the rear door first; the lift starts when that is over (tick)
-        door_first = { t = 0.0, swung = false, dict = dc }
+        -- (after the step to the standing spot: started during it, the pull was not seen)
+        door_first = { t = -0.35, swung = false, dict = dc, playing = false }
         lift_base = false
-        Guard.try("anim.play", vise.anim.play, ped, dc, "door_open", { blend_in = 0.2, blend_out = 0.2, auto_request = true })
         return true
     end
     handing = 0.0
@@ -998,6 +1058,10 @@ function M.tick(dt: number, ped: string?): string?
         local df = door_first
         if df then
             df.t += dt
+            if not df.playing and df.t >= 0 then
+                df.playing = true
+                Guard.try("anim.play", vise.anim.play, ped, df.dict, "door_open", { blend_in = 0.2, blend_out = 0.2, auto_request = true })
+            end
             if not df.swung and df.t >= M.DOOR_SWING_AT then
                 df.swung = true
                 if from_trunk then M.seat_door(from_trunk, true) end

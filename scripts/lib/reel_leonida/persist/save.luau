@@ -7,6 +7,8 @@
 --   RL|1                         header and version
 --   C|12                         cooler capacity
 --   K|x|y|z|heading              where the cooler was left; K|carried while it is in the hands
+--   K|x|y|z|heading|V|record     the same while it is in a vehicle: record names the vehicle and
+--                                the cooler's place in it (game/cooler_prop load_record; no "|" in it)
 --                                (no K line: the player has not had a cooler yet)
 --   F|species|oz|g|size class|lure|x|y|z|day|hour|unix     one fish (g = game, e = estimated)
 --   M|4012                       the market's last day
@@ -54,7 +56,11 @@ function M.encode(state: any): string
     if at == "carried" then
         table.insert(lines, "K|carried")
     elseif type(at) == "table" then
-        table.insert(lines, string.format("K|%.2f|%.2f|%.2f|%.1f", at.x, at.y, at.z, at.heading or 0))
+        local line = string.format("K|%.2f|%.2f|%.2f|%.1f", at.x, at.y, at.z, at.heading or 0)
+        if type(at.veh) == "string" and at.veh ~= "" and not string.find(at.veh, "[|\n]") then
+            line ..= "|V|" .. at.veh
+        end
+        table.insert(lines, line)
     end
     for _, f in state.cooler.fish do
         table.insert(lines, table.concat({
@@ -132,7 +138,8 @@ function M.decode(text: any): (any?, string?)
                 else
                     local x, y, z, heading = num(f[2]), num(f[3]), num(f[4]), num(f[5])
                     if x == nil or y == nil or z == nil then return nil, bad end
-                    state.cooler.at = { x = x, y = y, z = z, heading = heading or 0 }
+                    state.cooler.at = { x = x, y = y, z = z, heading = heading or 0,
+                        veh = if f[6] == "V" and f[7] and f[7] ~= "" then f[7] else nil }
                 end
             elseif kind == "F" then
                 local source = if f[4] == "g" then "game" elseif f[4] == "e" then "estimated" else nil
