@@ -519,8 +519,9 @@ end
 -- The hand on a rear door: the game's own door pull from getting into a car (clip `door_open`,
 -- 1.00 s; clip data read 2026-12-20, FIRST TRY). There is no clip for closing one from outside.
 M.DOOR_OPEN_FOR, M.DOOR_SWING_AT = 1.0, 0.45
+local DOOR_PULL = false   -- Yought, 2026-12-20, on both pulls tried: "i dont know how to tell you how weird it looks"
 function M.door_clip(spot: Spot): string?
-    if not spot.seat then return nil end
+    if not spot.seat or not DOOR_PULL then return nil end
     -- The rear `narrow_door` pull is a sidestep in a tight gap (Yought: "he dodged out of the
     -- way"); the rear doors have no other. The front doors' plain `door_open` (1.00 s) is used.
     return "gameplay@vehicles@car@enter@standard@default@front_" .. (if spot.seat == 1 then "left" else "right") .. "@normal"
@@ -538,7 +539,7 @@ end
 
 -- `hand`: a rear door is left for the hand to open (M.seat_door at M.DOOR_SWING_AT).
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?, hand: boolean?)
-    if spot.seat and not (open and hand) then M.seat_door(spot, open) end
+    if spot.seat and not (open and hand and M.door_clip(spot)) then M.seat_door(spot, open) end
     if spot.side or spot.seat then
         -- over the side of a bed there is nothing to open; the player is turned square to the vehicle
         if ped then
