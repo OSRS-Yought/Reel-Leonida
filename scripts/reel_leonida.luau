@@ -379,7 +379,19 @@ end
 -- TEMPORARY research (2026-12-20): the game's own STOW takes a carried fish into a trunk and
 -- will not give it back. For 20 s after a fish leaves the hand: is it still in the world, where.
 local let_go_watch: any? = nil
+local other_held: string? = nil      -- TEMPORARY research: the last carried animal that is not a fish of the mod
+local other_watch: any? = nil
 local function let_go_research(dt: number)
+    local o = other_watch
+    if o then
+        o.t += dt
+        if o.t >= o.n * 3.0 then
+            o.n += 1
+            local there = select(2, pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", o.h))
+            if there == true then item_research("let-go other animal", o.h, nil) else log("research: other animal is gone") end
+            if o.n > 4 then other_watch = nil end
+        end
+    end
     local w = let_go_watch
     if not w then return end
     w.t += dt
@@ -542,6 +554,7 @@ local function make_flow(snapshot: any?)
             view = v
             if v == nil then
                 log("no fish in hand")
+                if other_held then other_watch, other_held = { h = other_held, t = 0.0, n = 1 }, nil end
             elseif v.weight then
                 -- the record: every fish landed and weighed counts once, kept or not
                 local held = flow and flow.held
@@ -555,6 +568,8 @@ local function make_flow(snapshot: any?)
                 log(string.format("weighed %s %s source=%s", v.species_name, Fish.oz_text(v.weight.weight_oz), v.weight.source))
             else
                 log(string.format("held %s %s", v.species_name, tostring(flow and flow.model)))
+                other_held = flow and flow.held
+                if other_held then item_research("other animal in hand", other_held, nil) end
             end
             show_view()
         end,
