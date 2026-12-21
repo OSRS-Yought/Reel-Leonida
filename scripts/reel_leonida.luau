@@ -472,6 +472,9 @@ end
 -- Notes where the cooler is (or that it is in the hands) and saves when that has changed.
 local cooler_icon_for: any = false
 local function cooler_icon(at: any)
+    -- no icon while the cooler rides in the vehicle the player is in (Yought, 2026-12-20:
+    -- "do we want the icon riding around all the time?")
+    if type(at) == "table" and riding and (CoolerProp.loaded() or CoolerProp.fastened()) then at = "riding" end
     if cooler_icon_for == at then return end
     cooler_icon_for = at
     if cooler_blip then Ui.blip_remove(cooler_blip) end
@@ -647,7 +650,7 @@ local function cooler_tick(dt: number)
         local d2 = (at.x - px) ^ 2 + (at.y - py) ^ 2
         if state == "none" and d2 < Tuning.COOLER_SHOWN ^ 2 then
             if not CoolerProp.place_at(at.x, at.y, at.z, at.heading) then log("the game did not take the cooler request") end
-        elseif state == "down" and d2 > Tuning.COOLER_HIDDEN ^ 2 and not CoolerProp.loaded() then
+        elseif state == "down" and d2 > Tuning.COOLER_HIDDEN ^ 2 and not CoolerProp.loaded() and not CoolerProp.fastened() then
             -- (a cooler in a vehicle is never left behind: it was removed 120 m into a drive
             -- because its noted place is not followed while the player is seated, 2026-12-20)
             close_list()
@@ -672,7 +675,9 @@ local function cooler_tick(dt: number)
     ride_wait -= dt
     if ride_wait <= 0 then
         ride_wait = 0.3
+        local was_riding = riding
         riding = World.in_vehicle(p)
+        if riding ~= was_riding then cooler_icon(cooler_at) end
     end
     if holding and up then
         close_list()
@@ -695,7 +700,7 @@ local function cooler_tick(dt: number)
         local said = CoolerProp.fasten(p)
         if said then log(said) end
     end
-    if follow_wait <= 0 and (cooler_prompt or CoolerProp.loaded()) and not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
+    if follow_wait <= 0 and (cooler_prompt or CoolerProp.loaded() or CoolerProp.fastened()) and not list_mode and not CoolerStore.busy() and not CoolerTake.busy() then
         follow_wait = 0.4
         local x, y, z = CoolerProp.pos()
         if x and y and z then

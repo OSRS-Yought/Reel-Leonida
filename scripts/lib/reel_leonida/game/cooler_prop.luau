@@ -188,7 +188,7 @@ end
 -- side = reached over the side of an open bed; lower = the mod lowers (and raises) the tailgate;
 -- key names the offer (the prompt is remade when it changes); pr, pa, pu = where the prompt goes.
 export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean?, hide: boolean?,
-    side: boolean?, lower: boolean?, turn: number?, seat: number?, key: string?, pr: number?, pa: number?, pu: number? }
+    side: boolean?, lower: boolean?, deck: boolean?, aft: boolean?, turn: number?, seat: number?, key: string?, pr: number?, pa: number?, pu: number? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
 -- A named bone of a vehicle in the vehicle's own frame (right, ahead, up), nil when it has none.
@@ -300,6 +300,55 @@ local UNSEEN_BELOW = 6.0
 local lock_seen: any = nil
 local seat_said: string? = nil
 
+-- An open deck with no tailgate (a flatbed: Yought's screenshot 2026-12-20, "no load on this
+-- truck"): a car with no `boot` bone. FIRST TRY. Beside or behind its rear half, three rays
+-- straight down (vehicles only) a reach in from the edge: where they land on this vehicle
+-- level with each other, between knee and chest height, that is a deck. All distances guesses.
+local DECK_IN, DECK_LOW, DECK_HIGH = 0.7, 0.35, 1.5
+local deck_said: string? = nil
+function M.deck_spot(veh: string, right: number, ahead: number, pz: number): Spot?
+    local half = half_width(veh)
+    local vmodel = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
+    local back = model_ends(vmodel)
+    if not half or not back then return nil end
+    local s = if right > 0 then 1 else -1
+    local reach = math.max(half - DECK_IN, 0.0)
+    local r: number, a: number, aft = 0.0, 0.0, false
+    if math.abs(right) < half and ahead < back and ahead > back - 2.0 then
+        r, a, aft = math.clamp(right, -reach, reach), back + DECK_IN, true
+    elseif math.abs(right) >= half - 0.2 and math.abs(right) < half + 1.6 and ahead < -0.3 and ahead > back - 0.2 then
+        r, a = s * reach, math.clamp(ahead, back + 0.5, -0.5)
+    else
+        return nil
+    end
+    local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", veh)
+    if type(vx) ~= "number" or type(vy) ~= "number" or type(vz) ~= "number" or type(fx) ~= "number" or type(fy) ~= "number" then return nil end
+    local lo: number?, hi: number? = nil, nil
+    for _, o in { 0.0, 0.25, -0.25 } do
+        local rx, ry = vx + r * fy + (a + o) * fx, vy - r * fx + (a + o) * fy
+        local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+            "v3,v3,i32,h,i32->i32", rx, ry, pz + 1.2, rx, ry, pz - 1.0, 2, NO_ONE, 7)
+        if not okr or type(ray) ~= "number" then return nil end
+        local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+        pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
+        local top = buffer.readf32(at, 8)
+        if buffer.readu32(hit, 0) == 0 or top ~= top or buffer.readstring(ent, 0, 16) ~= veh then return nil end
+        if not lo or top < lo then lo = top end
+        if not hi or top > hi then hi = top end
+    end
+    if not lo or not hi then return nil end
+    local above = hi - (pz - FEET)
+    local said = string.format("model %s right %.2f ahead %.2f, %.2f above the feet, uneven by %.2f", tostring(vmodel), r, a, above, hi - lo)
+    if said ~= deck_said then
+        deck_said = said
+        vise.log("[reel] research: deck under the reach: " .. said)
+    end
+    if hi - lo > 0.06 or above < DECK_LOW or above > DECK_HIGH then return nil end
+    return { veh = veh, right = r, ahead = a, up = hi - vz + 0.02, front = false, hide = false, side = true, deck = true, aft = aft,
+        key = "deck" .. (if aft then "0" else tostring(s)), pr = r, pa = a, pu = hi - vz + 0.45 }
+end
+
 local function behind(ped: string): (Spot?, string?)
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if type(px) ~= "number" then return nil, nil end
@@ -372,6 +421,10 @@ local function behind(ped: string): (Spot?, string?)
                     seat = door, key = "seat" .. tostring(s), pr = s * half, pa = sy, pu = sz + 0.6 }, nil
             end
         end
+    end
+    if not place and read == "no trunk lid on this model" then
+        local deck = M.deck_spot(veh, right, ahead, pz)
+        if deck then return deck, nil end
     end
     if not place then
         return nil, "this vehicle takes no cooler (" .. read .. "; model " .. tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) .. ")"
@@ -468,7 +521,9 @@ end
 M.DOOR_OPEN_FOR, M.DOOR_SWING_AT = 1.0, 0.45
 function M.door_clip(spot: Spot): string?
     if not spot.seat then return nil end
-    return "gameplay@vehicles@car@enter@standard@default@rear_" .. (if spot.seat == 1 then "left" else "right") .. "@normal@narrow_door"
+    -- The rear `narrow_door` pull is a sidestep in a tight gap (Yought: "he dodged out of the
+    -- way"); the rear doors have no other. The front doors' plain `door_open` (1.00 s) is used.
+    return "gameplay@vehicles@car@enter@standard@default@front_" .. (if spot.seat == 1 then "left" else "right") .. "@normal"
 end
 function M.seat_door(spot: Spot, open: boolean)
     if not spot.seat then return end
@@ -476,6 +531,8 @@ function M.seat_door(spot: Spot, open: boolean)
         call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, spot.seat, false, false)
     else
         call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, spot.seat, false)
+        vise.log(string.format("[reel] research: rear door %d asked to shut, open by %s", spot.seat,
+            tostring(call("VEHICLE::GET_VEHICLE_DOOR_ANGLE_RATIO", "h,i32->f32", spot.veh, spot.seat))))
     end
 end
 
@@ -487,7 +544,9 @@ function M.trunk_lid(spot: Spot, open: boolean, ped: string?, hand: boolean?)
         if ped then
             local right = stands(ped, spot.veh)
             local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", spot.veh)
-            if right and type(vh) == "number" then
+            if spot.aft and type(vh) == "number" then
+                call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, vh)
+            elseif right and type(vh) == "number" then
                 call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, vh + (if right > 0 then math.pi / 2 else -math.pi / 2))
             end
         end
@@ -525,7 +584,11 @@ function M.load_now(spot: Spot): boolean
         local cx, cy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", entity, true)
         if type(cx) == "number" and type(cy) == "number" then
             local dx, dy = cx - vx, cy - vy
-            spot.right = math.clamp(dx * fy - dy * fx, -0.35, 0.35)
+            if spot.deck then
+                spot.right = spot.right + math.clamp(dx * fy - dy * fx - spot.right, -0.3, 0.3)
+            else
+                spot.right = math.clamp(dx * fy - dy * fx, -0.35, 0.35)
+            end
             spot.ahead = spot.ahead + math.clamp(dx * fx + dy * fy - spot.ahead, -0.3, 0.3)
             -- and clear of the tailgate: it came to rest up on the gate's top edge (screenshot)
             local place = M.trunk_place(spot.veh)
@@ -680,7 +743,23 @@ function M.fasten(ped: string): string?
     local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 15.0, 0, 71)
     local why: string? = nil
     local touching: any = nil
-    if not ok or not valid(veh) then
+    -- What it stands on, by a ray straight down (vehicles only): a boat on a trailer drove off
+    -- from under the map icon (Yought, 2026-12-20), and the search above finds only the
+    -- player's own car. FIRST TRY.
+    local on_top = false
+    local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+        "v3,v3,i32,h,i32->i32", x, y, z + 0.3, x, y, z - 0.6, 2, h, 7)
+    if okr and type(ray) == "number" then
+        local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+        pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
+        local under = buffer.readstring(ent, 0, 16)
+        if buffer.readu32(hit, 0) ~= 0 and valid(under) and call("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", under) == true then
+            ok, veh, on_top = true, under, true
+        end
+    end
+    if on_top then
+        -- nothing more to ask
+    elseif not ok or not valid(veh) then
         why = "no vehicle found near it (" .. tostring(veh) .. ")"
     else
         -- "Touching" read false for a cooler at rest on a deck (in game 2026-12-20), so
@@ -715,7 +794,7 @@ function M.fasten(ped: string): string?
     -- A cooler standing on the ground against a car is not on it (it was fastened under a
     -- lowered tailgate, Yought's screenshot 2026-12-20): on a car it must sit up on something.
     local vmodel = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)   -- one value: call() gives back more
-    if dz < 0.2 and call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", vmodel) == true then
+    if not on_top and dz < 0.2 and call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", vmodel) == true then
         local said = string.format("it stands on the ground beside a car (up %.2f)", dz)
         if said ~= fasten_said then
             fasten_said = said
@@ -802,7 +881,7 @@ local SLIDE_FOR = 0.3
 
 -- Starts the step to the standing spot beside the bed; false when there is none to take.
 function M.side_step(ped: string, spot: Spot): boolean
-    if not spot.side and not spot.seat then return false end
+    if (not spot.side and not spot.seat) or spot.aft then return false end
     local right = stands(ped, spot.veh)
     local half = half_width(spot.veh)
     if not right or not half then return false end
@@ -913,10 +992,18 @@ function M.pick_up(ped: string): boolean
         end
         from_trunk.side = not at_end
         from_trunk.lower = at_end and not gate_down(from_trunk.veh)
+        if not place then
+            -- a deck with no tailgate: from behind it the player faces along the truck
+            local half = half_width(from_trunk.veh)
+            from_trunk.aft = right ~= nil and half ~= nil and math.abs(right) < half
+        end
         if from_trunk.side then M.side_step(ped, from_trunk) end
         vise.log("[reel] cooler out of a bed: " .. (if at_end then (if from_trunk.lower then "over the tailgate, lowered for it" else "over the lowered tailgate") else "over the side"))
     end
     if from_trunk then M.trunk_lid(from_trunk, true, ped, true) else M.unfasten() end
+    -- Picked up within the two seconds after a put-down, the swap took the cooler out of the
+    -- hand in mid lift and left a new one (and the map icon) on the ground (log, 2026-12-20).
+    resting = nil
     call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     if Guard.off("TASK::TASK_CARRIABLE") then return false end
