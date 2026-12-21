@@ -373,11 +373,8 @@ local function behind(ped: string): (Spot?, string?)
             end
         end
     end
-    if not veh then
-        -- the player's own car is also found without facing it (the put-down-behind-it load)
-        local ok, found = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", px, py, pz, LOAD_REACH, 0, 71)
-        if ok and valid(found) then veh = found end
-    end
+    -- VEHICLE::GET_CLOSEST_VEHICLE is NOT used: with no car of the player's own in the world
+    -- (a fresh launch, 2026-12-20) it faults inside the game and the game crashes soon after.
     if not veh then return nil, "no vehicle near the player" end
     if call("PED::IS_PED_ON_SPECIFIC_VEHICLE", "h,h->b", ped, veh) == true then return nil, nil end   -- a deck: see fasten
     local vx, vy, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", veh, true)
@@ -743,7 +740,8 @@ function M.fasten(ped: string): string?
     if load then return apply_load() end   -- a swapped-in cooler goes back into the vehicle
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", h, true)
     if type(x) ~= "number" then return nil end
-    local ok, veh = pcall(vise.native.call, "VEHICLE::GET_CLOSEST_VEHICLE", "v3,f32,u64,i32->h", x, y, z, 15.0, 0, 71)
+    -- No VEHICLE::GET_CLOSEST_VEHICLE here: it crashed the game on a fresh launch (see behind()).
+    local ok: boolean, veh: any = false, nil
     local why: string? = nil
     local touching: any = nil
     -- What it stands on, by a ray straight down (vehicles only): a boat on a trailer drove off
@@ -763,7 +761,7 @@ function M.fasten(ped: string): string?
     if on_top then
         -- nothing more to ask
     elseif not ok or not valid(veh) then
-        why = "no vehicle found near it (" .. tostring(veh) .. ")"
+        why = "no vehicle under it"
     else
         -- "Touching" read false for a cooler at rest on a deck (in game 2026-12-20), so
         -- this also counts: the player stands on that vehicle with the cooler at their feet.
