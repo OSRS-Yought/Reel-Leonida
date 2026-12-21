@@ -530,6 +530,22 @@ local function cooler_tick(dt: number)
         if run.stage == 0 then
             -- the step to the standing spot beside a bed comes first
             if run.t >= 0.3 then
+                local dc = CoolerProp.door_clip(run.spot)
+                if dc then
+                    -- the hand opens the rear door before the reach
+                    run.stage, run.t, run.door = -1, 0.0, dc
+                    pcall(vise.anim.play, p, dc, "door_open", { blend_in = 0.2, blend_out = 0.2, auto_request = true })
+                else
+                    run.stage, run.t = 1, 0.0
+                    pcall(vise.anim.play, p, run.dict, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
+                end
+            end
+        elseif run.stage == -1 then
+            if not run.swung and run.t >= CoolerProp.DOOR_SWING_AT then
+                run.swung = true
+                CoolerProp.seat_door(run.spot, true)
+            end
+            if run.t >= CoolerProp.DOOR_OPEN_FOR then
                 run.stage, run.t = 1, 0.0
                 pcall(vise.anim.play, p, run.dict, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
             end
@@ -571,7 +587,7 @@ local function cooler_tick(dt: number)
         local dict, enter, in_at, done = CoolerProp.stow_clip(trunk_spot)
         trunk_run = { spot = trunk_spot, t = 0.0, stage = 1, dict = dict, enter = enter, in_at = in_at, done = done }
         trunk_spot = nil
-        CoolerProp.trunk_lid(trunk_run.spot, true, p)
+        CoolerProp.trunk_lid(trunk_run.spot, true, p, true)
         if CoolerProp.side_step(p, trunk_run.spot) then
             trunk_run.stage = 0
         else

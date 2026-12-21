@@ -66,6 +66,7 @@ local ready = false                      -- the cooler has been marked carriable
 local style_for = 0.0
 local carried_for = 0.0
 local handing: number? = nil             -- seconds since the cooler was marked for a pick-up
+local door_first: { t: number, swung: boolean, dict: string }? = nil   -- the hand is opening a rear door before the lift
 local from_trunk: any? = nil             -- the trunk spot the cooler is being lifted out of
 local lid_shut: any? = nil               -- { spot, t }: the lid to shut a moment after the lift
 local lift_base = false                  -- the second clip of the bend has been started
@@ -459,14 +460,25 @@ end
 
 -- The storage lid (door 5 at whichever end it is: seen in game on a front trunk) opened or shut, and the
 -- player turned to face the way the vehicle faces.
-function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
-    if spot.seat then
-        if open then
-            call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, spot.seat, false, false)
-        else
-            call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, spot.seat, false)
-        end
+-- The hand on a rear door: the game's own door pull from getting into a car (clip `door_open`,
+-- 1.00 s; clip data read 2026-12-20, FIRST TRY). There is no clip for closing one from outside.
+M.DOOR_OPEN_FOR, M.DOOR_SWING_AT = 1.0, 0.45
+function M.door_clip(spot: Spot): string?
+    if not spot.seat then return nil end
+    return "gameplay@vehicles@car@enter@standard@default@rear_" .. (if spot.seat == 1 then "left" else "right") .. "@normal@narrow_door"
+end
+function M.seat_door(spot: Spot, open: boolean)
+    if not spot.seat then return end
+    if open then
+        call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, spot.seat, false, false)
+    else
+        call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, spot.seat, false)
     end
+end
+
+-- `hand`: a rear door is left for the hand to open (M.seat_door at M.DOOR_SWING_AT).
+function M.trunk_lid(spot: Spot, open: boolean, ped: string?, hand: boolean?)
+    if spot.seat and not (open and hand) then M.seat_door(spot, open) end
     if spot.side or spot.seat then
         -- over the side of a bed there is nothing to open; the player is turned square to the vehicle
         if ped then
@@ -822,7 +834,7 @@ end
 -- game's interaction slots off did not take it away).
 function M.pick_up(ped: string): boolean
     local h = entity
-    if not h or carried or not ready or handing then return false end
+    if not h or carried or not ready or handing or door_first then return false end
     -- in a trunk it stays fastened (and hidden) until the hand takes it; the lid opens first
     from_trunk = if load and load.hide ~= nil and fastened then load else nil
     if from_trunk and from_trunk.seat then
@@ -844,10 +856,18 @@ function M.pick_up(ped: string): boolean
         if from_trunk.side then M.side_step(ped, from_trunk) end
         vise.log("[reel] cooler out of a bed: " .. (if at_end then (if from_trunk.lower then "over the tailgate, lowered for it" else "over the lowered tailgate") else "over the side"))
     end
-    if from_trunk then M.trunk_lid(from_trunk, true, ped) else M.unfasten() end
+    if from_trunk then M.trunk_lid(from_trunk, true, ped, true) else M.unfasten() end
     call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,i32,b->", h, 0, true)
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     if Guard.off("TASK::TASK_CARRIABLE") then return false end
+    local dc = if from_trunk then M.door_clip(from_trunk) else nil
+    if dc then
+        -- the hand opens the rear door first; the lift starts when that is over (tick)
+        door_first = { t = 0.0, swung = false, dict = dc }
+        lift_base = false
+        Guard.try("anim.play", vise.anim.play, ped, dc, "door_open", { blend_in = 0.2, blend_out = 0.2, auto_request = true })
+        return true
+    end
     handing = 0.0
     lift_base = false
     -- face it, then bend down for it
@@ -918,7 +938,7 @@ function M.tick(dt: number, ped: string?): string?
             if ok and valid(h) and not dead[h] then
                 entity, asked, carried, ready, style_for = h, nil, false, false, 0.0
                 fastened = nil
-                handing, resting = nil, nil
+                handing, resting, door_first = nil, nil, nil
                 if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
                 -- A new cooler hangs where it was made until something touches it (seen in
                 -- game 2026-12-20, a hand's width above the ground): a push down wakes it.
@@ -973,6 +993,19 @@ function M.tick(dt: number, ped: string?): string?
             if ls.t <= 0 then
                 lid_shut = nil
                 M.trunk_lid(ls.spot, false, nil)
+            end
+        end
+        local df = door_first
+        if df then
+            df.t += dt
+            if not df.swung and df.t >= M.DOOR_SWING_AT then
+                df.swung = true
+                if from_trunk then M.seat_door(from_trunk, true) end
+            end
+            if df.t >= M.DOOR_OPEN_FOR then
+                door_first = nil
+                handing = 0.0
+                Guard.try("anim.play", vise.anim.play, ped, (lift()), LIFT_ENTER, { blend_in = 0.2, blend_out = 0.0, auto_request = true })
             end
         end
         local hd = handing
