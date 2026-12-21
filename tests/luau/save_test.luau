@@ -106,3 +106,18 @@ do
     back = Save.decode(Save.encode(s))
     check(back ~= nil and back.cooler.at.veh == nil, "no vehicle record when not in a vehicle")
 end
+
+-- fish lying in a vehicle's storage
+do
+    local st = Save.empty()
+    st.stowed = { { where = "0A0B,0xF872,0C0D", fish = fish("crf_permit_generic_m_00", 84) } }
+    table.insert(st.cooler.fish, fish("crf_cobia_generic_m_00", 300))
+    local txt = Save.encode(st)
+    check(string.find(txt, "\nV|0A0B,0xF872,0C0D|crf_permit_generic_m_00|84|g|", 1, true) ~= nil, "a stowed fish is a V line")
+    local got = Save.decode(txt)
+    check(got ~= nil and #got.cooler.fish == 1 and got.stowed ~= nil and #got.stowed == 1, "stowed fish are not cooler fish")
+    check(got.stowed[1].where == "0A0B,0xF872,0C0D" and got.stowed[1].fish.oz == 84, "a stowed fish comes back with its vehicle")
+    check(Save.encode(got) == txt, "encode is stable with stowed fish")
+    check(Save.decode(Save.encode(Save.empty())).stowed == nil, "no stowed fish: nothing")
+    check(select(2, Save.decode("RL|1\nC|12\nV|x|crf_permit_generic_m_00|oops\n")) == "bad_line 3", "a bad stowed fish is refused")
+end

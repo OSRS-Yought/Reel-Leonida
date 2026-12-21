@@ -11,6 +11,9 @@
 --                                the cooler's place in it (game/cooler_prop load_record; no "|" in it)
 --                                (no K line: the player has not had a cooler yet)
 --   F|species|oz|g|size class|lure|x|y|z|day|hour|unix     one fish (g = game, e = estimated)
+--   V|where|species|oz|...       one fish lying in a vehicle's storage: the F fields after `where`,
+--                                which names the vehicle and the fish there (the entry script's own
+--                                text; no "|" in it)
 --   M|4012                       the market's last day
 --   s|rusty_anchor/salt|3000     fish of a water sold to a buyer lately, x 1000
 --   m|salt|850                   (older saves: a whole-map multiplier; read and dropped)
@@ -62,13 +65,19 @@ function M.encode(state: any): string
         end
         table.insert(lines, line)
     end
-    for _, f in state.cooler.fish do
-        table.insert(lines, table.concat({
-            "F", clean(f.species), whole(f.oz), if f.source == "game" then "g" else "e",
+    local function fish_fields(f: any): string
+        return table.concat({
+            clean(f.species), whole(f.oz), if f.source == "game" then "g" else "e",
             clean(f.size_class), clean(f.lure),
             string.format("%.1f", f.x), string.format("%.1f", f.y), string.format("%.1f", f.z),
             whole(f.day), whole(f.hour), whole(f.unix),
-        }, "|"))
+        }, "|")
+    end
+    for _, f in state.cooler.fish do
+        table.insert(lines, "F|" .. fish_fields(f))
+    end
+    for _, s in state.stowed or {} do
+        table.insert(lines, "V|" .. clean(s.where) .. "|" .. fish_fields(s.fish))
     end
     table.insert(lines, "M|" .. whole(state.market.last_day))
     local sold_keys = {}
@@ -141,18 +150,24 @@ function M.decode(text: any): (any?, string?)
                     state.cooler.at = { x = x, y = y, z = z, heading = heading or 0,
                         veh = if f[6] == "V" and f[7] and f[7] ~= "" then f[7] else nil }
                 end
-            elseif kind == "F" then
-                local source = if f[4] == "g" then "game" elseif f[4] == "e" then "estimated" else nil
-                local oz, x, y, z = int(f[3]), num(f[7]), num(f[8]), num(f[9])
-                local day, hour, unix = int(f[10]), int(f[11]), int(f[12])
+            elseif kind == "F" or kind == "V" then
+                local o = if kind == "V" then 1 else 0   -- a V line has `where` before the fish
+                local source = if f[4 + o] == "g" then "game" elseif f[4 + o] == "e" then "estimated" else nil
+                local oz, x, y, z = int(f[3 + o]), num(f[7 + o]), num(f[8 + o]), num(f[9 + o])
+                local day, hour, unix = int(f[10 + o]), int(f[11 + o]), int(f[12 + o])
                 if source == nil or oz == nil or x == nil or y == nil or z == nil or day == nil or hour == nil
                     or unix == nil then
                     return nil, bad
                 end
-                local fish = Fish.new({ species = f[2], oz = oz, source = source, size_class = text_or_nil(f[5]),
-                    lure = text_or_nil(f[6]), x = x, y = y, z = z, day = day, hour = hour, unix = unix })
+                local fish = Fish.new({ species = f[2 + o], oz = oz, source = source, size_class = text_or_nil(f[5 + o]),
+                    lure = text_or_nil(f[6 + o]), x = x, y = y, z = z, day = day, hour = hour, unix = unix })
                 if fish == nil then return nil, bad end
-                table.insert(state.cooler.fish, fish)
+                if kind == "V" then
+                    state.stowed = state.stowed or {}
+                    table.insert(state.stowed, { where = f[2], fish = fish })
+                else
+                    table.insert(state.cooler.fish, fish)
+                end
             elseif kind == "M" then
                 local day = int(f[2])
                 if day == nil then return nil, bad end
