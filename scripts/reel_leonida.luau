@@ -848,6 +848,19 @@ local function face_log()
     end
 end
 
+-- The cooler counts as brought along when it is in the hand, or stands (or rides in a vehicle)
+-- within this many metres (Yought, 2026-12-20: selling only counts fish you bring).
+local COOLER_WITH_YOU = 50.0
+local function cooler_with_you(): boolean
+    local at = cooler_at
+    if CoolerProp.state() == "carried" or type(at) ~= "table" or not ped then return true end
+    local cx, cy, cz = CoolerProp.pos()
+    if not (cx and cy and cz) then cx, cy, cz = at.x, at.y, at.z end   -- not in the world: its noted place
+    local px, py, pz = World.player_pos(ped)
+    if not (cx and cy and cz and px and py and pz) then return true end
+    return (cx - px) ^ 2 + (cy - py) ^ 2 + (cz - pz) ^ 2 <= COOLER_WITH_YOU ^ 2
+end
+
 local function sell_tick(dt: number)
     if not loaded then return end
     face_log()
@@ -856,6 +869,8 @@ local function sell_tick(dt: number)
         log("SELL FISH pressed at " .. point.id)
         if cooler:count() == 0 then
             log("nothing to sell")
+        elseif not cooler_with_you() then
+            log("nothing to sell: the cooler is not here")
         elseif not World.wallet_ready() then
             log("no sale: the wallet call is not available")
         else
@@ -876,17 +891,8 @@ local card_shown: { [string]: string } = {}
 -- stolen-goods buyers do; with nothing to sell there is no icon at all. Fish in a car's
 -- trunk will count too once the mod keeps track of them.
 local BUYER_STYLE, BUYER_SPRITE = 0x76743D16, 0x59DE5C6C   -- the game's fishing activity icon
-local COOLER_WITH_YOU = 50.0   -- metres: a set-down cooler further off is not "with you"
 local best_blip: number? = nil
 local best_id: string? = nil
-
-local function cooler_with_you(): boolean
-    if CoolerProp.state() ~= "down" or not ped then return true end
-    local cx, cy, cz = CoolerProp.pos()
-    local px, py, pz = World.player_pos(ped)
-    if not (cx and cy and cz and px and py and pz) then return true end
-    return (cx - px) ^ 2 + (cy - py) ^ 2 + (cz - pz) ^ 2 <= COOLER_WITH_YOU ^ 2
-end
 
 local function best_buyer_icon(catch: any)
     local best: any, best_total = nil, 0
