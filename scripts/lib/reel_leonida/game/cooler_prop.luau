@@ -262,7 +262,7 @@ local GATE_DOWN = 0.5   -- how far open (0..1) a tailgate counts as down
 -- Beside an open bed the cooler goes over the side (Yought, 2026-12-20). All guesses: how far
 -- from the centre line the player stands, how far along the bed from the tailgate hinge.
 local SIDE_MIN, SIDE_MAX, BED_LONG = 0.6, 2.4, 2.2
-local SIDE_IN_MIN, SIDE_IN_MAX, SIDE_RIGHT = 0.45, 1.3, 0.4
+local SIDE_IN_MIN, SIDE_IN_MAX, SIDE_RIGHT = 0.45, 1.3, 0.2
 
 -- Where the player stands in the vehicle's own frame: right, ahead.
 local function stands(ped: string, veh: string): (number?, number?)
@@ -454,16 +454,24 @@ function M.load_now(spot: Spot): boolean
         -- an open bed: on top of whatever is already lying there (Yought, 2026-12-20: it sat in
         -- the middle of the bed's clutter). A ray straight down on the spot; mask 19 = map,
         -- vehicles and objects as in earlier games (a guess), the carried cooler left out.
-        local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
-            "v3,v3,i32,h,i32->i32", x, y, vz + up + 1.2, x, y, vz + up - 0.3, 19, entity or NO_ONE, 7)
-        if okr and type(ray) == "number" then
-            local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
-            pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
-            local top = buffer.readf32(at, 8)
-            local did = buffer.readu32(hit, 0) ~= 0 and top == top and top > vz + up - 0.3 and top < vz + up + 1.2
-            vise.log(string.format("[reel] research: bed surface ray hit %s at height %.2f (spot was %.2f)", tostring(did), top - vz, up))
-            if did then up = top - vz + 0.02 end
+        -- Five rays, under the middle and the four corners of the cooler, and the highest hit
+        -- counts: on one ray it came to rest tilted on a wheel arch (Yought's screenshot).
+        local best: number? = nil
+        for _, o in { { 0.0, 0.0 }, { 0.22, 0.15 }, { -0.22, 0.15 }, { 0.22, -0.15 }, { -0.22, -0.15 } } do
+            local rx, ry = x + o[1] * fy + o[2] * fx, y - o[1] * fx + o[2] * fy
+            local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+                "v3,v3,i32,h,i32->i32", rx, ry, vz + up + 1.2, rx, ry, vz + up - 0.3, 19, entity or NO_ONE, 7)
+            if okr and type(ray) == "number" then
+                local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+                pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
+                local top = buffer.readf32(at, 8)
+                if buffer.readu32(hit, 0) ~= 0 and top == top and top > vz + up - 0.3 and top < vz + up + 1.2 and (not best or top > best) then
+                    best = top
+                end
+            end
         end
+        vise.log(string.format("[reel] research: bed surface, highest of 5 rays %s (spot was %.2f)", if best then string.format("%.2f", best - vz) else "none", up))
+        if best then up = best - vz + 0.02 end
         spot.up = up
     end
     -- for a lidded trunk the new cooler is made out of sight below the car, and only shows
