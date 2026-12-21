@@ -214,6 +214,9 @@ function Hand.give(self: any, ped: string, model: string, rod: boolean?, at: { n
                 self.fish, self.age = h, 0.0
                 out[self] = true
                 call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false)
+                -- FIRST TRY (2026-12-20): people nearby react to a fish taken out of the cooler
+                -- as to a theft; the game's "can be stolen" bit on a carried thing, cleared.
+                call("ENTITY::_SET_PORTABLE_ENTITY_STEALABLE", "h,b->", h, false)
                 for _, i in Carry.FLAGS do
                     call("ENTITY::_SET_ENTITY_CARRYING_FLAG", "h,u64,b->", h, Carry.flag_mask(i), true)
                 end
