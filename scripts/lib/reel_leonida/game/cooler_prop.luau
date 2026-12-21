@@ -533,7 +533,8 @@ function M.fasten(ped: string): string?
     local turn = ch - vh
     -- A cooler standing on the ground against a car is not on it (it was fastened under a
     -- lowered tailgate, Yought's screenshot 2026-12-20): on a car it must sit up on something.
-    if dz < 0.2 and call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) == true then
+    local vmodel = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)   -- one value: call() gives back more
+    if dz < 0.2 and call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", vmodel) == true then
         local said = string.format("it stands on the ground beside a car (up %.2f)", dz)
         if said ~= fasten_said then
             fasten_said = said
