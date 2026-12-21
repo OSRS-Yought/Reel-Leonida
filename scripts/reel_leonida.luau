@@ -1044,7 +1044,7 @@ end
 local function stow_research()
     if select(2, pcall(vise.input.just_pressed, "NUMPAD3")) ~= true then return end
     local models = { "0xF5AFAB9D3DC3D199" } -- vise-validate: model-hash
-    for model in Species.by_model do table.insert(models, (string.gsub(tostring(model), "^0X", "0x"))) end
+    for _, sp in Species.list do table.insert(models, sp.id) end
     local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.ped_row", table.concat(models, " "))
     log(string.format("research: ped_row asked for %d fish, sent %s", #models - 1, tostring(ok)))
 end
