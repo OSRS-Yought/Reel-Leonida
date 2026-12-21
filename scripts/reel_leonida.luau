@@ -242,14 +242,41 @@ end
 -- game's storage list does not show a fish (Yought, 2026-12-20). FIRST TRY.
 local take_prompt: number? = nil
 local take_entry: any? = nil
+local take_count = 0
 local take_wait = 0.0
+local function take_fish(p: string, te: any)
+    log("TAKE: " .. Fish.weight_text(te.rec) .. ", asked " .. tostring(te.h:take(p)))
+end
+-- Every fish lying in the same vehicle as `e`, the nearest fish first.
+local function fish_in_vehicle(e: any): { any }
+    local list = { e }
+    for _, o in out do
+        if o ~= e and o.veh == e.veh and o.h:state() == "ground" then table.insert(list, o) end
+    end
+    return list
+end
 local function take_tick(dt: number, free: boolean)
     local p = ped
     local tp, te = take_prompt, take_entry
     if tp and te and p and Ui.prompt_pressed(tp) then
-        log("TAKE pressed: " .. Fish.weight_text(te.rec) .. ", asked " .. tostring(te.h:take(p)))
         Ui.prompt_remove(tp)
         take_prompt, take_entry, take_wait = nil, nil, 2.0
+        local lying = fish_in_vehicle(te)
+        if #lying < 2 then return take_fish(p, te) end
+        -- several fish in one vehicle lie on one spot: a list, like the cooler's
+        local recs = {}
+        for i, e in lying do recs[i] = e.rec end
+        local rows = CoolerList.loose_rows(recs)
+        local opened = Ui.list_open(rows, function(row: number)
+            list_mode = nil
+            local e, pp = lying[row], ped
+            if e and pp and e.h:state() == "ground" then take_fish(pp, e) end
+        end, function()
+            list_mode = nil
+            log("fish list closed")
+        end)
+        if opened then list_mode = "loose" end
+        log(string.format("fish list in a vehicle: %d rows, open %s", #rows, tostring(opened)))
         return
     end
     take_wait -= dt
@@ -269,14 +296,16 @@ local function take_tick(dt: number, free: boolean)
             end
         end
     end
-    if near == take_entry then return end
+    local count = if near then #fish_in_vehicle(near) else 0
+    if near == take_entry and count == take_count then return end
     if take_prompt then Ui.prompt_remove(take_prompt) end
-    take_prompt, take_entry = nil, near
+    take_prompt, take_entry, take_count = nil, near, count
     local h = if near then near.h:entity() else nil
     if near and h then
         local sp = Species.by_model[near.rec.species]
-        take_prompt = Ui.prompt_on(h, "TAKE " .. string.upper(if sp then sp.name else "FISH"))
-        log("TAKE offered on a fish in a vehicle: " .. tostring(take_prompt))
+        local text = if count > 1 then CoolerList.loose_title(count) else "TAKE " .. string.upper(if sp then sp.name else "FISH")
+        take_prompt = Ui.prompt_on(h, text)
+        log(text .. " offered on a fish in a vehicle: " .. tostring(take_prompt))
     end
 end
 

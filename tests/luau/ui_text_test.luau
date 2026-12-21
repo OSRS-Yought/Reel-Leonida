@@ -56,3 +56,13 @@ rows = CoolerList.rows(filled(12), even, day, 3)
 check(rows[2].index == 1, "the page after the last is the first")
 rows = CoolerList.rows(filled(9), even, day)
 check(#rows == 10 and rows[10].kind == "fish", "nine fish fit one page")
+
+-- Fish lying loose in a vehicle: one row each, name and weight, no price (the game's own
+-- storage list has no row for a fish). The game's list takes 12 rows.
+local loose = CoolerList.loose_rows({ fish(257), fish(84) })
+check(#loose == 2 and loose[1].kind == "fish" and loose[1].index == 1 and loose[2].index == 2, "one row a fish")
+check(loose[1].text == "Permit · 16 lb 1 oz" and loose[2].text == "Permit · 5 lb 4 oz", "name and weight: " .. loose[2].text)
+local many = {}
+for _ = 1, 15 do table.insert(many, fish(84)) end
+check(#CoolerList.loose_rows(many) == 12, "never more rows than the game's list takes")
+check(CoolerList.loose_title(3) == "FISH (3)", "the line that opens it counts the fish")

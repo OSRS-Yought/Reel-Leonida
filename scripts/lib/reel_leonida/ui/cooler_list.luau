@@ -67,4 +67,20 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
     return rows
 end
 
+-- Fish lying loose in a vehicle (stowed through the game's own trunk storage, whose list
+-- shows no row for a fish): name and weight. Picking one takes it in the hand.
+M.LOOSE_MAX = 12   -- the game's list takes 12 rows
+
+function M.loose_title(count: number): string
+    return string.format("FISH (%d)", count)
+end
+
+function M.loose_rows(fish: { any }): { Row }
+    local rows: { Row } = {}
+    for i = 1, math.min(#fish, M.LOOSE_MAX) do
+        table.insert(rows, { text = string.format("%s · %s", name_of(fish[i]), Fish.weight_text(fish[i])), kind = "fish", index = i })
+    end
+    return rows
+end
+
 return M
