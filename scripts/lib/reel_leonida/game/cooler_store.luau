@@ -82,7 +82,7 @@ end
 
 -- Starts storing `fish`, which `ped` is carrying, in `cooler`. False when the cooler is out
 -- of reach or cannot be read, or a store is already running.
-function M.begin(ped: string, cooler: string, fish: string): boolean
+function M.begin(ped: string, cooler: string, fish: string, stay: boolean?): boolean
     if run or not (valid(ped) and valid(cooler) and valid(fish)) then return false end
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     local bx, by = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", cooler, true)
@@ -95,7 +95,7 @@ function M.begin(ped: string, cooler: string, fish: string): boolean
     -- they can stand on, so a cooler that shows them another side is turned to them.
     local dx, dy = (px - bx) * -1, (py - by) * -1
     local dn = math.sqrt(dx * dx + dy * dy)
-    if dn > 0.3 then
+    if dn > 0.3 and not stay then
         dx, dy = dx / dn, dy / dn
         local fn = math.sqrt(fx * fx + fy * fy)
         if fn < 1e-6 or (fx * dx + fy * dy) / fn < FACING then
@@ -104,11 +104,19 @@ function M.begin(ped: string, cooler: string, fish: string): boolean
         end
     end
     local sx, sy, heading = M.spot(bx, by, fx, fy)
+    if stay then
+        -- A cooler in a vehicle: no walk to its standing spot (that spot can be inside a truck
+        -- bed, and the settle put the character there; Yought, 2026-12-20). The reach is played
+        -- from where the player stands, facing the cooler.
+        sx, sy, heading = px, py, math.atan2(-(bx - px), by - py)
+    end
     if not rod_entity(ped) then
         call("WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->", ped, ROD, true, 0, false, false, 4)
     end
-    call("TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
-        ped, sx, sy, pz, 1.0, NO_ONE, "0x0000000000000000", 786603, -1.0)
+    if not stay then
+        call("TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
+            ped, sx, sy, pz, 1.0, NO_ONE, "0x0000000000000000", 786603, -1.0)
+    end
     run = { ped = ped, cooler = cooler, fish = fish, x = sx, y = sy, z = pz, heading = heading,
         lx = px, ly = py, still = 0.0, t = 0.0, playing = false, gone = false }
     return true

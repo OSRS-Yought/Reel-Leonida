@@ -180,7 +180,7 @@ give_hand = function(entry: any, from_cooler: boolean?)
     -- Out of the cooler: the character walks up and reaches in (game/cooler_take), and
     -- the fish, made unseen at the cooler, goes to the hand when the hand is in there.
     local box = CoolerProp.entity()
-    if from_cooler and p and s and box and not CoolerStore.busy() and CoolerTake.begin(p, box) then
+    if from_cooler and p and s and box and not CoolerStore.busy() and CoolerTake.begin(p, box, CoolerProp.loaded()) then
         local bx, by, bz = CoolerProp.pos()
         if bx and by and bz and entry.h:give(p, s.id, rod_out, { bx, by, bz + 0.3 }) then
             taking_entry = entry
@@ -204,7 +204,7 @@ local function store_by_hand()
     local entry = fish_to_store()
     if CoolerStore.busy() or not entry then return end
     local p, box, e = ped, CoolerProp.entity(), entry.h:entity()
-    if p and box and e and CoolerStore.begin(p, box, e) then
+    if p and box and e and CoolerStore.begin(p, box, e, CoolerProp.loaded()) then
         storing_entry = entry
         log("storing: walking to the cooler")
         return
