@@ -177,7 +177,7 @@ HostGame g_game;
 fishcarry::Carry g_carry{g_game};
 fishcarry::Pose g_pose;
 vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{}, g_pose_set{}, g_pose_reset{}, g_kinds{};
-vise_handle_t g_resolve{};
+vise_handle_t g_resolve{}, g_ped_row{};
 
 // Runs on whichever game thread asks, outside VISE's fault guard: keep it this small.
 bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt)
@@ -327,6 +327,142 @@ void VISE_CALL on_resolve(void*, vise_str_view_t, vise_str_view_t payload)
     g_game.emit(fishcarry::kEventResolved, json);
 }
 
+// RESEARCH (ped_row). The game's ped table (metapeds) has, per model, a 384-byte entry with
+// the model key at +0 and again at +16, and at +200 a value that is the same on every
+// huntable animal and zero on every fish. An animal with it gets a row in a trunk's storage
+// list; a fish does not. Payload: "0x<an animal's model> 0x<fish model> ...". Looks through
+// the game's writable memory for entries of that shape, and gives each named fish the
+// animal's value. What it changed is put back when the plugin stops. Runs on the script tick
+// and takes a few seconds, once.
+constexpr std::size_t kRowKeyAgain = 16, kRowValue = 200;
+struct RowWrite { uint64_t address; };
+RowWrite g_row_writes[512];
+std::size_t g_row_written = 0;
+
+void VISE_CALL on_ped_row(void*, vise_str_view_t, vise_str_view_t payload)
+{
+#ifdef _WIN32
+    static uint64_t keys[80];
+    std::size_t count = 0;
+    if (payload.data && payload.len <= 4096)
+        count = fishcarry::parse_hex({payload.data, payload.len}, keys, 80);
+    if (count < 2) {
+        g_game.log(true, "fish-carry: ped_row needs \"0x<animal model> 0x<fish model> ...\"");
+        return;
+    }
+    static uint8_t filter[65536];
+    std::memset(filter, 0, sizeof filter);
+    for (std::size_t i = 0; i < count; ++i)
+        filter[keys[i] & 0xFFFF] = 1;
+    static uint64_t hits[2048];
+    static uint8_t hit_key[2048];
+    std::size_t found = 0, raw = 0;
+    unsigned long long scanned = 0;
+    static uint8_t chunk[1 << 20];
+    MEMORY_BASIC_INFORMATION mbi{};
+    uint64_t at = 0x10000;
+    const uint64_t self_lo = reinterpret_cast<uint64_t>(&chunk[0]);
+    while (at < 0x00007FFFFFFF0000ull &&
+           ::VirtualQuery(reinterpret_cast<LPCVOID>(at), &mbi, sizeof mbi) == sizeof mbi) {
+        const uint64_t lo = reinterpret_cast<uint64_t>(mbi.BaseAddress);
+        const uint64_t hi = lo + mbi.RegionSize;
+        if (mbi.State == MEM_COMMIT && mbi.Protect == PAGE_READWRITE &&
+            (mbi.Type == MEM_PRIVATE || mbi.Type == MEM_MAPPED) &&
+            !(self_lo >= lo && self_lo < hi)) {
+            for (uint64_t pos = lo; pos < hi; pos += sizeof chunk) {
+                const std::size_t want = static_cast<std::size_t>(
+                    hi - pos < sizeof chunk ? hi - pos : sizeof chunk);
+                if (!read_game(pos, chunk, want))
+                    continue;
+                scanned += want;
+                for (std::size_t o = 0; o + 8 <= want; o += 8) {
+                    uint64_t v;
+                    std::memcpy(&v, chunk + o, 8);
+                    if (!filter[v & 0xFFFF])
+                        continue;
+                    for (std::size_t k = 0; k < count; ++k) {
+                        if (keys[k] != v)
+                            continue;
+                        ++raw;
+                        uint64_t again = 0;
+                        if (read_game(pos + o + kRowKeyAgain, &again, 8) && again == v &&
+                            found < 2048) {
+                            hits[found] = pos + o;
+                            hit_key[found] = static_cast<uint8_t>(k);
+                            ++found;
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        at = hi;
+    }
+    // The animal's value: every entry of the animal must agree on one that is not zero.
+    uint32_t value = 0;
+    std::size_t animal = 0;
+    bool agree = true;
+    for (std::size_t i = 0; i < found; ++i) {
+        if (hit_key[i] != 0)
+            continue;
+        uint32_t v = 0;
+        if (!read_game(hits[i] + kRowValue, &v, 4))
+            continue;
+        ++animal;
+        if (value == 0) value = v;
+        else if (v != value) agree = false;
+    }
+    char line[256];
+    std::snprintf(line, sizeof line,
+                  "fish-carry: ped_row looked through %llu MB: %u key sightings, %u entries, "
+                  "%u of the animal, its value 0x%08X%s",
+                  scanned >> 20, static_cast<unsigned>(raw), static_cast<unsigned>(found),
+                  static_cast<unsigned>(animal), static_cast<unsigned>(value),
+                  agree ? "" : " (entries disagree)");
+    g_game.log(false, line);
+    for (std::size_t i = 0; i < found && i < 6; ++i) {
+        uint32_t v = 0;
+        read_game(hits[i] + kRowValue, &v, 4);
+        std::snprintf(line, sizeof line, "fish-carry: ped_row entry at 0x%llX key #%u value 0x%08X",
+                      static_cast<unsigned long long>(hits[i]), static_cast<unsigned>(hit_key[i]),
+                      static_cast<unsigned>(v));
+        g_game.log(false, line);
+    }
+    if (animal == 0 || value == 0 || !agree) {
+        g_game.log(true, "fish-carry: ped_row changed nothing (no clear animal entry)");
+        return;
+    }
+    unsigned wrote = 0, already = 0, other = 0;
+    for (std::size_t i = 0; i < found; ++i) {
+        if (hit_key[i] == 0)
+            continue;
+        uint32_t v = 0;
+        if (!read_game(hits[i] + kRowValue, &v, 4))
+            continue;
+        if (v == value) { ++already; continue; }
+        if (v != 0) { ++other; continue; }
+        if (g_row_written < 512 && write_game(hits[i] + kRowValue, &value, 4)) {
+            g_row_writes[g_row_written++] = {hits[i] + kRowValue};
+            ++wrote;
+        }
+    }
+    std::snprintf(line, sizeof line,
+                  "fish-carry: ped_row gave %u fish entries the value, %u had it, %u had another",
+                  wrote, already, other);
+    g_game.log(false, line);
+#else
+    (void)payload;
+#endif
+}
+
+void ped_row_reset() noexcept
+{
+    const uint32_t zero = 0;
+    for (std::size_t i = 0; i < g_row_written; ++i)
+        write_game(g_row_writes[i].address, &zero, 4);
+    g_row_written = 0;
+}
+
 bool host_usable(const vise_host_api_v1* host) noexcept
 {
     const std::size_t needed =
@@ -339,6 +475,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_ped_row)) host->unsubscribe_event(host->ctx, g_ped_row);
     if (vise_handle_valid(g_resolve)) host->unsubscribe_event(host->ctx, g_resolve);
     if (vise_handle_valid(g_kinds)) host->unsubscribe_event(host->ctx, g_kinds);
     if (vise_handle_valid(g_pose_reset)) host->unsubscribe_event(host->ctx, g_pose_reset);
@@ -347,7 +484,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     if (vise_handle_valid(g_clear)) host->unsubscribe_event(host->ctx, g_clear);
     if (vise_handle_valid(g_set)) host->unsubscribe_event(host->ctx, g_set);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
-    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = {};
+    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = {};
 }
 
 } // namespace
@@ -389,6 +526,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view(fishcarry::kEventResolve), &on_resolve,
                                        nullptr, &g_resolve);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.ped_row"),
+                                       &on_ped_row, nullptr, &g_ped_row);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
@@ -409,6 +549,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
         unsubscribe_all(host);
     // Put the carry data back the way the game loaded it (needs the host for the build check).
     g_pose.reset(g_game);
+    ped_row_reset();
     g_game.bind(nullptr); // nothing below reaches the host any more
     g_carry.clear_all();
 }

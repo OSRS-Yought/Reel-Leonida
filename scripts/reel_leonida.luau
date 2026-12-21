@@ -1037,18 +1037,16 @@ local function icon_sheet(): (string, string)
     return string.format("ICONS PAGE %d OF %d", icon_page, math.ceil(#ICONS / ICONS_PER_PAGE)), table.concat(parts)
 end
 
--- TEMPORARY (Num 3): each press gives the cooler one more group of a dead animal's
--- carrying flags, to find which makes a trunk offer to stow it. Remove when known.
-local STOW_STEPS = { { 1, 2, 3, 4 }, { 8, 9, 10 }, { 25 }, { 32 } }
-local stow_step = 0
+-- TEMPORARY research (Num 3): asks the fish-carry plugin (0.0.6) to give every fish the
+-- ped-table value that huntable animals have, so that a trunk's storage list gets a row for
+-- a fish (2026-12-20: the list has one for an iguana and none for a fish). The game stands
+-- still for a few seconds while the plugin looks through its memory.
 local function stow_research()
     if select(2, pcall(vise.input.just_pressed, "NUMPAD3")) ~= true then return end
-    stow_step = stow_step % #STOW_STEPS + 1
-    local masks = {}
-    for _, i in STOW_STEPS[stow_step] do table.insert(masks, Carry.flag_mask(i)) end
-    local ok = CoolerProp.research_flags(masks, true)
-    log(string.format("research: cooler flags step %d (%s) %s", stow_step, table.concat(STOW_STEPS[stow_step], " "), tostring(ok)))
-    pcall(vise.subtitle.show, string.format("Cooler flags: step %d of %d", stow_step, #STOW_STEPS), 4000)
+    local models = { "0xF5AFAB9D3DC3D199" } -- vise-validate: model-hash
+    for model in Species.by_model do table.insert(models, (string.gsub(tostring(model), "^0X", "0x"))) end
+    local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.ped_row", table.concat(models, " "))
+    log(string.format("research: ped_row asked for %d fish, sent %s", #models - 1, tostring(ok)))
 end
 
 local function card_tick(dt: number)
