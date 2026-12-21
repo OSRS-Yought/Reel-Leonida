@@ -1074,6 +1074,88 @@ constexpr uint32_t kCarcassAward = 0xE60B22ED;
 constexpr std::size_t kAwardRow = 0x70, kPoolRow = 0x48, kAwardEntry = 0x30, kLootRow = 0x28;
 using RecordLookupFn = void*(void* manager, uint32_t item);
 
+// Items a loot row may name. The row test (exe 0x140B48D50) asks, for a row of kind 0x0B,
+// fn 0x1406132B0(*(image+0x0A922F90), item, 0x10): an open-addressed table of 16-byte
+// entries {u32 key, u64 pointer to a flags byte} (u32 capacity at +0, i32 count at +4,
+// entries at +8, linear probing, key 0 = free), and passes the row only when the flags byte
+// has bit 0x10. Items made through VISE are not in it, so a fish's row gave nothing (read in
+// the log 2026-12-21: carcass items hold 0x96, the generic items 0x00, the fish items absent).
+constexpr uint64_t kItemFlagsRva = 0x0A922F90;
+struct FlagAdd {
+    uint64_t entry;
+    uint64_t count;
+};
+FlagAdd g_flag_adds[200];
+uint8_t g_flag_bytes[200];
+std::size_t g_flag_added = 0;
+
+bool flag_entry(uint64_t rows, uint32_t cap, uint32_t item, uint64_t* at, bool* there) noexcept
+{
+    uint32_t i = item & (cap - 1);
+    for (uint32_t step = 0; step < cap; ++step, i = (i + 1) & (cap - 1)) {
+        uint32_t key = 0;
+        if (!read_game(rows + i * 16ull, &key, 4))
+            return false;
+        if (key == item || key == 0) {
+            *at = rows + i * 16ull;
+            *there = key == item;
+            return true;
+        }
+    }
+    return false;
+}
+
+// 1 = added, 2 = was there already, 0 = could not
+int flag_add(uint64_t base, uint32_t item, uint32_t like) noexcept
+{
+    uint64_t obj = 0, rows = 0, at = 0, like_at = 0, like_flags = 0;
+    uint32_t cap = 0;
+    int32_t count = 0;
+    bool there = false;
+    uint8_t flags = 0;
+    if (item == 0 || !read_game(base + kItemFlagsRva, &obj, 8) || obj == 0 || !read_game(obj, &cap, 4) ||
+        !read_game(obj + 4, &count, 4) || !read_game(obj + 8, &rows, 8) || rows == 0 || cap < 16 ||
+        (cap & (cap - 1)) != 0 || count <= 0 || static_cast<uint32_t>(count) + 1 > cap / 4 * 3)
+        return 0;
+    if (!flag_entry(rows, cap, like, &like_at, &there) || !there || !read_game(like_at + 8, &like_flags, 8) ||
+        !read_game(like_flags, &flags, 1) || (flags & 0x10) == 0)
+        return 0;
+    if (!flag_entry(rows, cap, item, &at, &there))
+        return 0;
+    if (there)
+        return 2;
+    if (g_flag_added >= 200)
+        return 0;
+    g_flag_bytes[g_flag_added] = flags;
+    const uint64_t mine = reinterpret_cast<uint64_t>(&g_flag_bytes[g_flag_added]);
+    const int32_t more = count + 1;
+    // the pointer first, the key last: a reader sees a free entry or a whole one
+    if (!write_game(at + 8, &mine, 8) || !write_game(at, &item, 4))
+        return 0;
+    write_game(obj + 4, &more, 4);
+    g_flag_adds[g_flag_added++] = {at, obj + 4};
+    return 1;
+}
+
+void flag_reset() noexcept
+{
+    while (g_flag_added > 0) {
+        const FlagAdd& a = g_flag_adds[--g_flag_added];
+        const uint64_t mine = reinterpret_cast<uint64_t>(&g_flag_bytes[g_flag_added]);
+        uint64_t now = 0;
+        int32_t count = 0;
+        if (read_game(a.entry + 8, &now, 8) && now == mine) {
+            const uint64_t zero = 0;
+            write_game(a.entry, &zero, 4);
+            write_game(a.entry + 8, &zero, 8);
+            if (read_game(a.count, &count, 4) && count > 0) {
+                --count;
+                write_game(a.count, &count, 4);
+            }
+        }
+    }
+}
+
 struct Published {
     uint64_t at = 0;       // where the game keeps the pointer; the u16 count is at `at + 8`
     uint64_t was = 0;      // the game's own array
@@ -1326,7 +1408,7 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
         return false;
     };
     std::size_t pn = pools_n, en = entries_n, kn = keys_n, made = 0;
-    unsigned fish_done = 0, no_record = 0, no_room = 0, records_set = 0;
+    unsigned fish_done = 0, no_record = 0, no_room = 0, records_set = 0, flagged = 0;
     static uint32_t pool_keys[3 * 60];
     static uint32_t pool_items[3 * 60];
     void* record_manager = reinterpret_cast<void*>(records);
@@ -1379,6 +1461,8 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
                 write_game(infos[q] - 8 + 0x30, &fkey, 4);
                 ++records_set;
             }
+            if (flag_add(base, item, template_item) != 0)
+                ++flagged;
             // a pool of its own
             uint32_t pkey = item ^ 0x5EE1F15Bu;
             while (pkey == 0 || has_key(my_pools, pn, kPoolRow, pkey))
@@ -1449,8 +1533,8 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
     }
     std::snprintf(line, sizeof line,
                   "fish-carry: carcass: template item 0x%08X, loot map %d; %u of %u fish given a table, %u without items or key, "
-                  "%u no room; %u records set; pools %u -> %u, award entries %u -> %u, published %d",
-                  template_item, home, fish_done, static_cast<unsigned>(fish_n), no_record, no_room, records_set,
+                  "%u no room; %u records set, %u items flagged lootable; pools %u -> %u, award entries %u -> %u, published %d",
+                  template_item, home, fish_done, static_cast<unsigned>(fish_n), no_record, no_room, records_set, flagged,
                   pools_n, static_cast<unsigned>(pn), entries_n, static_cast<unsigned>(en), out);
     g_game.log(!out, line);
 #else
@@ -1460,6 +1544,7 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
 
 void carcass_reset() noexcept
 {
+    flag_reset();
     unpublish(g_pub_entries);
     unpublish(g_pub_keys);
     unpublish(g_pub_pools);
