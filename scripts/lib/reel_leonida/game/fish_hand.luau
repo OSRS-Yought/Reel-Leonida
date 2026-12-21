@@ -98,6 +98,7 @@ function M.research_carcass(ped: string, model: string): boolean
             function(h: string?, err: string?)
                 vise.log("[reel] research: carcass " .. (if h then "made" else "not made: " .. tostring(err)))
                 if h then carcass = { h = h, t = 0.3 } end
+                if h then pcall(vise.native.call, "ENTITY::_SET_PORTABLE_ENTITY_STEALABLE", "h,b->", h, false) end
             end)
     end))
 end

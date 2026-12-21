@@ -1116,6 +1116,9 @@ function M.tick(dt: number, ped: string?): string?
                 a.x, a.y, a.z, 3.0, key(), 0, mission)
             if ok and valid(h) and not dead[h] then
                 entity, asked, carried, ready, style_for = h, nil, false, false, 0.0
+                -- Not something that can be stolen: picking it up out of a vehicle has brought a
+                -- theft report (Yought, 2026-12-20). Argument shapes read from the game. FIRST TRY.
+                pcall(vise.native.call, "OBJECT::_SET_OBJECT_CAN_BE_STOLEN", "h,b->", h, false)
                 fastened = nil
                 handing, resting, door_first = nil, nil, nil
                 if a.heading then call("ENTITY::SET_ENTITY_HEADING", "h,f32->", h, a.heading) end
