@@ -57,7 +57,11 @@ local function valid(h: any): boolean
 end
 
 local function delete(h: string?)
-    if h and valid(h) then call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h)) end
+    if not (h and valid(h)) then return end
+    -- a fish that came back out of a trunk's storage belongs to the game's storage script,
+    -- which refuses a delete: take it back first
+    call("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", h, true, true)
+    call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(h))
 end
 
 -- What the player carries first (the game names one thing only), or nil.

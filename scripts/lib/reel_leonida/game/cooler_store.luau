@@ -169,6 +169,8 @@ function M.tick(dt: number): string?
     end
     if not r.gone and r.t >= FISH_GONE then
         r.gone = true
+        -- a fish out of a trunk's storage is the game's until it is taken back
+        call("ENTITY::SET_ENTITY_AS_MISSION_ENTITY", "h,b,b->", r.fish, true, true)
         call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(r.fish))
         return "stored"
     end
