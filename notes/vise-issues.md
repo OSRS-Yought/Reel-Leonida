@@ -1,52 +1,10 @@
 # VISE issues to post (checked against v0.9.5)
 
-Every entry was re-read in the VISE source at tag v0.9.5 (commit 5f08670) before it went in here, and none of them has an open or closed issue yet. Each one says which form to pick on GitHub, then gives the text for each box in the order the form asks for it.
-
-Environment line to paste in every bug form:
-
-```
-Windows, GTA VI 1.0.2.1 PC, VODKA 0.8.1 runner, VISE v0.9.5 (5f08670), Luau scripts
-```
+The half-handle pose.set lookup bug is already filed, so it's not in here anymore. Every entry was re-read in the VISE source at tag v0.9.5 (commit 5f08670) before it went in here, and none of them has an open or closed issue yet. Each one says which form to pick on GitHub, then gives the text for each box in the order the form asks for it.
 
 ---
 
-## Issue 1 of 5 (Bug Report)
-
-**Title**
-
-```
-[Bug]: vise.anim.pose.set can't find any ped from a script handle, it only ever passes the low half of the handle
-```
-
-**Component:** Core Runtime (core/)
-
-**What happened?**
-
-```
-I was trying to use vise.anim.pose.set to drive some bones on a ped for a fishing mod I'm working on, and no matter what I pass it, it comes back false, "not_found", for the player and for an animal ped, and it doesn't matter if I give it the low half or the high half of the handle as hex.
-
-I went digging and I think I found why, AnimPoseBridge::resolve_pose_state_thunk in core/src/core_dll.cpp calls the game's ped-from-handle function (RVA 0x0526E340) with {ped_id, 0}, so it only ever hands over 8 of the 16 bytes. On 1.0.2.1 both halves of a ped handle are non-zero, the low half is the same for every ped and the high half is the part that actually tells them apart (the player was lo 0x7d1e812e98333c04, hi 0x000200036b27118a, a fish ped was lo 0x7d1e812e98333c04, hi 0x000200716b27129f), so the lookup can never match a real handle.
-
-https://github.com/letilav0/VISE/blob/5f08670876891d680828b344b8e0f765ee5199f9/core/src/core_dll.cpp#L2782-L2799
-
-For now I got around it with a small native plugin that calls the same game function with the full 16-byte handle and hands the CPed address back to Luau, since pose.set takes a raw readable address as a fallback, and with that it works fine, but a plain Luau script has no way to get that address on its own, so I figured it was worth reporting.
-
-What I'd expect is for pose.set and pose.clear to take the 16-byte handle the h natives return (or both halves), so you can just pass PLAYER::PLAYER_PED_ID() straight in. Same thing applies to c_clear_ped, it builds the same {ped, 0} lookup.
-```
-
-**Steps to reproduce**
-
-```
-1. In a Luau script, get the player ped with vise.native.call("PLAYER::PLAYER_PED_ID", "->h").
-2. Call vise.anim.pose.set with the low half of that handle as a hex string (or the high half), any bone, any rotation.
-3. It returns false, "not_found" every time, for the player and for spawned animal peds.
-```
-
-**Relevant output or vise.log** (leave empty)
-
----
-
-## Issue 2 of 5 (Bug Report)
+## Issue 1 of 4 (Bug Report)
 
 **Title**
 
@@ -59,7 +17,7 @@ What I'd expect is for pose.set and pose.clear to take the 16-byte handle the h 
 **What happened?**
 
 ```
-Once I got pose.set to actually find a ped (see the other issue about the handle lookup), passing a bone by name like "skel_head" returns true and nothing moves at all, on the player and on an animal, so for a while I thought the whole thing just didn't work.
+Once I got pose.set to actually find a ped (see my other issue about the handle lookup), passing a bone by name like "skel_head" returns true and nothing moves at all, on the player and on an animal, so for a while I thought the whole thing just didn't work.
 
 From what I can tell reading the source, read_pose_bone in plugins/luau/src/plugin.cpp turns the name into its JOAAT hash, which matches what the docs say ("Bone is a lowercase JOAAT32 name ("skel_r_upperarm") or a u32 hash" in sdk/luau/vise.d.luau), but then AnimPoseManager::apply_to_frame in core/src/anim_pose.cpp uses that value directly as an index into the skeleton, records[bone.bone], and quietly skips it when bone.bone >= count. Nothing in between maps a hash to an index, so a name basically never lands on a real bone and you don't get any error back.
 
@@ -75,17 +33,23 @@ It'd be great if names got resolved to an index per skeleton like the docs say, 
 **Steps to reproduce**
 
 ```
-1. Get a ped pose.set can resolve (a raw CPed address works, see the handle lookup issue).
+1. Get a ped pose.set can resolve (a raw CPed address works, see my handle lookup issue).
 2. Call vise.anim.pose.set(ped, "skel_head", { rot = <any non-identity rotation>, additive = true }).
 3. It returns true and the head doesn't move.
 4. Call it again with the index from ENTITY::GET_ENTITY_BONE_INDEX_BY_NAME(ped, "skel_head") as a number, and the head moves.
+```
+
+**Environment**
+
+```
+Windows, GTA VI 1.0.2.1 PC, VODKA 0.8.1 runner, VISE v0.9.5 (5f08670), Luau scripts
 ```
 
 **Relevant output or vise.log** (leave empty)
 
 ---
 
-## Issue 3 of 5 (SDK / Feature Proposal)
+## Issue 2 of 4 (SDK / Feature Proposal)
 
 **Title**
 
@@ -115,7 +79,7 @@ Something like pose.set_many(ped, { [bone] = opts, ... }) that resolves the ped 
 
 ---
 
-## Issue 4 of 5 (Bug Report)
+## Issue 3 of 4 (Bug Report)
 
 **Title**
 
@@ -153,11 +117,17 @@ The C++ side agrees with buf too, plugins/vise-menu/src/natives.hpp says DELETE_
 3. Call vise.native.call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(handle)): the ped is deleted.
 ```
 
+**Environment**
+
+```
+Windows, GTA VI 1.0.2.1 PC, VODKA 0.8.1 runner, VISE v0.9.5 (5f08670), Luau scripts
+```
+
 **Relevant output or vise.log** (leave empty)
 
 ---
 
-## Issue 5 of 5 (Bug Report)
+## Issue 4 of 4 (Bug Report)
 
 **Title**
 
@@ -183,6 +153,12 @@ The _GET_TEXT_LABEL note right below it ("at most 255 bytes") might be out of da
 ```
 1. Set a label from Luau with VISE::_SET_TEXT_LABEL using words longer than 255 bytes (I used 436).
 2. Show that label in game, the full text shows, nothing is refused.
+```
+
+**Environment**
+
+```
+Windows, GTA VI 1.0.2.1 PC, VODKA 0.8.1 runner, VISE v0.9.5 (5f08670), Luau scripts
 ```
 
 **Relevant output or vise.log** (leave empty)
