@@ -742,6 +742,7 @@ TraceApi g_trace{};
 vise_handle_t g_trace_event{};
 vise_handle_t g_loot_like{};
 vise_handle_t g_carcass{};
+vise_handle_t g_grade{};
 
 bool trace_ready() noexcept
 {
@@ -1116,6 +1117,27 @@ void unpublish(Published& p) noexcept
     p = {};
 }
 
+// The loot row of each fish made by `carcass`, so the script can say which of the fish's
+// three items the next stow gives: event `grade`, payload "0x<fish model> 0x<1, 2 or 3>".
+struct Grade {
+    uint64_t model;
+    uint64_t row;
+    uint32_t items[3];
+};
+Grade g_grades[64];
+std::size_t g_grade_n = 0;
+
+void VISE_CALL on_grade(void*, vise_str_view_t, vise_str_view_t payload)
+{
+    uint64_t v[2]{};
+    if (!payload.data || payload.len > 64 || fishcarry::parse_hex({payload.data, payload.len}, v, 2) != 2 ||
+        v[1] < 1 || v[1] > 3)
+        return;
+    for (std::size_t i = 0; i < g_grade_n; ++i)
+        if (g_grades[i].model == v[0])
+            write_game(g_grades[i].row, &g_grades[i].items[v[1] - 1], 4);
+}
+
 void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
 {
 #ifdef _WIN32
@@ -1335,11 +1357,21 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
             ++no_room;
             continue;
         }
+        // One row and no condition (the animal's rows ask for a quality, which a fish does
+        // not have: with them the table gave nothing). The row's item is the fish's first
+        // one until the script names another with the `grade` event.
         uint8_t* rows = my_rows + f * 3 * kLootRow;
         std::memcpy(rows, leaf_rows, 3 * kLootRow);
+        const uint32_t no_condition = 0;
+        std::memcpy(rows + 0x10, &no_condition, 4);
+        if (g_grade_n < 64)
+            g_grades[g_grade_n++] = {model, reinterpret_cast<uint64_t>(rows),
+                                     {static_cast<uint32_t>(v[2 + f * 4]), static_cast<uint32_t>(v[3 + f * 4]),
+                                      static_cast<uint32_t>(v[4 + f * 4])}};
         for (int q = 0; q < 3; ++q) {
             const uint32_t item = static_cast<uint32_t>(v[2 + f * 4 + q]);
-            std::memcpy(rows + q * kLootRow, &item, 4);
+            if (q == 0)
+                std::memcpy(rows, &item, 4);
             // the record: this fish's model and loot key where the animal's are
             uint64_t was_model = 0;
             if (read_game(infos[q] - 8 + 0x28, &was_model, 8) && was_model == v[0]) {
@@ -1372,9 +1404,9 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
         std::memcpy(mine, leaf_slot, sizeof mine);
         std::memcpy(mine, &fkey, 4);
         const uint64_t rows_at = reinterpret_cast<uint64_t>(rows);
-        const uint16_t three[2] = {3, 3};
+        const uint16_t one[2] = {1, 1};
         std::memcpy(mine + 0x10, &rows_at, 8);
-        std::memcpy(mine + 0x18, three, 4);
+        std::memcpy(mine + 0x18, one, 4);
         const uint64_t group = control - ((control - map.groups) % kLootGroup);
         const uint64_t at = group + 0x10 + (control - group) * kLootSlot;
         uint8_t was = 0;
@@ -1431,6 +1463,7 @@ void carcass_reset() noexcept
     unpublish(g_pub_entries);
     unpublish(g_pub_keys);
     unpublish(g_pub_pools);
+    g_grade_n = 0;
 }
 
 void loot_like_reset() noexcept
@@ -1461,6 +1494,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_grade)) host->unsubscribe_event(host->ctx, g_grade);
     if (vise_handle_valid(g_carcass)) host->unsubscribe_event(host->ctx, g_carcass);
     if (vise_handle_valid(g_loot_like)) host->unsubscribe_event(host->ctx, g_loot_like);
     if (vise_handle_valid(g_trace_event)) host->unsubscribe_event(host->ctx, g_trace_event);
@@ -1477,6 +1511,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = g_ui_row = g_trace_event = {};
     g_loot_like = {};
     g_carcass = {};
+    g_grade = {};
 }
 
 } // namespace
@@ -1533,6 +1568,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.carcass"), &on_carcass,
                                        nullptr, &g_carcass);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.grade"), &on_grade, nullptr,
+                                       &g_grade);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
