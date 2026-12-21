@@ -243,8 +243,17 @@ end
 local take_prompt: number? = nil
 local take_entry: any? = nil
 local take_count = 0
+local take_at: { number }? = nil   -- where the line stands when the fish is out of reach, and the player's place then
+local TAKE_NEAR, TAKE_REACH = 2.0, 5.0
 local take_wait = 0.0
 local function take_fish(p: string, te: any)
+    -- FIRST TRY (2026-12-20): three thefts were reported right after the mod picked something
+    -- up out of a vehicle. The game keeps a "can be stolen" bit on things that can be carried
+    -- (handler at image+0x03C15CD0: entity, bool); cleared here before the pick-up.
+    local fh = te.h:entity()
+    if fh then
+        log("fish marked not stealable: " .. tostring(pcall(vise.native.call, "ENTITY::_SET_PORTABLE_ENTITY_STEALABLE", "h,b->", fh, false)))
+    end
     log("TAKE: " .. Fish.weight_text(te.rec) .. ", asked " .. tostring(te.h:take(p)))
 end
 -- Every fish lying in the same vehicle as `e`, the nearest fish first.
@@ -260,7 +269,7 @@ local function take_tick(dt: number, free: boolean)
     local tp, te = take_prompt, take_entry
     if tp and te and p and Ui.prompt_pressed(tp) then
         Ui.prompt_remove(tp)
-        take_prompt, take_entry, take_wait = nil, nil, 2.0
+        take_prompt, take_entry, take_wait, take_at = nil, nil, 2.0, nil
         local lying = fish_in_vehicle(te)
         if #lying < 2 then return take_fish(p, te) end
         -- several fish in one vehicle lie on one spot: a list, like the cooler's
@@ -283,29 +292,46 @@ local function take_tick(dt: number, free: boolean)
     if take_wait > 0 then return end
     take_wait = 0.3
     local near: any? = nil
+    local at: { number }? = nil
     if p and free then
         local px, py, pz = World.player_pos(p)
-        local best = 2.5 ^ 2
+        local best = TAKE_REACH ^ 2
         for _, e in out do
             if e.veh and e.h:state() == "ground" then
                 local fx, fy, fz = e.h:pos()
                 if fx and fy and fz and px and py and pz then
                     local d2 = (fx - px) ^ 2 + (fy - py) ^ 2 + (fz - pz) ^ 2
-                    if d2 < best then near, best = e, d2 end
+                    if d2 < best then
+                        near, best = e, d2
+                        -- The game lays a stowed fish at the front of a bed, out of reach from
+                        -- the tailgate (Yought, 2026-12-20: "i don't see it to take out"). From
+                        -- further than TAKE_NEAR the line stands a metre from the player,
+                        -- towards the fish.
+                        local d = math.sqrt(d2)
+                        if d > TAKE_NEAR then
+                            at = { px + (fx - px) / d, py + (fy - py) / d, fz, px, py }
+                        else
+                            at = nil
+                        end
+                    end
                 end
             end
         end
     end
     local count = if near then #fish_in_vehicle(near) else 0
-    if near == take_entry and count == take_count then return end
+    local spot = take_at
+    local moved = (at == nil) ~= (spot == nil)
+        or (at ~= nil and spot ~= nil and (at[4] - spot[4]) ^ 2 + (at[5] - spot[5]) ^ 2 > 0.6 ^ 2)
+    if near == take_entry and count == take_count and not moved then return end
     if take_prompt then Ui.prompt_remove(take_prompt) end
-    take_prompt, take_entry, take_count = nil, near, count
+    local fresh = near ~= take_entry or count ~= take_count
+    take_prompt, take_entry, take_count, take_at = nil, near, count, at
     local h = if near then near.h:entity() else nil
     if near and h then
         local sp = Species.by_model[near.rec.species]
         local text = if count > 1 then CoolerList.loose_title(count) else "TAKE " .. string.upper(if sp then sp.name else "FISH")
-        take_prompt = Ui.prompt_on(h, text)
-        log(text .. " offered on a fish in a vehicle: " .. tostring(take_prompt))
+        take_prompt = if at then Ui.prompt_at(at[1], at[2], at[3], text) else Ui.prompt_on(h, text)
+        if fresh then log(text .. " offered on a fish in a vehicle" .. (if at then " (from a distance): " else ": ") .. tostring(take_prompt)) end
     end
 end
 
