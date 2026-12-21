@@ -1037,16 +1037,17 @@ local function icon_sheet(): (string, string)
     return string.format("ICONS PAGE %d OF %d", icon_page, math.ceil(#ICONS / ICONS_PER_PAGE)), table.concat(parts)
 end
 
--- TEMPORARY research (Num 3): asks the fish-carry plugin (0.0.6) to give every fish the
+-- TEMPORARY research (Num 3): asks the fish-carry plugin (0.0.7) to give every fish the
 -- ped-table value that huntable animals have, so that a trunk's storage list gets a row for
 -- a fish (2026-12-20: the list has one for an iguana and none for a fish). The game stands
 -- still for a few seconds while the plugin looks through its memory.
 local function stow_research()
     if select(2, pcall(vise.input.just_pressed, "NUMPAD3")) ~= true then return end
-    local models = { "0xF5AFAB9D3DC3D199" } -- vise-validate: model-hash
+    -- the iguana, the huntable-animal value, and a value the iguana and every fish share
+    local models = { "0xF5AFAB9D3DC3D199", "0x087D1FC0", "0x3ADB3357" } -- vise-validate: model-hash
     for _, sp in Species.list do table.insert(models, sp.id) end
     local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.ped_row", table.concat(models, " "))
-    log(string.format("research: ped_row asked for %d fish, sent %s", #models - 1, tostring(ok)))
+    log(string.format("research: ped_row asked for %d fish, sent %s", #models - 3, tostring(ok)))
 end
 
 local function card_tick(dt: number)

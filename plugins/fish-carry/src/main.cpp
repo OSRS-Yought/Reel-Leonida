@@ -327,14 +327,16 @@ void VISE_CALL on_resolve(void*, vise_str_view_t, vise_str_view_t payload)
     g_game.emit(fishcarry::kEventResolved, json);
 }
 
-// RESEARCH (ped_row). The game's ped table (metapeds) has, per model, a 384-byte entry with
-// the model key at +0 and again at +16, and at +200 a value that is the same on every
-// huntable animal and zero on every fish. An animal with it gets a row in a trunk's storage
-// list; a fish does not. Payload: "0x<an animal's model> 0x<fish model> ...". Looks through
-// the game's writable memory for entries of that shape, and gives each named fish the
-// animal's value. What it changed is put back when the plugin stops. Runs on the script tick
-// and takes a few seconds, once.
-constexpr std::size_t kRowKeyAgain = 16, kRowValue = 200;
+// RESEARCH (ped_row). The game's ped table (metapeds) gives every huntable animal one value
+// that every fish has as zero; an animal with it gets a row in a trunk's storage list, a
+// fish does not. In the file the value sits 200 bytes after the model key; in memory the
+// table has another shape (2026-12-20: no entry of the file's shape in 22 GB). So the shape
+// is read from the animal: payload "0x<animal model> 0x<value> 0x<mark> 0x<fish model> ...",
+// where <mark> is a second value that the animal and every fish share in the file. Wherever
+// the animal's key is followed (or preceded) by both the value and the mark, those two
+// distances describe an entry; a fish key with the mark at the same distance and zero where
+// the value goes is given the value. What it changed is put back when the plugin stops.
+// Runs on the script tick and takes a few seconds.
 struct RowWrite { uint64_t address; };
 RowWrite g_row_writes[512];
 std::size_t g_row_written = 0;
@@ -342,21 +344,27 @@ std::size_t g_row_written = 0;
 void VISE_CALL on_ped_row(void*, vise_str_view_t, vise_str_view_t payload)
 {
 #ifdef _WIN32
-    static uint64_t keys[80];
-    std::size_t count = 0;
+    static uint64_t args[84];
+    std::size_t given = 0;
     if (payload.data && payload.len <= 4096)
-        count = fishcarry::parse_hex({payload.data, payload.len}, keys, 80);
-    if (count < 2) {
-        g_game.log(true, "fish-carry: ped_row needs \"0x<animal model> 0x<fish model> ...\"");
+        given = fishcarry::parse_hex({payload.data, payload.len}, args, 84);
+    if (given < 4 || args[1] == 0 || args[1] > 0xFFFFFFFFull || args[2] > 0xFFFFFFFFull) {
+        g_game.log(true, "fish-carry: ped_row needs \"0x<animal> 0x<value> 0x<mark> 0x<fish> ...\"");
         return;
     }
+    const uint32_t value = static_cast<uint32_t>(args[1]), mark = static_cast<uint32_t>(args[2]);
+    // keys[0] = the animal, the rest fish
+    static uint64_t keys[84];
+    std::size_t count = 0;
+    keys[count++] = args[0];
+    for (std::size_t i = 3; i < given; ++i) keys[count++] = args[i];
     static uint8_t filter[65536];
     std::memset(filter, 0, sizeof filter);
     for (std::size_t i = 0; i < count; ++i)
         filter[keys[i] & 0xFFFF] = 1;
-    static uint64_t hits[2048];
-    static uint8_t hit_key[2048];
-    std::size_t found = 0, raw = 0;
+    static uint64_t hits[4096];
+    static uint8_t hit_key[4096];
+    std::size_t found = 0;
     unsigned long long scanned = 0;
     static uint8_t chunk[1 << 20];
     MEMORY_BASIC_INFORMATION mbi{};
@@ -383,10 +391,7 @@ void VISE_CALL on_ped_row(void*, vise_str_view_t, vise_str_view_t payload)
                     for (std::size_t k = 0; k < count; ++k) {
                         if (keys[k] != v)
                             continue;
-                        ++raw;
-                        uint64_t again = 0;
-                        if (read_game(pos + o + kRowKeyAgain, &again, 8) && again == v &&
-                            found < 2048) {
+                        if (found < 4096) {
                             hits[found] = pos + o;
                             hit_key[found] = static_cast<uint8_t>(k);
                             ++found;
@@ -398,58 +403,80 @@ void VISE_CALL on_ped_row(void*, vise_str_view_t, vise_str_view_t payload)
         }
         at = hi;
     }
-    // The animal's value: every entry of the animal must agree on one that is not zero.
-    uint32_t value = 0;
-    std::size_t animal = 0;
-    bool agree = true;
+    // The shapes: around each sighting of the animal, where the value and the mark are.
+    constexpr int kBefore = 512, kAfter = 1536, kWindow = kBefore + kAfter;
+    struct Shape { int value_at, mark_at; unsigned seen; };
+    Shape shapes[8]{};
+    std::size_t shape_count = 0;
+    unsigned animal = 0;
+    char line[320];
+    static uint8_t window[kWindow];
     for (std::size_t i = 0; i < found; ++i) {
         if (hit_key[i] != 0)
             continue;
-        uint32_t v = 0;
-        if (!read_game(hits[i] + kRowValue, &v, 4))
-            continue;
         ++animal;
-        if (value == 0) value = v;
-        else if (v != value) agree = false;
+        if (!read_game(hits[i] - kBefore, window, kWindow))
+            continue;
+        int value_at[4], mark_at[4];
+        unsigned values = 0, marks = 0;
+        for (int o = 0; o + 4 <= kWindow; o += 4) {
+            uint32_t v;
+            std::memcpy(&v, window + o, 4);
+            if (v == value && values < 4) value_at[values++] = o - kBefore;
+            if (v == mark && marks < 4) mark_at[marks++] = o - kBefore;
+        }
+        if (animal <= 16) {
+            std::snprintf(line, sizeof line,
+                          "fish-carry: ped_row animal at 0x%llX: value at %d %d (%u), mark at %d %d (%u)",
+                          static_cast<unsigned long long>(hits[i]), values > 0 ? value_at[0] : 0,
+                          values > 1 ? value_at[1] : 0, values, marks > 0 ? mark_at[0] : 0,
+                          marks > 1 ? mark_at[1] : 0, marks);
+            g_game.log(false, line);
+        }
+        if (values == 0 || marks == 0)
+            continue;
+        std::size_t s = 0;
+        for (; s < shape_count; ++s)
+            if (shapes[s].value_at == value_at[0] && shapes[s].mark_at == mark_at[0])
+                break;
+        if (s == shape_count) {
+            if (shape_count == 8)
+                continue;
+            shapes[shape_count++] = {value_at[0], mark_at[0], 0};
+        }
+        ++shapes[s].seen;
     }
-    char line[256];
     std::snprintf(line, sizeof line,
-                  "fish-carry: ped_row looked through %llu MB: %u key sightings, %u entries, "
-                  "%u of the animal, its value 0x%08X%s",
-                  scanned >> 20, static_cast<unsigned>(raw), static_cast<unsigned>(found),
-                  static_cast<unsigned>(animal), static_cast<unsigned>(value),
-                  agree ? "" : " (entries disagree)");
+                  "fish-carry: ped_row looked through %llu MB: %u key sightings, %u of the animal, "
+                  "%u shape(s)",
+                  scanned >> 20, static_cast<unsigned>(found), animal,
+                  static_cast<unsigned>(shape_count));
     g_game.log(false, line);
-    for (std::size_t i = 0; i < found && i < 6; ++i) {
-        uint32_t v = 0;
-        read_game(hits[i] + kRowValue, &v, 4);
-        std::snprintf(line, sizeof line, "fish-carry: ped_row entry at 0x%llX key #%u value 0x%08X",
-                      static_cast<unsigned long long>(hits[i]), static_cast<unsigned>(hit_key[i]),
-                      static_cast<unsigned>(v));
+    unsigned wrote = 0, already = 0, other = 0;
+    for (std::size_t s = 0; s < shape_count; ++s) {
+        for (std::size_t i = 0; i < found; ++i) {
+            if (hit_key[i] == 0)
+                continue;
+            uint32_t m = 0, v = 0;
+            const uint64_t value_address = hits[i] + static_cast<int64_t>(shapes[s].value_at);
+            if (!read_game(hits[i] + static_cast<int64_t>(shapes[s].mark_at), &m, 4) || m != mark ||
+                !read_game(value_address, &v, 4))
+                continue;
+            if (v == value) { ++already; continue; }
+            if (v != 0) { ++other; continue; }
+            if (g_row_written < 512 && write_game(value_address, &value, 4)) {
+                g_row_writes[g_row_written++] = {value_address};
+                ++wrote;
+            }
+        }
+        std::snprintf(line, sizeof line,
+                      "fish-carry: ped_row shape value %d mark %d seen %u time(s): so far %u fish "
+                      "entries given the value, %u had it, %u had another",
+                      shapes[s].value_at, shapes[s].mark_at, shapes[s].seen, wrote, already, other);
         g_game.log(false, line);
     }
-    if (animal == 0 || value == 0 || !agree) {
-        g_game.log(true, "fish-carry: ped_row changed nothing (no clear animal entry)");
-        return;
-    }
-    unsigned wrote = 0, already = 0, other = 0;
-    for (std::size_t i = 0; i < found; ++i) {
-        if (hit_key[i] == 0)
-            continue;
-        uint32_t v = 0;
-        if (!read_game(hits[i] + kRowValue, &v, 4))
-            continue;
-        if (v == value) { ++already; continue; }
-        if (v != 0) { ++other; continue; }
-        if (g_row_written < 512 && write_game(hits[i] + kRowValue, &value, 4)) {
-            g_row_writes[g_row_written++] = {hits[i] + kRowValue};
-            ++wrote;
-        }
-    }
-    std::snprintf(line, sizeof line,
-                  "fish-carry: ped_row gave %u fish entries the value, %u had it, %u had another",
-                  wrote, already, other);
-    g_game.log(false, line);
+    if (shape_count == 0)
+        g_game.log(true, "fish-carry: ped_row changed nothing (the animal's value was not found near its key)");
 #else
     (void)payload;
 #endif
