@@ -361,6 +361,21 @@ local function take_tick(dt: number, free: boolean)
     end
 end
 
+-- TEMPORARY research (2026-12-20): what inventory item the game ties to an entity lying in a
+-- vehicle. Reads only. ENTITY::_GET_INFO_FOR_ITEM_ON_ENTITY (entity, out inventory id, out
+-- item id): argument shape read from the game (handler image+0x03E85C80).
+local function item_research(tag: string, h: string?, veh: string?)
+    if not h then return end
+    local inv, guid = buffer.create(16), buffer.create(64)
+    local ok = pcall(vise.native.call, "ENTITY::_GET_INFO_FOR_ITEM_ON_ENTITY", "h,buf,buf->", h, inv, guid)
+    local t = table.create(32)
+    for k = 0, 31 do t[k + 1] = string.format("%02x", buffer.readu8(guid, k)) end
+    local vinv: any = nil
+    if veh then vinv = select(2, pcall(vise.native.call, "INVENTORY::_INVENTORY_GET_INVENTORY_ID_FROM_VEHICLE", "h->i32", veh)) end
+    log(string.format("research: item on %s: asked %s, inventory %d, item id %s, vehicle inventory %s",
+        tag, tostring(ok), buffer.readi32(inv, 0), table.concat(t), tostring(vinv)))
+end
+
 -- TEMPORARY research (2026-12-20): the game's own STOW takes a carried fish into a trunk and
 -- will not give it back. For 20 s after a fish leaves the hand: is it still in the world, where.
 local let_go_watch: any? = nil
@@ -378,6 +393,7 @@ local function let_go_research(dt: number)
     log(string.format("research: let-go fish after %.0f s: state %s, handle %s, exists %s, at %s %s %s, player %s %s %s, carried now %s",
         w.t, tostring(w.e.h:state()), if h then "yes" else "none", tostring(exists), tostring(fx), tostring(fy), tostring(fz),
         tostring(px), tostring(py), tostring(pz), tostring(ped and FishHand.carried(ped) ~= nil)))
+    if exists == true then item_research("let-go " .. tostring(w.e.rec and w.e.rec.species), h, w.e.veh) end
     if w.n > 10 then let_go_watch = nil end
 end
 
@@ -440,6 +456,7 @@ local function hand_tick(dt: number)
                 e.veh = vehicle_under(e)
                 if e.veh then
                     log("fish lies in a vehicle: " .. Fish.weight_text(e.rec))
+                    item_research("stowed fish", e.h:entity(), e.veh)
                     e.h:keep()
                     save()
                 end
