@@ -1271,7 +1271,10 @@ void VISE_CALL on_text(void*, vise_str_view_t, vise_str_view_t payload)
         return;
     while (from < payload.len && payload.data[from] == ' ')
         ++from;
-    const std::size_t len = payload.len - from;
+    std::size_t len = payload.len - from;
+    // a script's text arrives in quotes
+    if (payload.data[0] == '"' && len > 0 && payload.data[payload.len - 1] == '"')
+        --len;
     if (len == 0 || len >= kTextWords)
         return;
     char label[32];
