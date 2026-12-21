@@ -1187,6 +1187,7 @@ vise.on_tick(function(dt: number)
 end)
 
 vise.on_unload(function()
+    log("unloading")
     Ui.close_all()
     FishSway.stop()
     if idles_off and ped then World.idle_motions(ped, true) end
