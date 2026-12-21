@@ -1218,12 +1218,16 @@ local function carcass_items(model: string)
     for q = 1, 3 do
         local item = bit32.bxor(tonumber(string.sub(sp.id, -8), 16) or 0, CARCASS_MARK[q])
         local ok, made = pcall(vise.native.call, "VISE::_ITEM_INFO_ADD", "u64,u64->i32", item, CARCASS_LIKE[q])
-        local name = buffer.fromstring(CARCASS_GRADE[q] .. " " .. sp.name .. "\0")
+        -- Named the way the game names its carcass items: "Adult Green Iguana (Pristine)".
+        local label = string.gsub(sp.name, "(%a)([%w']*)", function(a: string, b: string) return string.upper(a) .. b end)
+            .. " (" .. CARCASS_GRADE[q] .. ")"
+        local name = buffer.fromstring(label .. "\0")
         local ok2, named = pcall(vise.native.call, "VISE::_ITEM_SET_NAME", "u64,buf->i32", item, name)
-        -- The game's own carcass items are named by a text label whose hash is the item's
-        -- own hash; the trunk line read blank with only the UI-data name (2026-12-21).
-        local ok3, texted = pcall(vise.native.call, "VISE::_TEXT_SET", "u64,buf->i32", item, name)
-        if not (ok3 and texted == 1) then clean = false end
+        -- VISE answers that name on the plain text lookup only; the game's lists read the
+        -- text table itself, so the plugin puts the words there too.
+        if not pcall(vise.events.emit, "reel_leonida.fish_carry.text", string.format("0x%08X %s", item, label)) then
+            clean = false
+        end
         if not (ok and made == 1 and ok2 and named == 1) then
             clean = false
             log(string.format("research: carcass item 0x%08X for %s: add %s %s, name %s %s", item, sp.name,
