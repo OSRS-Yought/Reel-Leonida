@@ -173,7 +173,7 @@ local function apply_load(): string?
         return "cooler's vehicle is gone"
     end
     call("ENTITY::ATTACH_ENTITY_TO_ENTITY", "h,h,i32,v3,v3,b,b,b,b,i32->", h, l.veh, -1,
-        l.right, l.ahead, l.up, 0.0, 0.0, if l.front then math.pi else 0.0, false, false, true, false, 2)
+        l.right, l.ahead, l.up, 0.0, 0.0, (l :: any).turn or (if l.front then math.pi else 0.0), false, false, true, false, 2)
     local held = call("ENTITY::IS_ENTITY_ATTACHED_TO_ENTITY", "h,h->b", h, l.veh)
     if held == true then fastened = l.veh end
     if l.hide then call("ENTITY::SET_ENTITY_VISIBLE", "h,b->", h, false) end
@@ -184,7 +184,7 @@ end
 -- side = reached over the side of an open bed; lower = the mod lowers (and raises) the tailgate;
 -- key names the offer (the prompt is remade when it changes); pr, pa, pu = where the prompt goes.
 export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean?, hide: boolean?,
-    side: boolean?, lower: boolean?, key: string?, pr: number?, pa: number?, pu: number? }
+    side: boolean?, lower: boolean?, turn: number?, key: string?, pr: number?, pa: number?, pu: number? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
 -- A named bone of a vehicle in the vehicle's own frame (right, ahead, up), nil when it has none.
@@ -448,7 +448,7 @@ function M.load_now(spot: Spot): boolean
     if type(vx) ~= "number" or type(fx) ~= "number" then return false end
     local x = vx + spot.right * fy + spot.ahead * fx
     local y = vy - spot.right * fx + spot.ahead * fy
-    local heading = if type(vh) == "number" then (if spot.front then vh + math.pi else vh) else nil
+    local heading: number? = if type(vh) == "number" then (if spot.front then vh + math.pi else vh) else nil
     local up = spot.up
     if spot.side and entity and type(vy) == "number" then
         -- over the side: it stays where the hand has brought it (it jumped to the set spot
@@ -460,6 +460,13 @@ function M.load_now(spot: Spot): boolean
             spot.ahead = spot.ahead + math.clamp(dx * fx + dy * fy - spot.ahead, -0.3, 0.3)
             x = vx + spot.right * fy + spot.ahead * fx
             y = vy - spot.right * fx + spot.ahead * fy
+        end
+        -- and it keeps the facing it has in the hand: the turn to the truck's own facing was
+        -- the jarring part (Yought, 2026-12-20)
+        local ch = call("ENTITY::GET_ENTITY_HEADING", "h->f32", entity)
+        if type(ch) == "number" and type(vh) == "number" then
+            spot.turn = ch - vh
+            heading = ch
         end
     end
     if not spot.hide and type(vz) == "number" then
