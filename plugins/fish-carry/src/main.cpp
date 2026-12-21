@@ -15,6 +15,7 @@
 
 #include <vise.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
@@ -162,6 +163,22 @@ public:
             host_->log(host_->ctx, warning ? VISE_LOG_WARN : VISE_LOG_INFO, view(message));
     }
 
+    // RESEARCH: one more hook, at `rva`, on a function that starts with `expected`.
+    vise_status_t hook_at(uint64_t rva, void* detour, void** original, const uint8_t* expected,
+                          std::size_t expected_len, vise_handle_t* handle)
+    {
+        if (!host_ || !build_ok())
+            return VISE_ERR_UNAVAILABLE;
+        vise_hook_desc_v1 desc{};
+        desc.size = sizeof desc;
+        desc.target_rva = rva;
+        desc.detour = detour;
+        desc.original = original;
+        desc.expected = expected;
+        desc.expected_len = expected_len;
+        return host_->register_hook(host_->ctx, &desc, handle);
+    }
+
     // The image base, or 0 when this is not the game build the addresses were read from.
     uint64_t base() { return build_ok() ? base_ : 0; }
 
@@ -189,7 +206,12 @@ bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kin
     return found;
 }
 
-void VISE_CALL on_tick(void*, double dt_seconds) { g_carry.tick(dt_seconds); }
+void item_set_tick() noexcept;
+void VISE_CALL on_tick(void*, double dt_seconds)
+{
+    g_carry.tick(dt_seconds);
+    item_set_tick();
+}
 
 // Payload: text holding two numbers, the model key then the carry config, each as 0x….
 void VISE_CALL on_set(void*, vise_str_view_t, vise_str_view_t payload)
@@ -595,6 +617,87 @@ void ui_row_reset() noexcept
     write_game(g_looks_header + 8, &g_looks_count, 2);
     write_game(g_looks_header, &g_looks_data, 8);
     g_looks_changed = false;
+}
+
+// RESEARCH (item_set). The game ties an inventory item to an entity (an iguana carcass has
+// one, a fish has none) through one small function, image+0x05DE4A50 (component, inventory
+// id, item id). This watches it: each call is noted with the return addresses above it, so
+// the code that makes a carcass item can be found. Changes nothing.
+constexpr uint64_t kSetItemRva = 0x05DE4A50;
+constexpr uint8_t kSetItemStart[] = {0x48, 0x83, 0xEC, 0x28, 0x89, 0x91, 0x30, 0x10, 0x00, 0x00};
+using SetItemFn = void*(void* component, uint32_t inventory, const void* item_id);
+SetItemFn* g_set_item_original = nullptr;
+vise_handle_t g_set_item_hook{};
+int g_set_item_state = 0; // 0 not tried, 1 placed, 2 given up
+int g_set_item_tries = 0;
+struct ItemCall {
+    uint64_t component, owner, id[2], frames[12];
+    uint32_t inventory, count;
+};
+constexpr uint32_t kItemCalls = 64;
+ItemCall g_item_calls[kItemCalls];
+std::atomic<uint32_t> g_item_written{0};
+uint32_t g_item_logged = 0, g_item_lines = 0;
+
+void* on_set_item(void* component, uint32_t inventory, const void* item_id)
+{
+#ifdef _WIN32
+    const uint32_t slot = g_item_written.fetch_add(1, std::memory_order_relaxed);
+    ItemCall& c = g_item_calls[slot % kItemCalls];
+    c.component = reinterpret_cast<uint64_t>(component);
+    c.inventory = inventory;
+    c.owner = 0;
+    c.id[0] = c.id[1] = 0;
+    read_game(c.component + 8, &c.owner, 8);
+    read_game(reinterpret_cast<uint64_t>(item_id), c.id, 16);
+    void* frames[12]{};
+    c.count = ::RtlCaptureStackBackTrace(0, 12, frames, nullptr);
+    for (uint32_t i = 0; i < 12; ++i)
+        c.frames[i] = reinterpret_cast<uint64_t>(frames[i]);
+#endif
+    return g_set_item_original(component, inventory, item_id);
+}
+
+void item_set_tick() noexcept
+{
+    if (g_set_item_state == 0) {
+        const vise_status_t status =
+            g_game.hook_at(kSetItemRva, reinterpret_cast<void*>(&on_set_item),
+                           reinterpret_cast<void**>(&g_set_item_original), kSetItemStart,
+                           sizeof kSetItemStart, &g_set_item_hook);
+        if (status == VISE_OK) {
+            g_set_item_state = 1;
+            g_game.log(false, "fish-carry: item_set watch placed");
+        } else if (status != VISE_ERR_UNAVAILABLE || ++g_set_item_tries > 600) {
+            g_set_item_state = 2;
+            g_game.log(true, std::string("fish-carry: item_set watch not placed: ") +
+                                 vise_status_name(status));
+        }
+        return;
+    }
+    const uint32_t written = g_item_written.load(std::memory_order_relaxed);
+    if (written - g_item_logged > kItemCalls)
+        g_item_logged = written - kItemCalls;
+    const uint64_t base = g_game.base();
+    for (int n = 0; n < 2 && g_item_logged != written && g_item_lines < 400; ++n, ++g_item_logged) {
+        const ItemCall& c = g_item_calls[g_item_logged % kItemCalls];
+        char line[512];
+        int at = std::snprintf(line, sizeof line,
+                               "fish-carry: item_set #%u owner 0x%llX inventory %d id %016llX%016llX from",
+                               g_item_logged, static_cast<unsigned long long>(c.owner & ~0xFull),
+                               static_cast<int>(c.inventory), static_cast<unsigned long long>(c.id[0]),
+                               static_cast<unsigned long long>(c.id[1]));
+        for (uint32_t i = 0; i < c.count && i < 12 && at > 0 && at < 480; ++i) {
+            const uint64_t f = c.frames[i];
+            if (base != 0 && f >= base && f < base + fishcarry::kImageSize)
+                at += std::snprintf(line + at, sizeof line - at, " %llX",
+                                    static_cast<unsigned long long>(f - base));
+            else
+                at += std::snprintf(line + at, sizeof line - at, " ?");
+        }
+        g_game.log(false, line);
+        ++g_item_lines;
+    }
 }
 
 bool host_usable(const vise_host_api_v1* host) noexcept
