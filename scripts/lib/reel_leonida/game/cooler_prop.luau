@@ -716,8 +716,9 @@ local TRUNK_GRAB, TRUNK_ENTER_FOR, LID_SHUT_AFTER = 1.6, 0.67, 1.2   -- grab and
 -- version of that one). Grab and set-down times are guesses.
 local VS = "gameplay@interaction_prop@veh_storage@"
 local GATE_STOW, GATE_LIFT = VS .. "storage@tg_down_90cm@med_box_no_handles@stow@stand@lh", VS .. "storage@tg_down_90cm@med_box_no_handles@remove@stand@lh"
--- a bag onto and off a sedan's back seat (no box version); first try, times are guesses
-local SEAT_STOW, SEAT_LIFT = VS .. "quick_stow@car_sedan@default@duffle@stow@lh", VS .. "quick_stow@car_sedan@default@duffle@remove@lh"
+-- A back seat: the box clips for an open space 60 cm up, with no lid to lift. The sedan
+-- "quick stow" set tried first is a TRUNK motion (Yought: "still lifting up like its a trunk").
+local SEAT_STOW, SEAT_LIFT = VS .. "storage@no_tg_60cm@med_box_no_handles@stow@stand@lh", VS .. "storage@no_tg_60cm@med_box_no_handles@remove@stand@lh"
 local SIDE_STOW, SIDE_LIFT = VS .. "quick_stow@pickup_classic@side@duffle_bag@stow@lh", VS .. "quick_stow@pickup_classic@side@duffle_bag@remove@lh"
 
 -- Beside a bed the player is moved to a set distance from the bed's wall before the motion:
@@ -748,7 +749,7 @@ end
 -- The motion that puts the cooler in at this spot: clip set, seconds of its rf_enter, when the
 -- cooler leaves the hand, when it is over.
 function M.stow_clip(spot: Spot): (string, number, number, number)
-    if spot.seat then return SEAT_STOW, 0.57, 1.7, 3.4 end
+    if spot.seat then return SEAT_STOW, 0.70, 1.6, 3.0 end
     if spot.side then return SIDE_STOW, 0.83, side_release, math.max(4.6, side_release + 1.0) end
     if spot.hide == false then return GATE_STOW, 0.83, 2.2, 4.2 end
     return VS .. "storage@no_tg_60cm@med_box_no_handles@stow@stand@lh", 0.70, 1.6, 3.0
@@ -757,14 +758,14 @@ end
 local function lift_enter_for(): number
     local ft = from_trunk
     if not ft then return LIFT_ENTER_FOR end
-    if ft.seat then return 0.53 end
+    if ft.seat then return 0.67 end
     if ft.side or ft.hide == false then return 0.90 end
     return TRUNK_ENTER_FOR
 end
 
 local function lift(): (string, number)
     local ft = from_trunk
-    if ft and ft.seat then return SEAT_LIFT, 1.3 end
+    if ft and ft.seat then return SEAT_LIFT, 1.6 end
     if ft and ft.side then return SIDE_LIFT, side_grab end
     if ft and ft.hide == false then return GATE_LIFT, 1.7 end
     if from_trunk then return TRUNK_LIFT, TRUNK_GRAB end
