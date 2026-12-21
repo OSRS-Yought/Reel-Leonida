@@ -672,6 +672,18 @@ function M.loaded(): boolean
     return load ~= nil
 end
 
+-- The cooler belongs in this vehicle from now on, with no motion played: where a load from
+-- behind would put it (the middle of the trunk or of the bed). For after a restart of the
+-- game (game/cooler_home). Nothing is made here: M.reload_loaded makes the cooler when the
+-- player is near. False and why when a cooler is in the world or the vehicle takes none.
+function M.load_into(veh: string): (boolean, string)
+    if entity or asked then return false, "a cooler is in the world" end
+    local place, why = M.trunk_place(veh)
+    if not place then return false, why end
+    load = { veh = veh, right = 0.0, ahead = place.ahead, up = place.up, hide = place.hide, front = place.sign > 0 } :: any
+    return true, why
+end
+
 -- For the save: which vehicle holds the cooler and where in it, as one text (nil when none).
 -- A reload of the mod forgot the vehicle and the cooler went back to where it last stood on
 -- the ground (Yought, 2026-12-20). The vehicle is named by its handle and model; after the

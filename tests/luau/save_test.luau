@@ -40,6 +40,15 @@ check(Save.decode(Save.encode(state)).cooler.at == "carried", "a carried cooler 
 check(select(2, Save.decode("RL|1\nC|12\nK|a|b|c|0\n")) == "bad_line 3", "a bad cooler place is refused")
 state.cooler.at = nil
 
+-- the run of the game that wrote the save
+check(back.session == nil and not string.find(text, "\nG|", 1, true), "no run known: no G line")
+state.session = "133791234567890000"
+check(Save.decode(Save.encode(state)).session == "133791234567890000", "the run comes back as the same text")
+state.session = "12|3"
+check(not string.find(Save.encode(state), "\nG|", 1, true), "a run that is not a number is not written")
+check(select(2, Save.decode("RL|1\nC|12\nG|abc\n")) == "bad_line 3", "a bad run is refused")
+state.session = nil
+
 check(select(2, Save.decode("RL|2\nC|12\n")) == "newer_version", "a newer version is refused")
 check(select(2, Save.decode("hello")) == "bad_header", "not a save")
 check(select(2, Save.decode("")) == "bad_header" and select(2, Save.decode(nil)) == "bad_header", "nothing is not a save")

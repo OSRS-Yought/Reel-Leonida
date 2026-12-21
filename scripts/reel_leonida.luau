@@ -14,6 +14,7 @@ local Fishing = require("reel_leonida/game/fishing")
 local World = require("reel_leonida/game/world")
 local Ui = require("reel_leonida/game/ui")
 local CoolerProp = require("reel_leonida/game/cooler_prop")
+local CoolerHome = require("reel_leonida/game/cooler_home")
 local FishHand = require("reel_leonida/game/fish_hand")
 local FishSway = require("reel_leonida/game/fish_sway")
 local CoolerStore = require("reel_leonida/game/cooler_store")
@@ -88,6 +89,10 @@ local ride_wait, riding = 0.0, false
 -- the cooler in hand, the trunk opening, not a put-down from a distance). FIRST TRY.
 local trunk_wait = 0.0
 local load_save = 0.0
+-- After a restart of the game the cooler goes to the player's own vehicle (game/cooler_home).
+local saved_session: string? = nil   -- the run of the game that wrote the save
+local home_state = "wait"            -- "wait" (which run is this?), "seek" (the vehicle), "done"
+local home_wait, home_for, home_said = 0.0, 0.0, ""
 local trunk_why: string? = nil
 local trunk_spot: any? = nil       -- the vehicle the player stands behind, cooler in hand
 local trunk_prompt: number? = nil
@@ -151,6 +156,7 @@ local function save()
     local ok, why = store:write({
         version = Save.VERSION,
         cooler = { capacity = cooler.capacity, fish = cooler:list(), at = cooler_place() },
+        session = CoolerHome.session(0) or saved_session,
         stowed = stowed_list(),
         market = market:state(),
         tally = tally,
@@ -585,6 +591,7 @@ make_flow(nil)
 local function take_state(state: any)
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
     cooler_at = state.cooler.at
+    saved_session, home_state = state.session, "wait"
     if type(cooler_at) == "table" and cooler_at.veh then
         log("cooler was in a vehicle: " .. (if CoolerProp.restore_load(cooler_at.veh) then "that vehicle is still here" else "that vehicle is gone, cooler at its last place"))
     end
@@ -738,6 +745,63 @@ local function cooler_seen()
     if x and y and z then cooler_is({ x = x, y = y, z = z, heading = CoolerProp.heading() or 0 }) end
 end
 
+-- True while the cooler's place after a load is still being settled: nothing is made meanwhile.
+-- After a restart the cooler is in the player's own vehicle wherever it was left, the ground
+-- included. FIRST TRY 2026-12-21, unseen in game.
+local HOME_GIVE_UP = 20.0   -- seconds of looking for the player's vehicle (a guess)
+local function cooler_homing(dt: number, p: string, state: string): boolean
+    if home_state == "done" then return false end
+    if state ~= "none" then
+        home_state = "done"
+        return false
+    end
+    if home_state == "wait" then
+        local again = CoolerHome.restarted(saved_session, CoolerHome.session(dt))
+        if again == nil then
+            if CoolerHome.waited() < 3.0 then return true end
+            log("cooler: fish-carry does not say which run of the game this is; it stays where the save has it")
+            home_state = "done"
+            return false
+        end
+        if not again or cooler_at == nil then
+            log(if again then "cooler: the game was restarted, no cooler yet" else "cooler: same run of the game, it stays where it was")
+            home_state = "done"
+            if again then save() end
+            return false
+        end
+        home_state, home_wait, home_for, home_said = "seek", 0.0, 0.0, ""
+        log("cooler: the game was restarted, it goes to the player's own vehicle")
+    end
+    if in_mission then return true end   -- a mission's vehicles are kept by the game too: wait it out
+    home_wait -= dt
+    home_for += dt
+    if home_wait > 0 then return true end
+    home_wait = 1.0
+    local veh, said = CoolerHome.find(p)
+    if said ~= home_said then
+        home_said = said
+        log("cooler: looking for the player's vehicle: " .. said)
+    end
+    if veh then
+        local ok, why = CoolerProp.load_into(veh)
+        local x, y, z = World.player_pos(veh)
+        log(string.format("cooler: the player's vehicle %s it (%s)", if ok then "takes" else "does not take", why))
+        if ok and x and y and z then
+            cooler_at = { x = x, y = y, z = z, heading = 0 }
+            home_state = "done"
+            save()
+            return false
+        end
+    elseif home_for < HOME_GIVE_UP then
+        return true
+    end
+    -- no vehicle of the player's out, or one with no trunk (a bike, a boat): beside the player
+    log("cooler: no vehicle to put it in, set down beside the player")
+    cooler_at = "carried"
+    home_state = "done"
+    return false
+end
+
 local function cooler_tick(dt: number)
     local p = ped
     local event = CoolerProp.tick(dt, p)
@@ -872,6 +936,7 @@ local function cooler_tick(dt: number)
         log("test key: cooler brought to the player, " .. tostring(CoolerProp.place(p, 1.0, true)))
         return
     end
+    if cooler_homing(dt, p, state) then return end
     -- The cooler stays where it was left. It is in the world only while the player is near.
     local at = cooler_at
     local px, py = World.player_pos(p)

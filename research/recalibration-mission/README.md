@@ -1,6 +1,6 @@
 # Recalibration (Cal's fishing trip and cookout): every game call
 
-Recorded 2026-12-18 by Yought with the research recorder (`interact-tap` 0.0.4, "everything" mode)
+Recorded 2026-12-18 with the research recorder (`interact-tap` 0.0.4, "everything" mode)
 while playing the story mission VISE lists as **Recalibration** (`hangoutpartnerkeyscookout`).
 Each line is a game call the first time it was seen (`NEW`), or when it fired again after five
 quiet seconds (`WOKE`), with the PC clock time, the first four argument cells and the result.

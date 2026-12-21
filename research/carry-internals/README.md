@@ -15,7 +15,7 @@ A script-made fish given the game's "carrying flags" and killed becomes a real c
 - The kind 1 table lists every land mammal, bird, reptile, amphibian and crab in the game (`crm_`, `crb_`, `crr_`, `cra_`, `crc_`): 97 different carries for 161 animals, so most animals have a carry made for them. The green iguana is there (`0xF5AFAB9D3DC3D199` → `0xF0B34B1B`). **Not one `crf_` (fish) model is.** Full list: [`animal-carry-table-1.0.2.1.txt`](animal-carry-table-1.0.2.1.txt).
 - A model that is not in the table falls to a short rule list (three rules for kind 1). The last rule gives `0xC51A6018`: the shoulder carry (read as the catch-all for animals; its condition was not decoded). That is exactly what the native reported for the mackerel in game, and `0xF0B34B1B` is what it reported for the iguana.
 
-So the shoulder carry is not a property of the fish, its flags or its size. Fish were simply never given a row. (Yought's hunch that fish-as-animals is unfinished content fits: everything else about a dead fish already works.)
+So the shoulder carry is not a property of the fish, its flags or its size. Fish were simply never given a row. (It fits fish-as-animals being unfinished content: everything else about a dead fish already works.)
 
 ## The lookup in detail
 
@@ -79,7 +79,7 @@ Read 2026-12-19 from the game's own `data/ai/carrydata.#mt` (with openRAGE; fiel
 - An animation-set object is `{vtable, u32 key at +8}` followed by **six slots of 0xD0 bytes** from +0x10. A slot starts with a clip hash; at slot+0x10 is a **position** (x, y, z, and a fourth float) in metres and at slot+0x20 a **rotation** (x, y, z, and a fourth) in degrees. Checked on four sets whose values are not zero: `0xDBFCABF5` (0, -0.1, 0.2 / 0, 0, 180 in slots 0 and 1), `0x860CA35A` (-0.05, -0.1, -0.35), `0xFB9ED9B9` (turn 0, 90, 90), `0x103C9CCD` (0, 0.3, 0): file and memory agree.
 - The game's own data sets a position in 15 slots and a rotation in 3. Every big-animal (shoulder) carry has all zeros.
 - The fish's default carry `0xC51A6018` is the white-tailed deer's carry `0x74C5B60D` in every animation field (set `0x86304320`). The other 23 shoulder carries each have their own set.
-- In game (Yought's screenshots, a cobia): alligator = across the neck, arm out; Nile monitor = one shoulder, the other hand pushed through the body; **caiman = over the shoulder, hand on the tail**; **bobcat = over the shoulder, hand on the body**; **snapping turtle = a two-arm front carry** (the tail half droops); panther, deer, goat, sheep = hand at the chest holding nothing.
+- In game (screenshots, a cobia): alligator = across the neck, arm out; Nile monitor = one shoulder, the other hand pushed through the body; **caiman = over the shoulder, hand on the tail**; **bobcat = over the shoulder, hand on the body**; **snapping turtle = a two-arm front carry** (the tail half droops); panther, deer, goat, sheep = hand at the chest holding nothing.
 - `plugins/fish-carry` 0.0.2 can write a slot's position and rotation (`pose` event) and the pick test has keys for it. Whether the game picks the change up during a carry is the open question.
 
 ## Test waiting to be run

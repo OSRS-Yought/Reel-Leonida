@@ -14,6 +14,9 @@
 --   V|where|species|oz|...       one fish lying in a vehicle's storage: the F fields after `where`,
 --                                which names the vehicle and the fish there (the entry script's own
 --                                text; no "|" in it)
+--   G|133791234567890000         the run of the game that wrote this save (a number the fish-carry
+--                                plugin gives, different on every launch): a save read back in
+--                                another run means the game was restarted in between
 --   M|4012                       the market's last day
 --   s|rusty_anchor/salt|3000     fish of a water sold to a buyer lately, x 1000
 --   m|salt|850                   (older saves: a whole-map multiplier; read and dropped)
@@ -78,6 +81,9 @@ function M.encode(state: any): string
     end
     for _, s in state.stowed or {} do
         table.insert(lines, "V|" .. clean(s.where) .. "|" .. fish_fields(s.fish))
+    end
+    if type(state.session) == "string" and string.match(state.session, "^%d+$") then
+        table.insert(lines, "G|" .. state.session)
     end
     table.insert(lines, "M|" .. whole(state.market.last_day))
     local sold_keys = {}
@@ -168,6 +174,9 @@ function M.decode(text: any): (any?, string?)
                 else
                     table.insert(state.cooler.fish, fish)
                 end
+            elseif kind == "G" then
+                if f[2] == nil or not string.match(f[2], "^%d+$") then return nil, bad end
+                state.session = f[2]
             elseif kind == "M" then
                 local day = int(f[2])
                 if day == nil then return nil, bad end

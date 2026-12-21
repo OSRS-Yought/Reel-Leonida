@@ -768,6 +768,20 @@ bool trace_ready() noexcept
 #endif
 }
 
+// Which run of the game this is: the moment the game's process was started, as one number.
+// The script keeps it in its save; a save read back under another number was written before
+// the game was restarted (every vehicle handle in it names nothing now).
+vise_handle_t g_session_event{};
+void VISE_CALL on_session(void*, vise_str_view_t, vise_str_view_t)
+{
+    FILETIME made{}, gone{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &made, &gone, &kernel, &user)) return;
+    const unsigned long long at = (static_cast<unsigned long long>(made.dwHighDateTime) << 32) | made.dwLowDateTime;
+    char json[64];
+    std::snprintf(json, sizeof json, "{\"started\":\"%llu\"}", at);
+    g_game.emit("reel_leonida.fish_carry.session_is", json);
+}
+
 void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
 {
 #ifdef _WIN32
@@ -1796,6 +1810,8 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
     if (vise_handle_valid(g_text_event)) host->unsubscribe_event(host->ctx, g_text_event);
+    if (vise_handle_valid(g_session_event)) host->unsubscribe_event(host->ctx, g_session_event);
+    g_session_event = {};
     if (vise_handle_valid(g_grade)) host->unsubscribe_event(host->ctx, g_grade);
     if (vise_handle_valid(g_carcass)) host->unsubscribe_event(host->ctx, g_carcass);
     if (vise_handle_valid(g_loot_like)) host->unsubscribe_event(host->ctx, g_loot_like);
@@ -1877,6 +1893,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.text"), &on_text, nullptr,
                                        &g_text_event);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.session"), &on_session, nullptr,
+                                       &g_session_event);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);

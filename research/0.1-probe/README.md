@@ -8,7 +8,7 @@ Seven things 0.1 depends on had never been tried in the game (plan, Task 1). Ans
 |---|---|---|---|
 | P1 | Can a held fish be removed, and is the player left free? | **Yes** | `P1 RESULT: removed by step 1 (ENTITY::DELETE_ENTITY)`; six watch lines `fish_exists=false still_carrying=false rod_out=true`. Yought: the catch card closed, he could move and cast again. |
 | P2 | Which prompt does Keep use? | **Neither reads a press; the look works** | See below. |
-| P3 | Can the wallet be paid? | **Yes, with a caveat** | `resolve VISE::_ADD_CASH: true`; adding 1 returned 1 and Yought saw $1 added on the HUD. A read with delta 0 returned 0 before and after. |
+| P3 | Can the wallet be paid? | **Yes, with a caveat** | `resolve VISE::_ADD_CASH: true`; adding 1 returned 1 and $1 was added on the HUD. A read with delta 0 returned 0 before and after. |
 | P4 | Is story-save data available? | **Yes** | `save_get: generation=1 payload=nil`, `save_set(1) -> true`; second press read `payload=1` and wrote 2. Not yet checked across a quit and load (Round 3). |
 | P5 | Do blips and free-text names work? | **Yes** | Both blips returned ids; screenshot of the map shows the name "Fish Stand (probe)" and a plain blip beside it. |
 | P6 | How does the cooler screen open? | **`ui_kit` pause page: yes. Pause-menu row: added, selecting it not yet reported** | `P6 page opened`, `ui_kit: pause look on: ok`; screenshot shows the three info rows in the game's pause look. `pause.row_add` returned an id. |
