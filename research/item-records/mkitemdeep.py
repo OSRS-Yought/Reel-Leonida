@@ -12,6 +12,8 @@ local BASE = 0x%X
 local TABLES = {
     { name = "items", rva = 0x0ABB9AA8, off = 0x18, stride = 0x40 },
     { name = "records", rva = 0x0ABB75A0, off = 0x58, stride = 0x68 },
+    { name = "extras", rva = 0x0ABB9AA8, off = 0x30, stride = 0x28 },
+    { name = "looks", rva = 0x0ABB75A0, off = 0x110, stride = 0x30 },
 }
 local HASHES = { %s }
 local DUMP = 0x100
