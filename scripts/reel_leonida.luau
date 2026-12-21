@@ -261,13 +261,25 @@ local take_at: { number }? = nil   -- where the line stands when the fish is out
 local TAKE_NEAR, TAKE_REACH = 2.0, 5.0
 local take_wait = 0.0
 local function take_fish(p: string, te: any)
+    -- From further than arm's reach the game's pick-up only drops the fish at the player's
+    -- feet (Yought, 2026-12-20, from the tailgate). Then the fish comes to the hand the way
+    -- a kept fish does: the one lying in the bed is removed and a new one handed over.
+    local px, py, pz = World.player_pos(p)
+    local fx, fy, fz = te.h:pos()
+    local far = not (px and py and pz and fx and fy and fz)
+        or (fx - px) ^ 2 + (fy - py) ^ 2 + (fz - pz) ^ 2 > TAKE_NEAR ^ 2
+    if far then
+        te.veh, te.veh_wait = nil, nil
+        log("TAKE from a distance: " .. Fish.weight_text(te.rec) .. ", handed over")
+        give_hand(te)
+        save()
+        return
+    end
     -- FIRST TRY (2026-12-20): three thefts were reported right after the mod picked something
     -- up out of a vehicle. The game keeps a "can be stolen" bit on things that can be carried
     -- (handler at image+0x03C15CD0: entity, bool); cleared here before the pick-up.
     local fh = te.h:entity()
-    if fh then
-        log("fish marked not stealable: " .. tostring(pcall(vise.native.call, "ENTITY::_SET_PORTABLE_ENTITY_STEALABLE", "h,b->", fh, false)))
-    end
+    if fh then pcall(vise.native.call, "ENTITY::_SET_PORTABLE_ENTITY_STEALABLE", "h,b->", fh, false) end
     log("TAKE: " .. Fish.weight_text(te.rec) .. ", asked " .. tostring(te.h:take(p)))
 end
 -- Every fish lying in the same vehicle as `e`, the nearest fish first.
