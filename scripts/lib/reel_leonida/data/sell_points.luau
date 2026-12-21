@@ -51,6 +51,12 @@ M.list = {
         staff_model = "0XB8765C7261FD163C", -- vise-validate: model-hash
         also = { { x = -3315.58, y = -6594.72, z = 3.09,
             staff_model = "0X8C6841A3A768B1A7" } } }, -- vise-validate: model-hash
+    -- Same two bartender models as La Medusa (read in game on 2026-12-20): they are roles.
+    { id = "cheeky_mutineer", kind = "restaurant", name = "The Cheeky Mutineer",
+        x = -2531.45, y = -5715.72, z = 3.07, buyer_mod = 0.9,
+        staff_model = "0XB8765C7261FD163C", -- vise-validate: model-hash
+        also = { { x = -2529.17, y = -5715.30, z = 3.10,
+            staff_model = "0X8C6841A3A768B1A7" } } }, -- vise-validate: model-hash
 } :: { Point }
 
 M.STAFF_REACH = 15   -- metres from the spot within which a person of the model is the buyer
