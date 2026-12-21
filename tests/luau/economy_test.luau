@@ -13,18 +13,17 @@ check(Price.quote({ species = "x", oz = 160, source = "game" }, nil, 1.0, 1.0) =
 check(Price.quote({ species = P, oz = 16 * 60, source = "game" }, permit, 1.0, 1.0) == 1080, "the size bonus stops at the top of the range")
 local Tuning = require("reel_leonida/data/tuning")
 local IDS = { "anchor", "chucks", "market" }
-local POOL = { P, "a", "b", "c" }
--- a day permit is not wanted and the anchor starts at HIGH for saltwater
+-- a day the anchor starts at HIGH for saltwater
 local day = 1000
-while table.find(Market.wanted(day, POOL), P) or Market.base_level(day, "anchor", "salt", IDS) ~= 3 do day += 1 end
-local m = Market.new({ last_day = day, sold = {} }, POOL, IDS)
+while Market.base_level(day, "anchor", "salt", IDS) ~= 3 do day += 1 end
+local m = Market.new({ last_day = day, sold = {} }, IDS)
 check(m:level("anchor", "salt", day) == 3 and m:demand("anchor", "salt", day) == "HIGH", "with no sales a buyer is at the day's level")
-check(m:multiplier("anchor", P, "salt", day) == Tuning.LEVEL_MULT[3], "and pays that level's rate")
+check(m:multiplier("anchor", "salt", day) == Tuning.LEVEL_MULT[3], "and pays that level's rate")
 local other = m:level("chucks", "salt", day)
 for _ = 1, Tuning.SALES_PER_LEVEL - 1 do m:sold_to("anchor", "salt") end
 check(m:level("anchor", "salt", day) == 3, "a few fish do not move the level")
 m:sold_to("anchor", "salt")
-check(m:demand("anchor", "salt", day) == "MEDIUM" and m:multiplier("anchor", P, "salt", day) == Tuning.LEVEL_MULT[2],
+check(m:demand("anchor", "salt", day) == "MEDIUM" and m:multiplier("anchor", "salt", day) == Tuning.LEVEL_MULT[2],
     "a level's worth of fish drops the buyer one level, word and price together")
 check(m:level("chucks", "salt", day) == other, "another buyer is untouched")
 check(m:level("anchor", "fresh", day) == Market.base_level(day, "anchor", "fresh", IDS), "and so is the buyer's other water")
@@ -55,19 +54,12 @@ check(Market.base_level(77, Market.top_buyer(77, "salt", IDS), "salt", IDS) == M
 local spread = {}
 for d = 1, 400 do spread[Market.base_level(d, "anchor", "salt", IDS)] = true end
 check(spread[1] and spread[2] and spread[3] and spread[4], "over time a buyer sees every level")
-local w = Market.wanted(77, { "a", "b", "c", "d" })
-check(#w == 2 and w[1] ~= w[2], "two different wanted species")
-check(Market.wanted(77, { "a", "b", "c", "d" })[1] == w[1], "the same day gives the same answer")
-check(#Market.wanted(77, { "a" }) == 1 and #Market.wanted(77, {}) == 0, "a short pool gives what it has")
 
--- wanted bonus
-local wd = 2000
-while not table.find(Market.wanted(wd, POOL), P) do wd += 1 end
-local m2 = Market.new(nil, POOL, IDS)
-check(m2:multiplier("anchor", P, "salt", wd) == Tuning.LEVEL_MULT[m2:level("anchor", "salt", wd)] * Tuning.WANTED_BONUS,
-    "a wanted species pays the bonus on top of the level")
-check(m2:reference(P, wd) == Tuning.WANTED_BONUS and m2:reference("a_bass", day) == 1.0, "the no-buyer rate is HIGH's, with the bonus")
-local m3 = Market.new({ last_day = "x", sold = { ["anchor/salt"] = 900, ["anchor/fresh"] = "no", junk = 3, ["a/b/c"] = 2, ["chucks/salt"] = -4 } }, {}, IDS)
+-- the money follows the level the card shows, and nothing else
+local m2 = Market.new(nil, IDS)
+check(m2:multiplier("anchor", "salt", 2000) == Tuning.LEVEL_MULT[m2:level("anchor", "salt", 2000)], "a buyer pays the level's rate for every species")
+check(m2:reference() == Tuning.LEVEL_MULT[3], "the no-buyer rate is HIGH's")
+local m3 = Market.new({ last_day = "x", sold = { ["anchor/salt"] = 900, ["anchor/fresh"] = "no", junk = 3, ["a/b/c"] = 2, ["chucks/salt"] = -4 } }, IDS)
 check(m3:state().last_day == 0 and m3:state().sold["anchor/salt"] == Tuning.SALES_MAX and m3:state().sold["anchor/fresh"] == nil
     and m3:state().sold.junk == nil and m3:state().sold["a/b/c"] == nil and m3:state().sold["chucks/salt"] == nil,
     "a damaged saved market is clamped and cleaned")
@@ -79,7 +71,7 @@ check(m:state().sold["anchor/salt"] == nil, "a copy is separate")
 do
     local Tuning2 = require("reel_leonida/data/tuning")
     local ids, home = { "a", "b", "lake" }, { lake = "fresh" }
-    local m = Market.new(nil, {}, ids, home)
+    local m = Market.new(nil, ids, home)
     local all = true
     for d = 1, 40 do if m:level("lake", "fresh", d) ~= Market.HIGHEST then all = false end end
     check(all, "home water is HIGHEST every day")

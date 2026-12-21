@@ -42,14 +42,12 @@ local PLUGIN_WAIT = 20.0    -- seconds to wait for fish-tap before saying it is 
 
 local function log(s: string) vise.log("[reel] " .. s) end
 
-local pool: { string } = {}
-for _, s in Species.list do table.insert(pool, s.model) end
 
 -- ---------------------------------------------------------------- state
 
 local store = Store.new()
 local cooler = Cooler.new(Tuning.COOLER_CAPACITY)
-local market = Market.new(nil, pool, SellPoints.ids(), SellPoints.home_waters())
+local market = Market.new(nil, SellPoints.ids(), SellPoints.home_waters())
 local tally: { [string]: { caught: number, sold: number } } = {}   -- the player's record per species
 local counted_fish: string? = nil   -- the held fish already counted as caught
 local flow: any = nil
@@ -527,7 +525,7 @@ local function show_view()
     local est: number? = nil
     local s = flow.model and Species.by_id[flow.model]
     if s and v.weight then
-        est = Price.quote({ oz = v.weight.weight_oz }, s, 1.0, market:reference(s.model, day))
+        est = Price.quote({ oz = v.weight.weight_oz }, s, 1.0, market:reference())
     end
     local title, body, prompt = CatchCard.text(v, cooler, est)
     -- Nothing but the prompt is drawn: the game's own card names the fish and its weight,
@@ -611,7 +609,7 @@ local function take_state(state: any)
             log("a fish that lay in a vehicle is gone from the world and the cooler is full: lost, " .. Fish.weight_text(s.fish))
         end
     end
-    market = Market.new(state.market, pool, SellPoints.ids(), SellPoints.home_waters())
+    market = Market.new(state.market, SellPoints.ids(), SellPoints.home_waters())
     tally = state.tally or {}
     loaded = true
     make_flow(if flow then flow:snapshot() else nil)
@@ -1325,8 +1323,9 @@ local function card_tick(dt: number)
     card_wait -= dt
     if card_wait > 0 then return end
     card_wait = 1.0
+    -- The card and the best-buyer icon count what SELL FISH sells: the fish in a cooler that is
+    -- with the player. A fish in the hand, on the ground or in a trunk is not quoted.
     local fish = if cooler_with_you() then cooler:list() else {}
-    for _, e in out do table.insert(fish, e.rec) end
     local catch = Cooler.new(#fish, fish)
     best_buyer_icon(catch)
     for _, point in SellPoints.list do

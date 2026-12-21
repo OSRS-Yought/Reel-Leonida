@@ -5,19 +5,18 @@ local Market = require("reel_leonida/economy/market")
 local Fish = require("reel_leonida/inventory/fish")
 
 local P, BASS = "crf_permit_generic_m_00", "crf_bass_largemouth_m_00"
-local POOL = { P, "a", "b", "c" }
 local Tuning = require("reel_leonida/data/tuning")
 local IDS = { "anchor", "chucks", "nates" }
--- a day permit is not wanted and the anchor is at HIGH (rate 1.0) for both waters
+-- a day the anchor is at HIGH (rate 1.0) for both waters
 local day = 1000
-while table.find(Market.wanted(day, POOL), P) or Market.base_level(day, "anchor", "salt", IDS) ~= 3
+while Market.base_level(day, "anchor", "salt", IDS) ~= 3
     or Market.base_level(day, "anchor", "fresh", IDS) ~= 3 do day += 1 end
 local function fish(species, oz)
     return (Fish.new({ species = species, oz = oz, source = "game", x = 0, y = 0, z = 0, day = day, hour = 7, unix = 1 }))
 end
 local EVEN = { id = "anchor", buyer_mod = 1.0 }
 local function setup(list)
-    return Cooler.new(12, list), Market.new({ last_day = day, sold = {} }, POOL, IDS)
+    return Cooler.new(12, list), Market.new({ last_day = day, sold = {} }, IDS)
 end
 
 local cooler, market = setup({ fish(P, 257), fish(P, 257) })

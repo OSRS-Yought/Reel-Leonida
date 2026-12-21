@@ -61,7 +61,7 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
     local rows: { Row } = { { text = "PICK UP COOLER", kind = "carry" } }
     fish_rows(rows, fish, page or 1, function(f)
         local s = Species.by_model[f.species]
-        local price = Price.quote(f, s, 1.0, market:reference(f.species, day))
+        local price = Price.quote(f, s, 1.0, market:reference())
         return string.format("%s · %s · $%d", name_of(f), Fish.weight_text(f), price)
     end)
     return rows

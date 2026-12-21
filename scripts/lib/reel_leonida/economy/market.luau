@@ -6,8 +6,8 @@
 -- the price (Tuning.LEVEL_MULT), so the word and the money cannot disagree. One buyer a
 -- day is at HIGHEST for each water; the others start the day at LOW, MEDIUM or HIGH. Fish
 -- sold to a buyer lower that buyer's level for that water (Tuning.SALES_PER_LEVEL fish a
--- level); in-game days bring it back. Two species are "wanted" each day and pay a bonus.
--- The day's levels and wanted fish are pure functions of the day: only the sales are saved.
+-- level); in-game days bring it back.
+-- The day's levels are pure functions of the day: only the sales are saved.
 -- No game calls in this file.
 
 local Tuning = require("reel_leonida/data/tuning")
@@ -21,21 +21,6 @@ local EPSILON = 1e-9
 
 local function day_seed(day: number): number
     return (math.floor(day) * 2654435761) % 4294967296
-end
-
--- The species wanted on a day: up to WANTED_COUNT different entries of `models`.
-function Market.wanted(day: number, models: { string }): { string }
-    local n = #models
-    if n == 0 then return {} end
-    local seed = day_seed(day)
-    local first = seed % n + 1
-    local picks = { models[first] }
-    if n > 1 and Tuning.WANTED_COUNT > 1 then
-        local second = (seed // n) % (n - 1) + 1
-        if second >= first then second += 1 end
-        table.insert(picks, models[second])
-    end
-    return picks
 end
 
 -- The buyer who pays most for that water on that day. The same whatever order the ids
@@ -76,8 +61,8 @@ local function key(buyer: string, water: string): string
 end
 
 -- `state` is what state() returned earlier (from a save); anything odd in it is cleaned.
--- `wanted_pool` is the list of models that can be wanted, `buyer_ids` every buyer's id.
-function Market.new(state: any?, wanted_pool: { string }, buyer_ids: { string }?, home: { [string]: string }?)
+-- `buyer_ids` is every buyer's id.
+function Market.new(state: any?, buyer_ids: { string }?, home: { [string]: string }?)
     local sold: { [string]: number } = {}
     local last_day = 0
     if type(state) == "table" then
@@ -93,7 +78,7 @@ function Market.new(state: any?, wanted_pool: { string }, buyer_ids: { string }?
             end
         end
     end
-    return setmetatable({ last_day = last_day, sold = sold, pool = wanted_pool or {}, ids = buyer_ids or {}, home = home or {} }, Market)
+    return setmetatable({ last_day = last_day, sold = sold, ids = buyer_ids or {}, home = home or {} }, Market)
 end
 
 -- Sales are forgotten at Tuning.SALES_RECOVER_PER_DAY a day. A day that is lower than the
@@ -120,19 +105,15 @@ function Market:demand(buyer: string, water: Water, day: number): string
     return Market.LEVELS[self:level(buyer, water, day)]
 end
 
--- What that buyer pays for a species of that water today, as a multiplier.
-function Market:multiplier(buyer: string, species: string, water: Water, day: number): number
-    local v = Tuning.LEVEL_MULT[self:level(buyer, water, day)]
-    if table.find(Market.wanted(day, self.pool), species) then v *= Tuning.WANTED_BONUS end
-    return v
+-- What that buyer pays for a fish of that water today, as a multiplier: the rate of the
+-- level the buyer's card shows, and nothing else.
+function Market:multiplier(buyer: string, water: Water, day: number): number
+    return Tuning.LEVEL_MULT[self:level(buyer, water, day)]
 end
 
--- What a species is worth with no buyer in mind (the catch card, the cooler list): the
--- HIGH level's rate, and the wanted bonus.
-function Market:reference(species: string, day: number): number
-    local v = Tuning.LEVEL_MULT[3]
-    if table.find(Market.wanted(day, self.pool), species) then v *= Tuning.WANTED_BONUS end
-    return v
+-- What a fish is worth with no buyer in mind (the cooler list): the HIGH level's rate.
+function Market:reference(): number
+    return Tuning.LEVEL_MULT[3]
 end
 
 -- One fish of that water was sold to that buyer.
@@ -148,7 +129,7 @@ end
 
 -- A separate market with the same numbers, for quoting without changing this one.
 function Market:copy()
-    return Market.new(self:state(), self.pool, self.ids, self.home)
+    return Market.new(self:state(), self.ids, self.home)
 end
 
 return Market

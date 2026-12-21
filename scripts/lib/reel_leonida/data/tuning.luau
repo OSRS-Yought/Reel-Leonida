@@ -13,8 +13,6 @@ return {
     SALES_PER_LEVEL = 8,         -- fish of one water sold to a buyer before their level drops one
     SALES_RECOVER_PER_DAY = 8,   -- of those sales forgotten per in-game day (one level a day)
     SALES_MAX = 24,              -- most sales remembered (three levels down)
-    WANTED_COUNT = 2,            -- wanted species per day
-    WANTED_BONUS = 1.5,          -- what a wanted species pays on top
     BUYER_NEAR = 60,             -- metres at which a spawned buyer appears
     BUYER_FAR = 120,             -- ... and is removed
     FOCUS_GRACE = 6.0,           -- seconds the SELL FISH row stays after the player looks away

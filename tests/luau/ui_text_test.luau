@@ -6,9 +6,7 @@ local Market = require("reel_leonida/economy/market")
 local Fish = require("reel_leonida/inventory/fish")
 
 local P = "crf_permit_generic_m_00"
-local POOL = { P, "a", "b", "c" }
 local day = 1000
-while table.find(Market.wanted(day, POOL), P) do day += 1 end
 local function fish(oz, source)
     return (Fish.new({ species = P, oz = oz, source = source or "game", x = 0, y = 0, z = 0, day = day, hour = 7, unix = 1 }))
 end
@@ -33,7 +31,7 @@ check(t == "UNKNOWN FISH" and b == "Reel Leonida doesn't know this one yet." and
 t, b = CatchCard.kept(fish(257), filled(4))
 check(t == "KEPT" and b == "Permit, 16 lb 1 oz · Cooler 4/12", "kept: " .. b)
 
-local market = Market.new({ last_day = day, sold = {} }, POOL, { "anchor" })
+local market = Market.new({ last_day = day, sold = {} }, { "anchor" })
 local rows = CoolerList.rows(Cooler.new(12), market, day)
 check(CoolerList.title(Cooler.new(12)) == "COOLER 0/12", "the title counts the fish")
 check(#rows == 2 and rows[1].kind == "carry" and rows[2].text == "Empty. Catch something." and rows[2].enabled == false,
@@ -46,7 +44,7 @@ check(#rows == 2 and rows[1].text == "PICK UP COOLER" and rows[2].kind == "fish"
 check(rows[2].enabled ~= false, "a fish row can be picked: the fish goes to the hand")
 
 -- nine fish to a page, then MORE FISH
-local even = Market.new({ last_day = day, sold = {} }, POOL, { "anchor" })
+local even = Market.new({ last_day = day, sold = {} }, { "anchor" })
 rows = CoolerList.rows(filled(12), even, day)
 check(#rows == 11 and rows[1].kind == "carry" and rows[10].index == 9 and rows[10].text == "Permit · 16 lb 1 oz · $233"
     and rows[11].kind == "more", "a full cooler shows nine fish and MORE FISH")

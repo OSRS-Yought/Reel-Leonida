@@ -34,7 +34,7 @@ function M.quote(cooler: any, market: any, buyer: Buyer, day: number, only: Wate
         local water = M.water_of(fish.species)
         if only == nil or only == water then
             local price = Price.quote(fish, Species.by_model[fish.species], buyer.buyer_mod,
-                shadow:multiplier(buyer.id, fish.species, water, day))
+                shadow:multiplier(buyer.id, water, day))
             shadow:sold_to(buyer.id, water)
             table.insert(lines, { index = index, fish = fish, price = price })
             total += price
@@ -69,7 +69,7 @@ function M.commit_one(cooler: any, market: any, buyer: Buyer, day: number,
     if not fish then return nil, "empty" end
     local water = M.water_of(fish.species)
     local price = Price.quote(fish, Species.by_model[fish.species], buyer.buyer_mod,
-        market:multiplier(buyer.id, fish.species, water, day))
+        market:multiplier(buyer.id, water, day))
     local ok, answer = pcall(pay, price)
     if not ok or answer == nil then return nil, "wallet" end
     cooler:remove(index)
