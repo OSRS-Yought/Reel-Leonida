@@ -45,6 +45,12 @@ M.list = {
         home_water = "fresh",
         card = { names = { 0xBB32540E }, desc = 0xB3A14786,
             sentence = "Anakala Sam's will buy <b>fish</b> at their bar." } },
+    -- Two bartenders, read in game on 2026-12-20. No map card yet (its text labels are unread).
+    { id = "la_medusa", kind = "restaurant", name = "La Medusa",
+        x = -3307.56, y = -6591.09, z = 3.03, buyer_mod = 0.9,
+        staff_model = "0XB8765C7261FD163C", -- vise-validate: model-hash
+        also = { { x = -3315.58, y = -6594.72, z = 3.09,
+            staff_model = "0X8C6841A3A768B1A7" } } }, -- vise-validate: model-hash
 } :: { Point }
 
 M.STAFF_REACH = 15   -- metres from the spot within which a person of the model is the buyer
