@@ -16,7 +16,9 @@ Two rules shape every feature:
   prompts are the game's prompts, lists are the game's lists, buyers are people who already stand
   in the world. The mod draws no text of its own except for a fatal error (a missing plugin, a save
   it cannot read).
-- **It has to fit Leonida.** Names, brands, buyers and mechanics stay in-universe.
+- **It has to fit the GTA universe.** Names, brands, buyers and mechanics stay in-universe. Where
+  the game has no brand or example to use, the mod makes a believable parody the way the series
+  does.
 
 ## What 0.1 does
 
