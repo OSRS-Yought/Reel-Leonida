@@ -1,16 +1,14 @@
 # Reel Leonida 0.1 "Keep & Sell" Implementation Plan
 
-*Written by Claude (Anthropic) for Yought (OSRS-Yought), 2026-12-19. Status: **draft for review**. No game code is changed by this document.*
-
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+*Written 2026-12-19 as the build plan for 0.1. The 0.1 that came out of testing differs in places (no pause-menu cooler screen, a physical cooler, trunk storage, bartender buyers); design §9 describes it. Steps use checkbox (`- [ ]`) syntax.*
 
 **Goal:** A playable 0.1: catch a fish, see a catch card, keep or release it, view the cooler from a pause-style screen, sell at blipped sell points for wallet money at prices that shift with what you sell, and have all of it survive saving and loading.
 
-**Architecture:** One watched entry script (`scripts/reel_leonida.luau`) wires small modules under `scripts/lib/reel_leonida/`. Rules (inventory, prices, market, save format, catch flow) are pure Luau with no game calls and are tested offline. Everything that touches the game or VISE's game UI lives in `game/` and is checked in play sessions. The fish-tap plugin is required (Yought, 2026-12-18; this replaces the design's "optional"): weights are the game's own, and without the plugin the mod stays off.
+**Architecture:** One watched entry script (`scripts/reel_leonida.luau`) wires small modules under `scripts/lib/reel_leonida/`. Rules (inventory, prices, market, save format, catch flow) are pure Luau with no game calls and are tested offline. Everything that touches the game or VISE's game UI lives in `game/` and is checked in play sessions. The fish-tap plugin is required (this replaces the design's "optional"): weights are the game's own, and without the plugin the mod stays off.
 
 **Tech Stack:** Luau on VISE 0.9.0 (`vise.native`, `vise.gameui`, `vise.story`, `vise.storage`, VISE's `ui_kit`, `prompt_helpers`, `game_ui` libraries), GTA VI Xbox Series build 1.0.2.1 under VODKA. Offline tests with the `luau` CLI through `tests/luau/run.py`.
 
-**Spec:** [`docs/design/2026-12-18-fishing-mod-design.md`](../design/2026-12-18-fishing-mod-design.md) (approved). Phase 0 facts: [`research/phase0/README.md`](../../research/phase0/README.md).
+**Spec:** [`docs/design/2026-12-18-fishing-mod-design.md`](../design/2026-12-18-fishing-mod-design.md). Phase 0 facts: [`research/phase0/README.md`](../../research/phase0/README.md).
 
 **Builds on:** pull request #2 (fish-tap). This plan uses its Luau files as they are: `game/fishing.luau`, `catch/fish_tap.luau`, `catch/weight.luau`, `data/species.luau`, and `tests/luau/run.py`. Merge #2 first, or start the 0.1 branch from its branch.
 
@@ -26,7 +24,7 @@
 - **Input:** never bind LS+RS (the game's focus control).
 - **Native calls only on ticks**, never at script load.
 - **Log prefix** `[reel] ` on every line, so a session can be read with one filter.
-- **Naming and credit:** the owner is "Yought" everywhere. File headers follow PR #2: `-- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).`
+- **Naming and credit:** the author name is "Yought". File headers follow PR #2: `-- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).`
 - **Each `.luau` file stays under 262,144 bytes** and passes VISE's `validate-luau-scripts.py --strict`.
 
 ## Review Focus
@@ -116,7 +114,7 @@ export type State = {
 
 ## Test rounds
 
-Six play sessions, matching the design's 4–6 estimate. For each round Claude copies only this mod's files into the runner's `scripts\` folder (hot reload picks them up), Yought plays the steps, and Claude reads `[reel]` lines in `vise.log` live. **Back up your save before Rounds 1, 2 and 4**: they delete a fish entity, write to story saves and change wallet money.
+Six play sessions, matching the design's 4–6 estimate. For each round only this mod's files are copied into the runner's `scripts\` folder (hot reload picks them up), the steps are played, and the `[reel]` lines in `vise.log` are read live. **Back up your save before Rounds 1, 2 and 4**: they delete a fish entity, write to story saves and change wallet money.
 
 | Round | After task | You do (about) | Passes when |
 |---|---|---|---|
@@ -156,14 +154,14 @@ Seven things 0.1 depends on have never been tried in the game. Find out before b
 
 - [ ] **Step 2: Validate.** Run: `python3 <VISE checkout>/scripts/validate-luau-scripts.py scripts --strict --check`. Expected: 0 errors, 0 warnings.
 
-- [ ] **Step 3: Round 1 with Yought.** Steps for the player, in order: back up your save. Catch a fish and watch for a KEEP prompt; press it if one shows. Catch another and press F5 while holding it, then walk and cast again. Press F6, F7, F3 (then open the map), F1 (then open the pause menu and select "Reel Leonida"), F11. Start any mission and press F11 again. Sell points are no longer marked in this round: buyers are found by facing them (Task 11). Keys taken on that PC, so not used here: F2 (VISE mouse look), F4 and Insert (VISE menu), F8 (VODKA follow camera), F9 (FPS overlay), F10 (VODKA graphics menu).
+- [ ] **Step 3: Round 1.** Steps for the player, in order: back up your save. Catch a fish and watch for a KEEP prompt; press it if one shows. Catch another and press F5 while holding it, then walk and cast again. Press F6, F7, F3 (then open the map), F1 (then open the pause menu and select "Reel Leonida"), F11. Start any mission and press F11 again. Sell points are no longer marked in this round: buyers are found by facing them (Task 11). Keys taken on that PC, so not used here: F2 (VISE mouse look), F4 and Insert (VISE menu), F8 (VODKA follow camera), F9 (FPS overlay), F10 (VODKA graphics menu).
 
 - [ ] **Step 4: Write `research/0.1-probe/README.md`** with a yes or no and the log evidence for P1 to P7. Where an answer is no, write the fallback from the table below into the task that depends on it before starting that task.
 
 | If this fails | Fallback |
 |---|---|
 | P1: player stuck after delete | Let the game's own release run, then delete the fish as soon as the carry ends (Phase 0 showed it still exists 1.5 m away) |
-| P2: neither prompt shows or reads | Keep on a key and pad button shown in the card text. **Ask Yought which button** |
+| P2: neither prompt shows or reads | Keep on a key and pad button shown in the card text, chosen in play |
 | P3: `_ADD_CASH` absent | Stop and ask. Selling without the game wallet is out of scope |
 | P4: save blob unavailable | `vise.storage` backend only (one cooler for all playthroughs), noted in the README |
 | P5: free text fails | Blip with a stock label; buyer name only on the sell prompt |
@@ -301,8 +299,8 @@ Behaviour the tests pin:
   - `Market.new(state: { last_day: number, mult: { [string]: number } }?, wanted_pool: { string }): Market` (`wanted_pool` is the list of models that can be wanted); `market:advance(day: number)`; `market:multiplier(species: string, water: Water, day: number): number` (the category's multiplier, times the wanted bonus when that species is wanted, clamped); `market:sold(water: Water)`; `market:trend(water: Water): -1 | 0 | 1`; `market:demand(water: Water): "HIGH" | "MEDIUM" | "LOW"`; `Market.top_buyer(day: number, water: Water, buyer_ids: { string }): string` the buyer who pays most for that water today; `market:state()`; with `Water = "salt" | "fresh"`; `Market.wanted(day: number, models: { string }): { string }`.
 
 Decisions:
-- **Demand is per category, not per fish** (Yought, 2026-12-18: with about 50 species a per-fish list is unreadable). Two categories: saltwater and freshwater. Every sale lowers its category; days raise it back. On top of that, two named fish are wanted each day and pay a bonus. Contracts (a buyer asks for a number of one fish at a set price) are the next step after wanted fish and come with restaurant orders, after 0.1. Demand is the same at every buyer in 0.1, except for the day's top buyer.
-- **Top buyer** (Yought, 2026-12-18, after the game's stolen-goods buyers). Each day one buyer is the top payer for saltwater and one for freshwater: `Market.top_buyer` is a pure function of the day, `buyer_ids[((day × 2654435761 + (water == "fresh" and 40503 or 0)) % 2^32) % n + 1]` with the ids sorted. At that buyer the category reads `HIGHEST` in place of its demand word and pays `TOP_BONUS` on top (the entry script passes `buyer_mod × TOP_BONUS` to the quote). Selling there still lowers the category.
+- **Demand is per category, not per fish** (with about 50 species a per-fish list is unreadable). Two categories: saltwater and freshwater. Every sale lowers its category; days raise it back. On top of that, two named fish are wanted each day and pay a bonus. Contracts (a buyer asks for a number of one fish at a set price) are the next step after wanted fish and come with restaurant orders, after 0.1. Demand is the same at every buyer in 0.1, except for the day's top buyer.
+- **Top buyer** (modelled on the game's stolen-goods buyers). Each day one buyer is the top payer for saltwater and one for freshwater: `Market.top_buyer` is a pure function of the day, `buyer_ids[((day × 2654435761 + (water == "fresh" and 40503 or 0)) % 2^32) % n + 1]` with the ids sorted. At that buyer the category reads `HIGHEST` in place of its demand word and pays `TOP_BONUS` on top (the entry script passes `buyer_mod × TOP_BONUS` to the quote). Selling there still lowers the category.
 - **Roster.** `tools/gen_species.py <peds.json>` reads the model names from a local copy of DurtyFree's dump (never committed), keeps `crf_*` fish plus an explicit list of shark, ray and eel models, computes each ID as the low 64 bits of MurmurHash3 x64-128 seed 0 of the lowercased name, and writes `species.luau`. Display names for species not yet caught are derived from the model name and marked `-- name unverified`. Ranges and prices stay hand-kept in a small table inside the tool for the six caught species; the rest have no range and use `DEFAULT_PRICE_PER_LB`. `water` is `"fresh"` for models on a hand-kept freshwater list in the tool (bass, catfish, gar and the like, checked against the dump's names) and `"salt"` for the rest, marked `-- water unverified` until the fish is caught. The six caught species are all saltwater.
 - **Starting prices per lb (placeholders, ours):** porgy 6, parrotfish 8, Spanish mackerel 9, cobia 11, permit 12, red snapper 14.
 - **Price formula.** `lb = oz / 16`; `q` = where `lb` sits in the species range, clamped 0 to 1, or 0 with no range; `price = round(price_per_lb × lb × (1 + SIZE_BONUS × q) × buyer_mod × mult)`, minimum 1.
@@ -411,7 +409,7 @@ m|crf_permit_generic_m_00|850
 
 Where the text is kept, and noticing that the player loaded a different save.
 
-**Decision (Claude's call, a departure from design §7.1, which names `vise.storage`):** the cooler belongs to a playthrough, so 0.1 keeps it **in the player's story saves** with `vise.gameui.save_get` / `save_set` under the name `Reel Leonida`. `vise.storage` is one file for every playthrough and would show the same fish in every save. `vise.storage` is the fallback when the blob API is unavailable (P4).
+**Decision (a departure from design §7.1, which names `vise.storage`):** the cooler belongs to a playthrough, so 0.1 keeps it **in the player's story saves** with `vise.gameui.save_get` / `save_set` under the name `Reel Leonida`. `vise.storage` is one file for every playthrough and would show the same fish in every save. `vise.storage` is the fallback when the blob API is unavailable (P4).
 
 **Files:**
 - Create: `scripts/lib/reel_leonida/persist/store.luau`
@@ -513,8 +511,8 @@ Exact copy:
 - [ ] **Step 5: Write the first `scripts/reel_leonida.luau`.** Tick order: `Ui.tick()`; `store:poll()` (replace cooler and market when it returns a state); every `POLL_EVERY` build a `Snap` from `Fishing` and `World` and call `flow:poll`; `FishTap.update(dt, rod_out or holding)`; on a `View` change update the card and the keep prompt (`Ui.prompt_on(fish, …)`); on a prompt press call `flow:keep()`; on `on_kept` call `store:write`. Log one line per event: `[reel] held <species> <model>`, `[reel] weighed <text> source=<source>`, `[reel] kept <text> cooler=<n>/<cap>`, `[reel] released`, `[reel] keep refused: <reason>`, `[reel] saved mode=<mode>`.
 - [ ] **Step 6: Validate** with `validate-luau-scripts.py --strict --check`. Expected: 0 errors, 0 warnings.
 - [ ] **Step 7: Commit.** `Catch card, keep or release, cooler screen and saves`.
-- [ ] **Step 8: Round 2 with Yought** (see Test rounds). Compare each `[reel] weighed` line with the weight Yought reads off the game's card. Fix and repeat until it passes.
-- [ ] **Step 9: Round 3 with Yought.** Fix and repeat until it passes.
+- [ ] **Step 8: Round 2** (see Test rounds). Compare each `[reel] weighed` line with the weight on the game's card. Fix and repeat until it passes.
+- [ ] **Step 9: Round 3.** Fix and repeat until it passes.
 - [ ] **Step 10: Commit** fixes with the round number in the message.
 
 ---
@@ -553,7 +551,7 @@ Decisions:
 - [ ] **Step 4: Wire into `reel_leonida.luau`:** blips, buyers, the focus row, screen, commit, save.
 - [ ] **Step 5: Run** the tests and the validator. Expected: pass, 0 errors.
 - [ ] **Step 6: Commit.** `Sell points with blips, the sell screen and wallet payment`.
-- [ ] **Step 7: Round 4 with Yought.** Check each `[reel] sold` total against the wallet change Yought reports. Fix and repeat until it passes.
+- [ ] **Step 7: Round 4.** Check each `[reel] sold` total against the wallet change on the HUD. Fix and repeat until it passes.
 
 ---
 
@@ -579,7 +577,7 @@ Behaviour to add and test:
 - [ ] **Step 3: Implement.**
 - [ ] **Step 4: Run** tests and validator. Expected: pass, 0 errors.
 - [ ] **Step 5: Commit.** `Mission gate, hot reload, compatibility log and tick safety`.
-- [ ] **Step 6: Round 5 with Yought.** Read the whole session's `[reel]` lines for errors. With fish-tap installed, this is also its long-session check (design §6.1).
+- [ ] **Step 6: Round 5.** Read the whole session's `[reel]` lines for errors. With fish-tap installed, this is also its long-session check (design §6.1).
 
 ---
 
@@ -597,7 +595,7 @@ Behaviour to add and test:
 - [ ] **Step 5: Delete the two temporary scripts,** and add a README line telling Phase 0 testers to delete `fishing_scout.luau`.
 - [ ] **Step 6: Run** tests and validator. Expected: pass, 0 errors.
 - [ ] **Step 7: Commit, open the pull request,** and after review tag `v0.1.0-rc1`.
-- [ ] **Step 8: Round 6 with Yought** from the rc zip. When it passes, tag `v0.1.0` and update the README status line.
+- [ ] **Step 8: Round 6** from the rc zip. When it passes, tag `v0.1.0` and update the README status line.
 
 ---
 
@@ -611,10 +609,10 @@ Marked so nobody mistakes them for facts.
 
 **Guesses, settled by play:** every number in `data/tuning.luau`; the six starting prices; the six species weight ranges (PR #2's placeholders); nearest-ounce rounding.
 
-**Questions for Yought:**
-1. **Estimated weights.** Answered 2026-12-18: fish-tap is required, so there is no scripts-only mode.
+**Questions settled while planning:**
+1. **Estimated weights.** fish-tap is required, so there is no scripts-only mode.
 2. **Sell points.** Settled so far: Chuck's lure clerk and the Rusty Anchor's bartender. Still open: which fish market is the third buyer (face the person for a couple of seconds so the log reads their model and spot).
-3. **Cooler size.** Answered 2026-12-18: 12 slots, any fish. Yought notes twelve 20 lb fish in a hand cooler is a stretch; a size limit that sends big fish to the boat's fish box is an idea for 0.3.
-4. **Releasing from the cooler** is in (to free a slot). Say if you'd rather fish can only leave by selling.
+3. **Cooler size.** 12 slots, any fish. Twelve 20 lb fish in a hand cooler is a stretch; a size limit that sends big fish to the boat's fish box is an idea for 0.3.
+4. **Releasing from the cooler** is in (to free a slot).
 
 **Out of scope for 0.1, on purpose:** the Leonida Fishing Club "Store" button on the game's own catch screen (it needs native hooks; revisit in 0.2), the carryable cooler prop and boat box (0.3), freshness, restaurant orders and contracts, per-buyer demand, the buyer map card, tiered or locked buyers, the phone market board, a settings file (0.2).
