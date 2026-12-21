@@ -184,7 +184,7 @@ end
 -- side = reached over the side of an open bed; lower = the mod lowers (and raises) the tailgate;
 -- key names the offer (the prompt is remade when it changes); pr, pa, pu = where the prompt goes.
 export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean?, hide: boolean?,
-    side: boolean?, lower: boolean?, turn: number?, key: string?, pr: number?, pa: number?, pu: number? }
+    side: boolean?, lower: boolean?, turn: number?, seat: number?, key: string?, pr: number?, pa: number?, pu: number? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
 -- A named bone of a vehicle in the vehicle's own frame (right, ahead, up), nil when it has none.
@@ -264,6 +264,20 @@ local GATE_DOWN = 0.5   -- how far open (0..1) a tailgate counts as down
 local SIDE_MIN, SIDE_MAX, BED_LONG = 0.6, 2.4, 2.2
 local SIDE_IN_MIN, SIDE_IN_MAX, SIDE_RIGHT = 0.45, 1.3, 0.2
 
+-- A back seat: how far out from the car's side the offer reaches, how far along from the seat,
+-- how far above the seat bone the cooler sits, how far from the car's side the player stands
+-- and how far back of the seat (clear of the door, hinged ahead of it). All guesses.
+local SEAT_REACH, SEAT_ALONG, SEAT_UP, SEAT_STAND, SEAT_BACK = 1.6, 0.9, 0.25, 0.75, 0.25
+
+local function half_width(veh: string): number?
+    local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
+    local lo, hi = buffer.create(0x20), buffer.create(0x20)
+    if not pcall(vise.native.call, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, lo, hi) then return nil end
+    local half = (buffer.readf32(hi, 0) - buffer.readf32(lo, 0)) / 2
+    if half ~= half or half < 0.5 or half > 2.0 then return nil end
+    return half
+end
+
 -- Where the player stands in the vehicle's own frame: right, ahead.
 local function stands(ped: string, veh: string): (number?, number?)
     local px, py = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
@@ -317,6 +331,35 @@ local function behind(ped: string): (Spot?, string?)
     local dx, dy = px - vx, py - vy
     local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
     local place, read = M.trunk_place(veh)
+    local lock = call("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS", "h->i32", veh)
+    if lock ~= lock_seen then
+        lock_seen = lock
+        vise.log("[reel] research: door lock status of the vehicle ahead: " .. tostring(lock))
+    end
+    local locked = lock == 2 or lock == 3 or lock == 4 or lock == 7 or lock == 10
+    -- Beside a rear door of a car: onto the back seat (Yought, 2026-12-20). FIRST TRY. The seat
+    -- on the player's side, by the car's own seat bones; doors 2 and 3 are the rear ones as in
+    -- earlier games (a guess).
+    local half = half_width(veh)
+    if half and math.abs(right) > half and math.abs(right) < half + SEAT_REACH then
+        local name = if right < 0 then "seat_dside_r" else "seat_pside_r"
+        local sx, sy, sz = bone_at(veh, name)
+        if sx and sy and sz and (sx < 0) ~= (right < 0) then   -- a right-hand-drive car: the other bone
+            name = if right < 0 then "seat_pside_r" else "seat_dside_r"
+            sx, sy, sz = bone_at(veh, name)
+        end
+        -- only where that seat has a door of its own (a two-door car has the seat and no way in)
+        local has_door = bone_at(veh, (string.gsub(name, "seat_", "door_"))) ~= nil
+        if has_door and sx and sy and sz and (sx < 0) == (right < 0) and math.abs(ahead - sy) < SEAT_ALONG then
+            local vmodel = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
+            if call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", vmodel) == true then
+                if locked then return nil, "this vehicle is locked (status " .. tostring(lock) .. ")" end
+                local s = if right > 0 then 1 else -1
+                return { veh = veh, right = sx, ahead = sy, up = sz + SEAT_UP, front = false, hide = false,
+                    seat = if s < 0 then 2 else 3, key = "seat" .. tostring(s), pr = s * half, pa = sy, pu = sz + 0.6 }, nil
+            end
+        end
+    end
     if not place then
         return nil, "this vehicle takes no cooler (" .. read .. "; model " .. tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) .. ")"
     end
@@ -338,12 +381,7 @@ local function behind(ped: string): (Spot?, string?)
     -- A locked car keeps its trunk shut; an open bed takes the cooler whatever the locks say
     -- (Yought, 2026-12-20). Lock values as in earlier games (2, 3, 4, 7, 10 = locked): a guess
     -- here, so the value is logged.
-    local lock = call("VEHICLE::GET_VEHICLE_DOOR_LOCK_STATUS", "h->i32", veh)
-    if lock ~= lock_seen then
-        lock_seen = lock
-        vise.log("[reel] research: door lock status of the vehicle ahead: " .. tostring(lock))
-    end
-    if place.hide and (lock == 2 or lock == 3 or lock == 4 or lock == 7 or lock == 10) then
+    if place.hide and locked then
         return nil, "this vehicle is locked (status " .. tostring(lock) .. ")"
     end
     local out = if place.sign > 0 then 0.6 else -0.6
@@ -413,8 +451,15 @@ end
 -- The storage lid (door 5 at whichever end it is: seen in game on a front trunk) opened or shut, and the
 -- player turned to face the way the vehicle faces.
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
-    if spot.side then
-        -- over the side of a bed: nothing to open; the player is turned square to the truck
+    if spot.seat then
+        if open then
+            call("VEHICLE::SET_VEHICLE_DOOR_OPEN", "h,i32,b,b->", spot.veh, spot.seat, false, false)
+        else
+            call("VEHICLE::SET_VEHICLE_DOOR_SHUT", "h,i32,b->", spot.veh, spot.seat, false)
+        end
+    end
+    if spot.side or spot.seat then
+        -- over the side of a bed there is nothing to open; the player is turned square to the vehicle
         if ped then
             local right = stands(ped, spot.veh)
             local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", spot.veh)
@@ -469,7 +514,7 @@ function M.load_now(spot: Spot): boolean
             heading = ch
         end
     end
-    if not spot.hide and type(vz) == "number" then
+    if not spot.hide and not spot.seat and type(vz) == "number" then
         -- an open bed: on top of whatever is already lying there (Yought, 2026-12-20: it sat in
         -- the middle of the bed's clutter). A ray straight down on the spot; mask 19 = map,
         -- vehicles and objects as in earlier games (a guess), the carried cooler left out.
@@ -650,6 +695,8 @@ local TRUNK_GRAB, TRUNK_ENTER_FOR, LID_SHUT_AFTER = 1.6, 0.67, 1.2   -- grab and
 -- version of that one). Grab and set-down times are guesses.
 local VS = "gameplay@interaction_prop@veh_storage@"
 local GATE_STOW, GATE_LIFT = VS .. "storage@tg_down_90cm@med_box_no_handles@stow@stand@lh", VS .. "storage@tg_down_90cm@med_box_no_handles@remove@stand@lh"
+-- a bag onto and off a sedan's back seat (no box version); first try, times are guesses
+local SEAT_STOW, SEAT_LIFT = VS .. "quick_stow@car_sedan@default@duffle@stow@lh", VS .. "quick_stow@car_sedan@default@duffle@remove@lh"
 local SIDE_STOW, SIDE_LIFT = VS .. "quick_stow@pickup_classic@side@duffle_bag@stow@lh", VS .. "quick_stow@pickup_classic@side@duffle_bag@remove@lh"
 
 -- Beside a bed the player is moved to a set distance from the bed's wall before the motion:
@@ -659,41 +706,28 @@ local side_stand, side_release, side_grab = 0.45, 2.0, 1.3
 local sliding: { ped: string, fx: number, fy: number, tx: number, ty: number, z: number, t: number }? = nil
 local SLIDE_FOR = 0.3
 
-function M.tune(what: string, by: number): number
-    if what == "stand" then
-        side_stand = math.clamp(side_stand + by, 0.1, 1.2)
-        return side_stand
-    end
-    if what == "grab" then
-        side_grab = math.clamp(side_grab + by, 0.3, 4.0)
-        return side_grab
-    end
-    side_release = math.clamp(side_release + by, 0.9, 4.4)
-    return side_release
-end
-
 -- Starts the step to the standing spot beside the bed; false when there is none to take.
 function M.side_step(ped: string, spot: Spot): boolean
-    if not spot.side then return false end
+    if not spot.side and not spot.seat then return false end
     local right = stands(ped, spot.veh)
-    local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", spot.veh)
-    local lo, hi = buffer.create(0x20), buffer.create(0x20)
-    if not right or not pcall(vise.native.call, "MISC::GET_MODEL_DIMENSIONS", "u64,buf,buf->", model, lo, hi) then return false end
-    local half = (buffer.readf32(hi, 0) - buffer.readf32(lo, 0)) / 2
-    if half ~= half or half < 0.5 or half > 2.0 then return false end
+    local half = half_width(spot.veh)
+    if not right or not half then return false end
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     local vx, vy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", spot.veh, true)
     local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", spot.veh)
     if type(px) ~= "number" or type(vx) ~= "number" or type(fx) ~= "number" then return false end
-    local r = (if right > 0 then 1 else -1) * (half + side_stand)
-    sliding = { ped = ped, fx = px, fy = py, tx = vx + r * fy + spot.ahead * fx, ty = vy - r * fx + spot.ahead * fy, z = pz, t = 0.0 }
-    vise.log(string.format("[reel] beside the bed: step to %.2f m from the centre line (half width %.2f, was %.2f)", math.abs(r), half, math.abs(right)))
+    local r = (if right > 0 then 1 else -1) * (half + (if spot.seat then SEAT_STAND else side_stand))
+    local a = if spot.seat then spot.ahead - SEAT_BACK else spot.ahead
+    sliding = { ped = ped, fx = px, fy = py, tx = vx + r * fy + a * fx, ty = vy - r * fx + a * fy, z = pz, t = 0.0 }
+    vise.log(string.format("[reel] beside the %s: step to %.2f m from the centre line (half width %.2f, was %.2f)",
+        if spot.seat then "rear door" else "bed", math.abs(r), half, math.abs(right)))
     return true
 end
 
 -- The motion that puts the cooler in at this spot: clip set, seconds of its rf_enter, when the
 -- cooler leaves the hand, when it is over.
 function M.stow_clip(spot: Spot): (string, number, number, number)
+    if spot.seat then return SEAT_STOW, 0.57, 1.7, 3.4 end
     if spot.side then return SIDE_STOW, 0.83, side_release, math.max(4.6, side_release + 1.0) end
     if spot.hide == false then return GATE_STOW, 0.83, 2.2, 4.2 end
     return VS .. "storage@no_tg_60cm@med_box_no_handles@stow@stand@lh", 0.70, 1.6, 3.0
@@ -702,12 +736,14 @@ end
 local function lift_enter_for(): number
     local ft = from_trunk
     if not ft then return LIFT_ENTER_FOR end
+    if ft.seat then return 0.53 end
     if ft.side or ft.hide == false then return 0.90 end
     return TRUNK_ENTER_FOR
 end
 
 local function lift(): (string, number)
     local ft = from_trunk
+    if ft and ft.seat then return SEAT_LIFT, 1.3 end
     if ft and ft.side then return SIDE_LIFT, side_grab end
     if ft and ft.hide == false then return GATE_LIFT, 1.7 end
     if from_trunk then return TRUNK_LIFT, TRUNK_GRAB end
@@ -767,7 +803,10 @@ function M.pick_up(ped: string): boolean
     if not h or carried or not ready or handing then return false end
     -- in a trunk it stays fastened (and hidden) until the hand takes it; the lid opens first
     from_trunk = if load and load.hide ~= nil and fastened then load else nil
-    if from_trunk and from_trunk.hide == false then
+    if from_trunk and from_trunk.seat then
+        M.side_step(ped, from_trunk)
+        vise.log("[reel] cooler off a back seat, door " .. tostring(from_trunk.seat))
+    elseif from_trunk and from_trunk.hide == false then
         -- out of a bed: from behind over the tailgate (lowered for it if up), else over the side
         local right, ahead = stands(ped, from_trunk.veh)
         -- behind = out past the tailgate's hinge; beside the bed a player also stands within
