@@ -177,7 +177,7 @@ HostGame g_game;
 fishcarry::Carry g_carry{g_game};
 fishcarry::Pose g_pose;
 vise_handle_t g_tick{}, g_set{}, g_clear{}, g_query{}, g_pose_set{}, g_pose_reset{}, g_kinds{};
-vise_handle_t g_resolve{}, g_ped_row{};
+vise_handle_t g_resolve{}, g_ped_row{}, g_ui_row{};
 
 // Runs on whichever game thread asks, outside VISE's fault guard: keep it this small.
 bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt)
@@ -490,6 +490,113 @@ void ped_row_reset() noexcept
     g_row_written = 0;
 }
 
+// RESEARCH (ui_row). The game's trunk list draws a row from an item's display entry (the
+// "looks" table: sorted by item key, 0x30 bytes a row, key at +0 and +8). The item every
+// fish answers to has none, which is the presumed reason a stowed fish is counted but not
+// listed. This gives one item a display entry copied from another item's, by publishing a
+// new sorted table with the extra row. The game's own table is left as it was and put back
+// when the plugin stops.
+constexpr uint64_t kItemOwnerRva = 0x0ABB75A0;
+constexpr uint64_t kLooksHeader = 0x110;
+constexpr std::size_t kLooksRow = 0x30;
+uint64_t g_looks_header = 0, g_looks_data = 0;
+uint16_t g_looks_count = 0;
+bool g_looks_changed = false;
+
+void VISE_CALL on_ui_row(void*, vise_str_view_t, vise_str_view_t payload)
+{
+#ifdef _WIN32
+    uint64_t v[2]{};
+    if (!payload.data || payload.len > 256 ||
+        fishcarry::parse_hex({payload.data, payload.len}, v, 2) != 2 || v[0] == 0 ||
+        v[0] > 0xFFFFFFFFull || v[1] > 0xFFFFFFFFull) {
+        g_game.log(true, "fish-carry: ui_row needs \"0x<item> 0x<template item>\"");
+        return;
+    }
+    const uint32_t item = static_cast<uint32_t>(v[0]), from = static_cast<uint32_t>(v[1]);
+    const uint64_t base = g_game.base();
+    uint64_t owner = 0, data = 0;
+    uint16_t count = 0, cap = 0;
+    char line[224];
+    if (base == 0 || !read_game(base + kItemOwnerRva, &owner, 8) || owner == 0 ||
+        !read_game(owner + kLooksHeader, &data, 8) || data == 0 ||
+        !read_game(owner + kLooksHeader + 8, &count, 2) ||
+        !read_game(owner + kLooksHeader + 10, &cap, 2) || count == 0) {
+        g_game.log(true, "fish-carry: ui_row could not read the display table");
+        return;
+    }
+    const std::size_t bytes = (static_cast<std::size_t>(count) + 1) * kLooksRow;
+    auto* rows = static_cast<unsigned char*>(
+        ::VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!rows || !read_game(data, rows, static_cast<std::size_t>(count) * kLooksRow)) {
+        g_game.log(true, "fish-carry: ui_row could not copy the display table");
+        return;
+    }
+    const auto key_at = [&](std::size_t i) {
+        uint32_t k;
+        std::memcpy(&k, rows + i * kLooksRow, 4);
+        return k;
+    };
+    std::size_t place = count, source = count;
+    bool sorted = true, present = false;
+    for (std::size_t i = 0; i < count; ++i) {
+        const uint32_t k = key_at(i);
+        if (i > 0 && key_at(i - 1) >= k) sorted = false;
+        if (k == item) present = true;
+        if (k == from) source = i;
+        if (place == count && k > item) place = i;
+    }
+    std::snprintf(line, sizeof line,
+                  "fish-carry: ui_row table at 0x%llX: %u rows (room %u), sorted %d, item 0x%08X "
+                  "there %d, template 0x%08X at row %d",
+                  static_cast<unsigned long long>(data), static_cast<unsigned>(count),
+                  static_cast<unsigned>(cap), sorted ? 1 : 0, item, present ? 1 : 0, from,
+                  source == count ? -1 : static_cast<int>(source));
+    g_game.log(false, line);
+    if (!sorted || present || source == count || count == 0xFFFF) {
+        g_game.log(true, "fish-carry: ui_row changed nothing");
+        ::VirtualFree(rows, 0, MEM_RELEASE);
+        return;
+    }
+    unsigned char row[kLooksRow];
+    std::memcpy(row, rows + source * kLooksRow, kLooksRow);
+    std::memcpy(row, &item, 4);
+    std::memcpy(row + 8, &item, 4);
+    std::memmove(rows + (place + 1) * kLooksRow, rows + place * kLooksRow,
+                 (count - place) * kLooksRow);
+    std::memcpy(rows + place * kLooksRow, row, kLooksRow);
+    if (!g_looks_changed) {
+        g_looks_header = owner + kLooksHeader;
+        g_looks_data = data;
+        g_looks_count = count;
+    }
+    const uint64_t fresh = reinterpret_cast<uint64_t>(rows);
+    const uint16_t more = static_cast<uint16_t>(count + 1);
+    // Pointer first: with the old count the new table is still sorted and only misses its
+    // last row for the moment between the two writes.
+    const bool ok = write_game(owner + kLooksHeader, &fresh, 8) &&
+                    write_game(owner + kLooksHeader + 8, &more, 2);
+    g_looks_changed = g_looks_changed || ok;
+    std::snprintf(line, sizeof line,
+                  "fish-carry: ui_row gave item 0x%08X a display entry at row %u of %u: %s", item,
+                  static_cast<unsigned>(place), static_cast<unsigned>(more),
+                  ok ? "published" : "NOT published");
+    g_game.log(!ok, line);
+#else
+    (void)payload;
+#endif
+}
+
+// Puts the game's own table back. The copies are never freed: the game may be reading one.
+void ui_row_reset() noexcept
+{
+    if (!g_looks_changed)
+        return;
+    write_game(g_looks_header + 8, &g_looks_count, 2);
+    write_game(g_looks_header, &g_looks_data, 8);
+    g_looks_changed = false;
+}
+
 bool host_usable(const vise_host_api_v1* host) noexcept
 {
     const std::size_t needed =
@@ -502,6 +609,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_ui_row)) host->unsubscribe_event(host->ctx, g_ui_row);
     if (vise_handle_valid(g_ped_row)) host->unsubscribe_event(host->ctx, g_ped_row);
     if (vise_handle_valid(g_resolve)) host->unsubscribe_event(host->ctx, g_resolve);
     if (vise_handle_valid(g_kinds)) host->unsubscribe_event(host->ctx, g_kinds);
@@ -511,7 +619,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     if (vise_handle_valid(g_clear)) host->unsubscribe_event(host->ctx, g_clear);
     if (vise_handle_valid(g_set)) host->unsubscribe_event(host->ctx, g_set);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
-    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = {};
+    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = g_ui_row = {};
 }
 
 } // namespace
@@ -556,6 +664,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.ped_row"),
                                        &on_ped_row, nullptr, &g_ped_row);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.ui_row"),
+                                       &on_ui_row, nullptr, &g_ui_row);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
@@ -577,6 +688,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     // Put the carry data back the way the game loaded it (needs the host for the build check).
     g_pose.reset(g_game);
     ped_row_reset();
+    ui_row_reset();
     g_game.bind(nullptr); // nothing below reaches the host any more
     g_carry.clear_all();
 }
