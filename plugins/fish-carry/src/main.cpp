@@ -700,6 +700,154 @@ void item_set_tick() noexcept
     }
 }
 
+// RESEARCH (trace). Drives VISE's own native call tracer (docs/native-tracer.md, VISE 0.9.1+)
+// to list which game natives the game's scripts call during one action, e.g. stowing an
+// animal in a trunk. Payload "start" clears and starts; "stop <name>" stops and writes
+// _research-logs/trace-<name>.txt (one line per native: hits, last arguments, last result)
+// and trace-<name>-recent.jsonl (the last calls in order) beside the runner. Changes nothing.
+struct TraceEvent {
+    uint64_t seq, timestamp_us, hash;
+    uint32_t source, arg_count;
+    uint64_t args[4], result;
+    uint32_t is_unnamed;
+    char name[96];
+};
+struct TraceSummary {
+    uint64_t hash, hit_count;
+    uint32_t arg_count, is_unnamed;
+    uint64_t last_args[4], last_result;
+    char name[96];
+};
+struct TraceStats {
+    uint64_t total_hits, unique_hashes, recorded_events, retained_events;
+    uint32_t enabled, game_hook_active;
+};
+struct TraceApi {
+    uint32_t size, version;
+    void* ctx;
+    uint32_t (VISE_CALL* is_enabled)(void*);
+    void (VISE_CALL* set_enabled)(void*, uint32_t);
+    void (VISE_CALL* set_flags)(void*, uint32_t, uint32_t, uint32_t, uint32_t);
+    vise_status_t (VISE_CALL* add_allow)(void*, uint64_t);
+    vise_status_t (VISE_CALL* add_block)(void*, uint64_t);
+    void (VISE_CALL* clear_filters)(void*);
+    void (VISE_CALL* clear_records)(void*);
+    void (VISE_CALL* stats)(void*, TraceStats*);
+    uint32_t (VISE_CALL* snapshot_recent)(void*, TraceEvent*, uint32_t);
+    uint32_t (VISE_CALL* snapshot_summary)(void*, TraceSummary*, uint32_t);
+    vise_status_t (VISE_CALL* dump_to_file)(void*, const char*, uint32_t);
+    void (VISE_CALL* record_event)(void*, const TraceEvent*);
+};
+TraceApi g_trace{};
+vise_handle_t g_trace_event{};
+
+bool trace_ready() noexcept
+{
+#ifdef _WIN32
+    if (g_trace.set_enabled)
+        return true;
+    const HMODULE core = ::GetModuleHandleA("vise_core.dll");
+    using Bridge = int VISE_CALL(void*, uint32_t);
+    auto* bridge = core ? reinterpret_cast<Bridge*>(reinterpret_cast<void*>(
+                              ::GetProcAddress(core, "vise_core_get_native_tracer_bridge")))
+                        : nullptr;
+    TraceApi api{};
+    if (!bridge || !bridge(&api, sizeof api) || api.version != 1 || api.size < sizeof api ||
+        !api.set_enabled || !api.snapshot_summary) {
+        g_game.log(true, "fish-carry: trace: this VISE has no native tracer to drive");
+        return false;
+    }
+    g_trace = api;
+    return true;
+#else
+    return false;
+#endif
+}
+
+void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
+{
+#ifdef _WIN32
+    const std::string text = payload.data && payload.len <= 96 ? std::string{payload.data, payload.len} : "";
+    if (!trace_ready())
+        return;
+    char line[256];
+    if (text == "start") {
+        g_trace.set_enabled(g_trace.ctx, 0);
+        g_trace.clear_filters(g_trace.ctx);
+        g_trace.set_flags(g_trace.ctx, 0, 1, 0, 0); // every game native, not the mods' own
+        g_trace.clear_records(g_trace.ctx);
+        g_trace.set_enabled(g_trace.ctx, 1);
+        TraceStats st{};
+        g_trace.stats(g_trace.ctx, &st);
+        std::snprintf(line, sizeof line, "fish-carry: trace started (on %u, game hook %u)",
+                      st.enabled, st.game_hook_active);
+        g_game.log(false, line);
+        return;
+    }
+    if (text.rfind("stop ", 0) != 0 || text.size() < 6) {
+        g_game.log(true, "fish-carry: trace needs \"start\" or \"stop <name>\"");
+        return;
+    }
+    std::string name = text.substr(5);
+    for (char& ch : name)
+        if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-'))
+            ch = '-';
+    g_trace.set_enabled(g_trace.ctx, 0);
+    TraceStats st{};
+    g_trace.stats(g_trace.ctx, &st);
+    // Beside the runner: <runner>\plugins\fish-carry.asi -> <runner>\_research-logs\.
+    char self[MAX_PATH]{};
+    HMODULE me = nullptr;
+    ::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCSTR>(&on_trace), &me);
+    ::GetModuleFileNameA(me, self, sizeof self - 1);
+    std::string dir = self;
+    for (int cut = 0; cut < 2; ++cut) {
+        const std::size_t slash = dir.find_last_of("\\/");
+        if (slash == std::string::npos) break;
+        dir.resize(slash);
+    }
+    dir += "\\_research-logs";
+    ::CreateDirectoryA(dir.c_str(), nullptr);
+    const std::string summary_path = dir + "\\trace-" + name + ".txt";
+    const std::string recent_path = dir + "\\trace-" + name + "-recent.jsonl";
+    constexpr uint32_t kRows = 8192;
+    auto* rows = static_cast<TraceSummary*>(
+        ::VirtualAlloc(nullptr, sizeof(TraceSummary) * kRows, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    uint32_t got = 0, wrote = 0;
+    if (rows) {
+        got = g_trace.snapshot_summary(g_trace.ctx, rows, kRows);
+        if (std::FILE* f = std::fopen(summary_path.c_str(), "wb")) {
+            for (uint32_t i = 0; i < got && i < kRows; ++i) {
+                const TraceSummary& r = rows[i];
+                char nm[97]{};
+                std::memcpy(nm, r.name, 96);
+                std::fprintf(f, "%016llX %8llu args %u %016llX %016llX %016llX %016llX -> %016llX %s\n",
+                             static_cast<unsigned long long>(r.hash),
+                             static_cast<unsigned long long>(r.hit_count), r.arg_count,
+                             static_cast<unsigned long long>(r.last_args[0]),
+                             static_cast<unsigned long long>(r.last_args[1]),
+                             static_cast<unsigned long long>(r.last_args[2]),
+                             static_cast<unsigned long long>(r.last_args[3]),
+                             static_cast<unsigned long long>(r.last_result), nm);
+                ++wrote;
+            }
+            std::fclose(f);
+        }
+        ::VirtualFree(rows, 0, MEM_RELEASE);
+    }
+    const vise_status_t dumped = g_trace.dump_to_file(g_trace.ctx, recent_path.c_str(), 1);
+    std::snprintf(line, sizeof line,
+                  "fish-carry: trace stopped: %llu calls, %llu natives, %u rows written to trace-%s.txt, recent calls %s",
+                  static_cast<unsigned long long>(st.total_hits),
+                  static_cast<unsigned long long>(st.unique_hashes), wrote, name.c_str(),
+                  vise_status_name(dumped));
+    g_game.log(wrote == 0, line);
+#else
+    (void)payload;
+#endif
+}
+
 bool host_usable(const vise_host_api_v1* host) noexcept
 {
     const std::size_t needed =
@@ -712,6 +860,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_trace_event)) host->unsubscribe_event(host->ctx, g_trace_event);
     if (vise_handle_valid(g_ui_row)) host->unsubscribe_event(host->ctx, g_ui_row);
     if (vise_handle_valid(g_ped_row)) host->unsubscribe_event(host->ctx, g_ped_row);
     if (vise_handle_valid(g_resolve)) host->unsubscribe_event(host->ctx, g_resolve);
@@ -722,7 +871,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     if (vise_handle_valid(g_clear)) host->unsubscribe_event(host->ctx, g_clear);
     if (vise_handle_valid(g_set)) host->unsubscribe_event(host->ctx, g_set);
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
-    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = g_ui_row = {};
+    g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = g_ui_row = g_trace_event = {};
 }
 
 } // namespace
@@ -770,6 +919,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.ui_row"),
                                        &on_ui_row, nullptr, &g_ui_row);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.trace"), &on_trace,
+                                       nullptr, &g_trace_event);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);

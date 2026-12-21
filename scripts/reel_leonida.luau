@@ -1174,18 +1174,31 @@ local function icon_sheet(): (string, string)
     return string.format("ICONS PAGE %d OF %d", icon_page, math.ceil(#ICONS / ICONS_PER_PAGE)), table.concat(parts)
 end
 
--- TEMPORARY research (Num 3): asks the fish-carry plugin (0.0.8) to give the item every
--- fish answers to (0x49D27B05) a display entry copied from an iguana carcass item
--- (0x08F159F4). A trunk counts a stowed fish but lists no row for it, and that item has no
--- display entry: this tests whether that is the reason. The row would carry the iguana's name.
-local function stow_research()
+-- TEMPORARY research (Num 3): asks the fish-carry plugin (0.0.10) to list every game native
+-- the game's scripts call for the next 25 s (VISE's native tracer), into
+-- _research-logs/trace-<n>.txt. Press, then stow the animal in the trunk: comparing a fish
+-- with an iguana shows which call makes a carcass item for one and not the other.
+local trace_left: number? = nil
+local trace_n = 0
+local function stow_research(dt: number)
+    if trace_left then
+        trace_left -= dt
+        if trace_left <= 0 then
+            trace_left = nil
+            local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.trace", "stop " .. trace_n)
+            log(string.format("research: trace %d stop sent %s", trace_n, tostring(ok)))
+        end
+        return
+    end
     if select(2, pcall(vise.input.just_pressed, "NUMPAD3")) ~= true then return end
-    local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.ui_row", "0x49D27B05 0x08F159F4")
-    log("research: ui_row asked, sent " .. tostring(ok))
+    trace_n += 1
+    trace_left = 25.0
+    local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.trace", "start")
+    log(string.format("research: trace %d start sent %s", trace_n, tostring(ok)))
 end
 
 local function card_tick(dt: number)
-    stow_research()
+    stow_research(dt)
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
         icon_page = (icon_page + 1) % (math.ceil(#ICONS / ICONS_PER_PAGE) + 1)
         card_wait = 0
