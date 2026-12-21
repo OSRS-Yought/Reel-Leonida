@@ -503,6 +503,13 @@ function M.load_now(spot: Spot): boolean
             local dx, dy = cx - vx, cy - vy
             spot.right = math.clamp(dx * fy - dy * fx, -0.35, 0.35)
             spot.ahead = spot.ahead + math.clamp(dx * fx + dy * fy - spot.ahead, -0.3, 0.3)
+            -- and clear of the tailgate: it came to rest up on the gate's top edge (screenshot)
+            local place = M.trunk_place(spot.veh)
+            if place then
+                local hinge = place.ahead + place.sign * BED_IN
+                local along = math.clamp((hinge - spot.ahead) * place.sign, 0.65, 1.5)
+                spot.ahead = hinge - place.sign * along
+            end
             x = vx + spot.right * fy + spot.ahead * fx
             y = vy - spot.right * fx + spot.ahead * fy
         end
@@ -544,11 +551,16 @@ function M.load_now(spot: Spot): boolean
         local r0, a0 = spot.right, spot.ahead
         local inward = if spot.front then -0.3 else 0.3   -- further into the bed, away from the tailgate
         local best: { r: number, a: number, hi: number, spread: number }? = nil
-        for i, c in { { r0, a0 }, { r0 * 0.5, a0 }, { 0.0, a0 }, { 0.0, a0 + inward }, { r0 * 0.5, a0 + inward }, { 0.0, a0 - inward } } do
+        -- Of the flat places the LOWEST wins (the floor, not the top of a rail, a gate or a box
+        -- that happens to be level); the asked place wins a tie.
+        for _, c in { { r0, a0 }, { r0 * 0.5, a0 }, { 0.0, a0 }, { 0.0, a0 + inward }, { r0 * 0.5, a0 + inward }, { 0.0, a0 + 2 * inward } } do
             local lo, hi = probe(c[1], c[2])
-            if lo and hi and (not best or hi - lo < best.spread) then
-                best = { r = c[1], a = c[2], hi = hi, spread = hi - lo }
-                if hi - lo < 0.05 then break end
+            if lo and hi then
+                local spread = hi - lo
+                local flat, best_flat = spread < 0.05, best ~= nil and best.spread < 0.05
+                if not best or (flat and (not best_flat or hi < best.hi - 0.05)) or (not flat and not best_flat and spread < best.spread) then
+                    best = { r = c[1], a = c[2], hi = hi, spread = spread }
+                end
             end
         end
         if best then
