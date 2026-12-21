@@ -595,11 +595,11 @@ local function cooler_tick(dt: number)
     end
     -- TEMPORARY tuning (Num 4 / 6, Num 2 / 8): beside a truck bed, how far from its wall the
     -- player stands and when the cooler leaves the hand.
-    for key, t in { NUMPAD4 = { "stand", -0.05 }, NUMPAD6 = { "stand", 0.05 }, NUMPAD2 = { "release", -0.1 }, NUMPAD8 = { "release", 0.1 } } do
+    for key, t in { NUMPAD4 = { "stand", -0.05 }, NUMPAD6 = { "stand", 0.05 }, NUMPAD2 = { "release", -0.1 }, NUMPAD8 = { "release", 0.1 }, NUMPAD0 = { "grab", -0.1 }, NUMPAD5 = { "grab", 0.1 } } do
         if select(2, pcall(vise.input.just_pressed, key)) == true then
             local v = CoolerProp.tune(t[1], t[2])
             log(string.format("tuning: bed side %s %.2f", t[1], v))
-            pcall(vise.subtitle.show, if t[1] == "stand" then string.format("Stand %.0f cm from the bed", v * 100) else string.format("Cooler let go at %.1f s", v), 3000)
+            pcall(vise.subtitle.show, if t[1] == "stand" then string.format("Stand %.0f cm from the bed", v * 100) elseif t[1] == "grab" then string.format("Cooler taken at %.1f s", v) else string.format("Cooler let go at %.1f s", v), 3000)
         end
     end
     -- TEMPORARY test key (Num 7): the cooler is set down beside the player, wherever it was.

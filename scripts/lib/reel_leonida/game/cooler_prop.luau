@@ -450,6 +450,18 @@ function M.load_now(spot: Spot): boolean
     local y = vy - spot.right * fx + spot.ahead * fy
     local heading = if type(vh) == "number" then (if spot.front then vh + math.pi else vh) else nil
     local up = spot.up
+    if spot.side and entity and type(vy) == "number" then
+        -- over the side: it stays where the hand has brought it (it jumped to the set spot
+        -- before, Yought's screenshots 2026-12-20), kept off the bed's walls
+        local cx, cy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", entity, true)
+        if type(cx) == "number" and type(cy) == "number" then
+            local dx, dy = cx - vx, cy - vy
+            spot.right = math.clamp(dx * fy - dy * fx, -0.35, 0.35)
+            spot.ahead = spot.ahead + math.clamp(dx * fx + dy * fy - spot.ahead, -0.3, 0.3)
+            x = vx + spot.right * fy + spot.ahead * fx
+            y = vy - spot.right * fx + spot.ahead * fy
+        end
+    end
     if not spot.hide and type(vz) == "number" then
         -- an open bed: on top of whatever is already lying there (Yought, 2026-12-20: it sat in
         -- the middle of the bed's clutter). A ray straight down on the spot; mask 19 = map,
@@ -612,7 +624,7 @@ local SIDE_STOW, SIDE_LIFT = VS .. "quick_stow@pickup_classic@side@duffle_bag@st
 -- Beside a bed the player is moved to a set distance from the bed's wall before the motion:
 -- from anywhere else the cooler went through the wall (Yought, 2026-12-20). The distance and
 -- the moment the cooler leaves the hand are tuned in game with test keys (M.tune).
-local side_stand, side_release = 0.45, 2.0
+local side_stand, side_release, side_grab = 0.45, 2.0, 1.3
 local sliding: { ped: string, fx: number, fy: number, tx: number, ty: number, z: number, t: number }? = nil
 local SLIDE_FOR = 0.3
 
@@ -620,6 +632,10 @@ function M.tune(what: string, by: number): number
     if what == "stand" then
         side_stand = math.clamp(side_stand + by, 0.1, 1.2)
         return side_stand
+    end
+    if what == "grab" then
+        side_grab = math.clamp(side_grab + by, 0.3, 4.0)
+        return side_grab
     end
     side_release = math.clamp(side_release + by, 0.9, 4.4)
     return side_release
@@ -661,7 +677,7 @@ end
 
 local function lift(): (string, number)
     local ft = from_trunk
-    if ft and ft.side then return SIDE_LIFT, 2.0 end
+    if ft and ft.side then return SIDE_LIFT, side_grab end
     if ft and ft.hide == false then return GATE_LIFT, 1.7 end
     if from_trunk then return TRUNK_LIFT, TRUNK_GRAB end
     local w = WAYS[STYLE]
