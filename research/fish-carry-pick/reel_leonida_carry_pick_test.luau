@@ -1370,53 +1370,25 @@ end
 -- gopher tortoise hold with the snapper's turn; then the alternative holds to compare.
 local TUCK = { 0, 0, 0, -59, -54, 26 }
 -- Poses: sweep 2 fits (hold-sweep/fits-sweep2.csv), fitted at about 1.1x the biggest length seen.
+-- Sweep 5 (2026-12-21): two-arm holds for the six biggest fish and the stingray. "size" = the
+-- pose is worked out from the spawned fish (its length and nose distance) the way the mod's
+-- data/carry does for the front carry. Sweeps 1 to 4: this file's history and hold-sweep/*.log.
 local SWEEP: { { any } } = {
-    { "Rock sea bass", 0x42C055F4, { -0.01, -0.008, 0, 45, 0, 10 } }, -- blue jay
-    { "Striped bass", 0x44B16C54, { -0.001, -0.063, -0.045, -30, -5, -20 } }, -- barn owl
-    { "Bluegill", 0x2ACBC2B7, { 0, 0, 0.005, 25, 0, 0 } }, -- sanderling
-    { "Koi carp", 0x44B16C54, { 0.002, -0.005, -0.005, 0, 0, 0 } },
-    { "Channel catfish", 0x44B16C54, { 0.002, -0.03, -0.008, -25, 25, -15 } },
-    { "Lake chubsucker", 0x2ACBC2B7, { 0, 0, 0, 25, 0, 10 } },
-    { "Frankenfish", 0x4815950F, { 0, 0, 0, 0, 0, 0 } }, -- monk parakeet
-    { "Tiger grouper", 0x44B16C54, { 0.002, -0.006, -0.015, -25, 5, -5 } },
-    { "Bluestriped grunt", 0x2ACBC2B7, { 0, 0, 0, 30, 0, 10 } },
-    { "Atlantic thread herring", 0x0962D042, { 0, 0, 0, 0, 0, 0 } }, -- leopard frog
-    { "Stoplight parrotfish", 0xC758F6C8, { 0.002, 0.002, -0.003, 0, 0, 0 } }, -- rock pigeon
-    { "Redfin pickerel", 0x2ACBC2B7, { -0.008, 0.005, -0.005, 25, 0, 5 } },
-    { "Yellowtail snapper", 0x4815950F, { -0.005, 0.005, -0.008, 0, 0, 0 } },
-    { "Redbreast sunfish", 0x0962D042, { 0, 0, 0, 0, 0, 0 } },
-    { "Largemouth bass", 0xC758F6C8, { 0, -0.003, 0.005, 0, 0, 0 } },
-    { "Atlantic Spanish mackerel", 0x25E20C4C, { -0.01, -0.035, 0.01, 20, 0, 0 } }, -- killdeer
-    { "Bluegill", 0x0962D042, { 0.002, -0.013, 0.02, 0, 0, 0 } }, -- alternatives from here on
-    { "Tiger grouper", 0xC758F6C8, { -0.003, -0.053, -0.063, 5, 5, -5 } },
-    { "Snook", 0x4815950F, { 0.002, -0.02, -0.005, 0, 0, 0 } },
-    -- Sweep 4: Yought found the softshell tuck worse than the tortoise's; he asked for thick
-    -- fish slung UNDER THE ARM. So: the real underarm family at pose 0 (pelican, goose, great
-    -- blue heron), then the tortoise tuck as the fallback. These run once each.
-    { "Saltwater fish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
-    { "Saltwater fish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
-    { "Saltwater fish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
-    { "Black grouper", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
-    { "Black grouper", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
-    { "Black grouper", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
-    { "Hogfish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
-    { "Hogfish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
-    { "Hogfish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
-    { "Red lionfish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
-    { "Red lionfish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
-    { "Red lionfish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
-    { "Atlantic spadefish", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
-    { "Atlantic spadefish", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
-    { "Atlantic spadefish", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
-    { "Striped bass", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 }, true }, -- brown pelican
-    { "Striped bass", 0x35682464, { 0, 0, 0, 0, 0, 0 }, true }, -- Canada goose
-    { "Striped bass", 0x1AFF408D, { 0, 0, 0, 0, 0, 0 }, true }, -- great blue heron
-    { "Saltwater fish", 0x98FCBFD7, { 0.002, -0.003, 0.005, -59, -54, 26 }, true }, -- gopher tortoise tuck
-    { "Black grouper", 0x98FCBFD7, { -0.003, 0, 0.002, -59, -54, 26 }, true }, -- gopher tortoise tuck
-    { "Hogfish", 0x98FCBFD7, { -0.015, 0, -0.013, -59, -54, 26 }, true }, -- gopher tortoise tuck
-    { "Red lionfish", 0x98FCBFD7, { -0.015, 0.007, -0.025, -59, -54, 26 }, true }, -- gopher tortoise tuck
-    { "Atlantic spadefish", 0x98FCBFD7, { 0, 0, 0, -59, -54, 26 }, true }, -- gopher tortoise tuck
-    { "Striped bass", 0x98FCBFD7, { 0, 0.01, 0.005, -59, -54, 26 }, true }, -- gopher tortoise tuck
+    { "Atlantic goliath grouper", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
+    { "Atlantic bluefin tuna", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
+    { "Blacktip shark", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
+    { "Atlantic sailfish", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
+    { "North Atlantic swordfish", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
+    { "Nurse shark", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
+    { "Atlantic goliath grouper", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
+    { "Atlantic bluefin tuna", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
+    { "Blacktip shark", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
+    { "Atlantic sailfish", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
+    { "North Atlantic swordfish", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
+    { "Nurse shark", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
+    { "Atlantic stingray", 0xF0B34B1B, { 0, 0, 0, 0, 0, 0 } }, -- iguana hang
+    { "Atlantic stingray", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 } }, -- brown pelican
+    { "Atlantic stingray", 0x5FC9153D, { 0, 0, 0, 0, 0, 0 } }, -- snapping turtle front carry
 }
 -- The fitted holds run twice: each spawn comes out a different size, and the fit needs the
 -- spread. Entries with a true fourth field run once.
@@ -1429,7 +1401,7 @@ do
     SWEEP = runs
 end
 local SWEEP_SETTLE = 4.0 -- 2.5 s caught two entries before the hands had settled
-type Sweep = { i: number, e: string?, t: number, stage: string, asks: number, held_t: number }
+type Sweep = { i: number, e: string?, t: number, stage: string, asks: number, held_t: number, pose: { number }? }
 local sweep: Sweep? = nil
 
 local function sweep_model(name: string): string?
@@ -1441,7 +1413,7 @@ end
 
 local function sweep_dump(entry: { any }, e: string, ped: string)
     local a = ACTION[entry[2]]
-    local pose = entry[3] or { 0, 0, 0, 0, 0, 0 }
+    local pose = (sweep :: Sweep).pose or { 0, 0, 0, 0, 0, 0 }
     -- Length from the fish's bones (the two farthest apart), as the review pass measures it.
     local pts: { { number } } = {}
     local missing = 0
@@ -1480,6 +1452,10 @@ local function sweep_dump(entry: { any }, e: string, ped: string)
     end
     rng("L", ped, 119, 181)
     rng("R", ped, 327, 389)
+    -- the body for the two-arm carries: every bone below the left hand's and between the hands'
+    -- (spine, neck, clavicles, upper and lower arms are among them), by index
+    rng("body", ped, 0, 118)
+    rng("body", ped, 182, 326)
     rng("fish", e, 0, 199)
     local ok, x, y, z = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", e, true)
     if ok and type(x) == "number" then
@@ -1507,9 +1483,11 @@ local function sweep_start_entry(s: Sweep)
     local a = ACTION[entry[2]]
     vise.events.emit(EV_POSE_RESET)
     poses = {}
-    if a then
+    s.pose = nil
+    if a and entry[3] ~= "size" then
         local pose = table.clone(entry[3] or { 0, 0, 0, 0, 0, 0 })
         poses[a] = pose
+        s.pose = pose
         send_pose(a, pose)
     end
     vise.events.emit(EV_CLEAR, "all")
@@ -1565,6 +1543,47 @@ local function sweep_tick(dt: number)
         sweep_start_entry(s)
     elseif s.stage == "dying" then
         if s.t >= 1.0 and s.e then
+            if SWEEP[s.i][3] == "size" then
+                -- the mod's formula for the front carry (data/carry): x = 0.21 - 0.8 x nose
+                -- distance, y = 0.04 x L / 1.2, z = 0.13 x L / 1.2, tilt 15
+                local pts: { { number } } = {}
+                local okc, ox, oy, oz = native("ENTITY::GET_ENTITY_COORDS", "h,b->v3", s.e, true)
+                if okc and type(ox) == "number" then
+                    local o = to_model(ped, ox, oy, oz)
+                    if o then table.insert(pts, o) end
+                end
+                local missing = 0
+                for i = 0, 120 do
+                    local v = local_bone(s.e, ped, i)
+                    if v then missing = 0; table.insert(pts, v) else
+                        missing += 1
+                        if missing >= 8 then break end
+                    end
+                end
+                local len, nose = 0, 0
+                if #pts > 1 then
+                    local pa, pb = pts[1], pts[1]
+                    local function far(p: { number }, q: { number }): number
+                        return math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 + (p[3] - q[3]) ^ 2)
+                    end
+                    for i = 1, #pts do
+                        for k = i + 1, #pts do
+                            local d = far(pts[i], pts[k])
+                            if d > len then len, pa, pb = d, pts[i], pts[k] end
+                        end
+                    end
+                    nose = math.min(far(pts[1], pa), far(pts[1], pb))
+                end
+                local a = ACTION[SWEEP[s.i][2]]
+                local k = len / 1.2
+                local pose = { 0.21 - 0.8 * nose, 0.04 * k, 0.13 * k, 0, 15, 0 }
+                s.pose = pose
+                if a then
+                    poses[a] = pose
+                    send_pose(a, pose)
+                end
+                log(string.format("sweep: size pose for %s: length %.3f nose %.3f", SWEEP[s.i][1], len, nose))
+            end
             native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", s.e, 0,
                 "0x0000000000000000", "0x0000000000000000", false, false)
             s.stage, s.t = "dead", 0
@@ -1624,15 +1643,21 @@ local function remove_all()
     made, jobs, last_fish = {}, {}, nil
 end
 
+-- Sweep 5 runs beside the mod itself: only the End key is live, and nothing else in this
+-- script runs unless a sweep is on (its other keys are the mod's test keys too).
+local SWEEP_ONLY = true
 local function pressed(key: string): boolean
+    if SWEEP_ONLY and key ~= "END" then return false end
     return select(2, pcall(vise.input.just_pressed, key)) == true
 end
 
 vise.on_tick(function(dt: number)
-    local stored = CoolerStore.tick(dt)
-    if stored then log("store: " .. stored) end
-    CoolerProp.tick(dt, player())
-    if sweep then pcall(sweep_tick, dt) else pcall(watch, dt) end
+    if not SWEEP_ONLY then
+        local stored = CoolerStore.tick(dt)
+        if stored then log("store: " .. stored) end
+        CoolerProp.tick(dt, player())
+    end
+    if sweep then pcall(sweep_tick, dt) elseif not SWEEP_ONLY then pcall(watch, dt) end
     for _ = 1, math.min(8, #out_lines) do
         log(table.remove(out_lines, 1) :: string)
     end
@@ -1759,4 +1784,4 @@ vise.on_unload(function()
 end)
 
 vise.events.emit(EV_QUERY)
-log("loaded: End hold sweep, Num 9 fish, Num 6 next kind of fish, Num 5 next big-animal carry, Num 3 / Num 2 next / previous carry, Num 8 ask the game, Num 0 off / on, Num 7 remove; shift: Num 4 value, Num + / Num -, Num / cooler reach, Num . reset")
+log("loaded: End hold sweep 5 (the other keys are off)")
