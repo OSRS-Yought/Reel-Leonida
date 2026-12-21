@@ -188,7 +188,7 @@ end
 -- side = reached over the side of an open bed; lower = the mod lowers (and raises) the tailgate;
 -- key names the offer (the prompt is remade when it changes); pr, pa, pu = where the prompt goes.
 export type Spot = { veh: string, right: number, ahead: number, up: number, front: boolean?, hide: boolean?,
-    side: boolean?, lower: boolean?, deck: boolean?, aft: boolean?, turn: number?, seat: number?, key: string?, pr: number?, pa: number?, pu: number? }
+    side: boolean?, lower: boolean?, deck: boolean?, aft: boolean?, high: boolean?, turn: number?, seat: number?, key: string?, pr: number?, pa: number?, pu: number? }
 
 -- The place in the vehicle the player stands behind, or nil and why not.
 -- A named bone of a vehicle in the vehicle's own frame (right, ahead, up), nil when it has none.
@@ -272,6 +272,7 @@ local SIDE_IN_MIN, SIDE_IN_MAX, SIDE_RIGHT = 0.45, 1.3, 0.2
 -- how far above the seat bone the cooler sits, how far from the car's side the player stands
 -- and how far back of the seat (clear of the door, hinged ahead of it). All guesses.
 local SEAT_REACH, SEAT_ALONG, SEAT_UP, SEAT_STAND, SEAT_BACK = 1.6, 0.9, -0.05, 0.75, 0.25
+local SEAT_HIGH = 0.7   -- a place this far above the ground takes the waist-high reach (a guess)
 
 local function half_width(veh: string): number?
     local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
@@ -418,7 +419,7 @@ local function behind(ped: string): (Spot?, string?)
                     vise.log("[reel] research: back seat " .. said)
                 end
                 return { veh = veh, right = sx, ahead = sy + 0.1, up = sz + SEAT_UP, front = false, hide = false,
-                    seat = door, key = "seat" .. tostring(s), pr = s * half, pa = sy, pu = sz + 0.6 }, nil
+                    high = type(vz) == "number" and vz + sz + SEAT_UP - (pz - FEET) > SEAT_HIGH, seat = door, key = "seat" .. tostring(s), pr = s * half, pa = sy, pu = sz + 0.6 }, nil
             end
         end
     end
@@ -906,6 +907,14 @@ function M.side_step(ped: string, spot: Spot): boolean
     local tx, ty = vx + r * fy + a * fx, vy - r * fx + a * fy
     sliding = { ped = ped, fx = px, fy = py, tx = tx, ty = ty, z = pz, t = 0.0 }
     if spot.seat then
+        -- A seat well above the knee takes the waist-high reach (the 60 cm one bent to the cab
+        -- floor of a pickup while the cooler was on the seat: Yought's screenshot 2026-12-20).
+        local _, _, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", spot.veh, true)
+        if type(vz) == "number" and type(pz) == "number" then
+            local above = vz + spot.up - (pz - FEET)
+            spot.high = above > SEAT_HIGH
+            vise.log(string.format("[reel] research: back seat place %.2f above the feet, %s reach", above, if spot.high then "waist-high" else "knee-high"))
+        end
         local sx, sy = vx + spot.right * fy + spot.ahead * fx, vy - spot.right * fx + spot.ahead * fy
         call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, math.atan2(-(sx - tx), sy - ty))
     end
@@ -917,6 +926,7 @@ end
 -- The motion that puts the cooler in at this spot: clip set, seconds of its rf_enter, when the
 -- cooler leaves the hand, when it is over.
 function M.stow_clip(spot: Spot): (string, number, number, number)
+    if spot.seat and spot.high then return GATE_STOW, 0.83, 2.2, 4.2 end
     if spot.seat then return SEAT_STOW, 0.70, 1.6, 3.0 end
     if spot.side then return SIDE_STOW, 0.83, side_release, math.max(4.6, side_release + 1.0) end
     if spot.hide == false then return GATE_STOW, 0.83, 2.2, 4.2 end
@@ -926,13 +936,14 @@ end
 local function lift_enter_for(): number
     local ft = from_trunk
     if not ft then return LIFT_ENTER_FOR end
-    if ft.seat then return 0.67 end
+    if ft.seat and not ft.high then return 0.67 end
     if ft.side or ft.hide == false then return 0.90 end
     return TRUNK_ENTER_FOR
 end
 
 local function lift(): (string, number)
     local ft = from_trunk
+    if ft and ft.seat and ft.high then return GATE_LIFT, 1.7 end
     if ft and ft.seat then return SEAT_LIFT, 1.6 end
     if ft and ft.side then return SIDE_LIFT, side_grab end
     if ft and ft.hide == false then return GATE_LIFT, 1.7 end
