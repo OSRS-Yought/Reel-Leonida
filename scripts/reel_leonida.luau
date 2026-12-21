@@ -553,6 +553,7 @@ local function cooler_tick(dt: number)
                     run.stage, run.t, run.door = -1, 0.0, dc
                     pcall(vise.anim.play, p, dc, "door_open", { blend_in = 0.2, blend_out = 0.2, auto_request = true })
                 else
+                    CoolerProp.seat_door(run.spot, true)
                     run.stage, run.t = 1, 0.0
                     pcall(vise.anim.play, p, run.dict, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
                 end
@@ -605,7 +606,7 @@ local function cooler_tick(dt: number)
         local dict, enter, in_at, done = CoolerProp.stow_clip(trunk_spot)
         trunk_run = { spot = trunk_spot, t = 0.0, stage = 1, dict = dict, enter = enter, in_at = in_at, done = done }
         trunk_spot = nil
-        CoolerProp.trunk_lid(trunk_run.spot, true, p)
+        CoolerProp.trunk_lid(trunk_run.spot, true, p, true)   -- a rear door opens after the step
         if CoolerProp.side_step(p, trunk_run.spot) then
             trunk_run.stage = 0
         else

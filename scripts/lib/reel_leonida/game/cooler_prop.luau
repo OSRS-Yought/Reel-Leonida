@@ -539,8 +539,9 @@ end
 
 -- `hand`: a rear door is left for the hand to open (M.seat_door at M.DOOR_SWING_AT).
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?, hand: boolean?)
-    if spot.seat and not (open and hand and M.door_clip(spot)) then M.seat_door(spot, open) end
-    if spot.side or spot.seat then
+    if spot.seat and not (open and hand) then M.seat_door(spot, open) end
+    if spot.seat then return end   -- the player is placed and turned by side_step
+    if spot.side then
         -- over the side of a bed there is nothing to open; the player is turned square to the vehicle
         if ped then
             local right = stands(ped, spot.veh)
@@ -877,6 +878,7 @@ local SIDE_STOW, SIDE_LIFT = VS .. "quick_stow@pickup_classic@side@duffle_bag@st
 -- from anywhere else the cooler went through the wall (Yought, 2026-12-20). The distance and
 -- the moment the cooler leaves the hand are tuned in game with test keys (M.tune).
 local side_stand, side_release, side_grab = 0.45, 2.0, 1.3
+local SEAT_OUT, SEAT_AFT = 0.45, 0.6   -- from the body's side, and back of the cooler's place on the seat (guesses)
 local sliding: { ped: string, fx: number, fy: number, tx: number, ty: number, z: number, t: number }? = nil
 local SLIDE_FOR = 0.3
 
@@ -892,7 +894,21 @@ function M.side_step(ped: string, spot: Spot): boolean
     if type(px) ~= "number" or type(vx) ~= "number" or type(fx) ~= "number" then return false end
     local r = (if right > 0 then 1 else -1) * (half + (if spot.seat then SEAT_STAND else side_stand))
     local a = if spot.seat then spot.ahead - SEAT_BACK else spot.ahead
-    sliding = { ped = ped, fx = px, fy = py, tx = vx + r * fy + a * fx, ty = vy - r * fx + a * fy, z = pz, t = 0.0 }
+    if spot.seat then
+        -- At the rear edge of the door opening, close to the body, turned toward the seat: out of
+        -- the door's swing (it is hinged ahead of the seat). Standing level with the seat the
+        -- opening door pushed the player round and the reach went through it (Yought, 2026-12-20).
+        local bx = bone_at(spot.veh, if spot.seat == 1 then "door_dside_r" else "door_pside_r")
+        local body = if bx and math.abs(bx) > 0.4 and math.abs(bx) < half then math.abs(bx) else half - 0.25
+        r = (if right > 0 then 1 else -1) * (body + SEAT_OUT)
+        a = spot.ahead - SEAT_AFT
+    end
+    local tx, ty = vx + r * fy + a * fx, vy - r * fx + a * fy
+    sliding = { ped = ped, fx = px, fy = py, tx = tx, ty = ty, z = pz, t = 0.0 }
+    if spot.seat then
+        local sx, sy = vx + spot.right * fy + spot.ahead * fx, vy - spot.right * fx + spot.ahead * fy
+        call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, math.atan2(-(sx - tx), sy - ty))
+    end
     vise.log(string.format("[reel] beside the %s: step to %.2f m from the centre line (half width %.2f, was %.2f)",
         if spot.seat then "rear door" else "bed", math.abs(r), half, math.abs(right)))
     return true
@@ -1009,6 +1025,12 @@ function M.pick_up(ped: string): boolean
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", h, STYLE, NO_ONE, 0, 0)
     if Guard.off("TASK::TASK_CARRIABLE") then return false end
     local dc = if from_trunk then M.door_clip(from_trunk) else nil
+    if from_trunk and from_trunk.seat and not dc then
+        -- no hand pull: the door swings once the player has stepped clear of it
+        door_first = { t = -0.35, swung = false, dict = "", playing = true }
+        lift_base = false
+        return true
+    end
     if dc then
         -- the hand opens the rear door first; the lift starts when that is over (tick)
         -- (after the step to the standing spot: started during it, the pull was not seen)
@@ -1150,11 +1172,11 @@ function M.tick(dt: number, ped: string?): string?
                 df.playing = true
                 Guard.try("anim.play", vise.anim.play, ped, df.dict, "door_open", { blend_in = 0.2, blend_out = 0.2, auto_request = true })
             end
-            if not df.swung and df.t >= M.DOOR_SWING_AT then
+            if not df.swung and df.t >= (if df.dict == "" then 0.0 else M.DOOR_SWING_AT) then
                 df.swung = true
                 if from_trunk then M.seat_door(from_trunk, true) end
             end
-            if df.t >= M.DOOR_OPEN_FOR then
+            if df.t >= (if df.dict == "" then 0.35 else M.DOOR_OPEN_FOR) then
                 door_first = nil
                 handing = 0.0
                 Guard.try("anim.play", vise.anim.play, ped, (lift()), LIFT_ENTER, { blend_in = 0.2, blend_out = 0.0, auto_request = true })
