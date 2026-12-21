@@ -473,24 +473,48 @@ function M.load_now(spot: Spot): boolean
         -- an open bed: on top of whatever is already lying there (Yought, 2026-12-20: it sat in
         -- the middle of the bed's clutter). A ray straight down on the spot; mask 19 = map,
         -- vehicles and objects as in earlier games (a guess), the carried cooler left out.
-        -- Five rays, under the middle and the four corners of the cooler, and the highest hit
-        -- counts: on one ray it came to rest tilted on a wheel arch (Yought's screenshot).
-        local best: number? = nil
-        for _, o in { { 0.0, 0.0 }, { 0.22, 0.15 }, { -0.22, 0.15 }, { 0.22, -0.15 }, { -0.22, -0.15 } } do
-            local rx, ry = x + o[1] * fy + o[2] * fx, y - o[1] * fx + o[2] * fy
-            local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
-                "v3,v3,i32,h,i32->i32", rx, ry, vz + up + 1.2, rx, ry, vz + up - 0.3, 19, entity or NO_ONE, 7)
-            if okr and type(ray) == "number" then
-                local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
-                pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
-                local top = buffer.readf32(at, 8)
-                if buffer.readu32(hit, 0) ~= 0 and top == top and top > vz + up - 0.3 and top < vz + up + 1.2 and (not best or top > best) then
-                    best = top
+        -- Five rays, under the middle and the four corners of the cooler. Where they agree the
+        -- place is flat. On one ray it came to rest tilted on a wheel arch; on the highest of
+        -- five it hung in the air with one corner over the arch (Yought's screenshots). So the
+        -- place is moved toward the middle of the bed until it is flat; failing that the
+        -- flattest place tried, on its highest point.
+        local function probe(r: number, a: number): (number?, number?)
+            local lo: number?, hi: number? = nil, nil
+            for _, o in { { 0.0, 0.0 }, { 0.22, 0.15 }, { -0.22, 0.15 }, { 0.22, -0.15 }, { -0.22, -0.15 } } do
+                local rx, ry = vx + (r + o[1]) * fy + (a + o[2]) * fx, vy - (r + o[1]) * fx + (a + o[2]) * fy
+                local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+                    "v3,v3,i32,h,i32->i32", rx, ry, vz + up + 1.2, rx, ry, vz + up - 0.3, 19, entity or NO_ONE, 7)
+                if okr and type(ray) == "number" then
+                    local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+                    pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", ray, hit, at, normal, ent, false)
+                    local top = buffer.readf32(at, 8)
+                    if buffer.readu32(hit, 0) ~= 0 and top == top and top > vz + up - 0.3 and top < vz + up + 1.2 then
+                        if not lo or top < lo then lo = top end
+                        if not hi or top > hi then hi = top end
+                    end
                 end
             end
+            return lo, hi
         end
-        vise.log(string.format("[reel] research: bed surface, highest of 5 rays %s (spot was %.2f)", if best then string.format("%.2f", best - vz) else "none", up))
-        if best then up = best - vz + 0.02 end
+        local r0, a0 = spot.right, spot.ahead
+        local inward = if spot.front then -0.3 else 0.3   -- further into the bed, away from the tailgate
+        local best: { r: number, a: number, hi: number, spread: number }? = nil
+        for i, c in { { r0, a0 }, { r0 * 0.5, a0 }, { 0.0, a0 }, { 0.0, a0 + inward }, { r0 * 0.5, a0 + inward }, { 0.0, a0 - inward } } do
+            local lo, hi = probe(c[1], c[2])
+            if lo and hi and (not best or hi - lo < best.spread) then
+                best = { r = c[1], a = c[2], hi = hi, spread = hi - lo }
+                if hi - lo < 0.05 then break end
+            end
+        end
+        if best then
+            vise.log(string.format("[reel] research: bed surface at right %.2f ahead %.2f (asked %.2f %.2f), height %.2f, uneven by %.2f",
+                best.r, best.a, r0, a0, best.hi - vz, best.spread))
+            spot.right, spot.ahead = best.r, best.a
+            x, y = vx + best.r * fy + best.a * fx, vy - best.r * fx + best.a * fy
+            up = best.hi - vz + 0.02
+        else
+            vise.log("[reel] research: bed surface: no ray hit")
+        end
         spot.up = up
     end
     -- for a lidded trunk the new cooler is made out of sight below the car, and only shows
