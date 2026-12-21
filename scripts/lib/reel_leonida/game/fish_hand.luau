@@ -80,6 +80,36 @@ function M.tick_all(dt: number)
     if director then pcall(function() director:tick(dt) end) end
 end
 
+-- TEMPORARY research (2026-12-20): a dead animal of `model` a step ahead of the player, to
+-- compare the game's own trunk stow and take-out of a real carcass with a fish's.
+local carcass: { h: string, t: number }? = nil
+function M.research_carcass(ped: string, model: string): boolean
+    if not director then
+        local ok, d = pcall(function() return NpcDirector.Director.new({ default_cleanup_mode = "delete" }) end)
+        if not ok or not d then return false end
+        director = d
+    end
+    local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
+    local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
+    if type(x) ~= "number" or type(fx) ~= "number" or type(fy) ~= "number" then return false end
+    return (pcall(function()
+        director:spawn_async({ model = model, x = x + fx * 1.2, y = y + fy * 1.2, z = z, snap_ground = false,
+            search_radius = 3.0, timeout_ms = 8000 },
+            function(h: string?, err: string?)
+                vise.log("[reel] research: carcass " .. (if h then "made" else "not made: " .. tostring(err)))
+                if h then carcass = { h = h, t = 0.3 } end
+            end)
+    end))
+end
+function M.research_tick(dt: number)
+    local c = carcass
+    if not c then return end
+    c.t -= dt
+    if c.t > 0 then return end
+    carcass = nil
+    call("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", c.h, 0, "0x0000000000000000", "0x0000000000000000", false, false)
+end
+
 local Hand = {}
 Hand.__index = Hand
 

@@ -243,6 +243,11 @@ end
 
 local function hand_tick(dt: number)
     let_go_research(dt)
+    -- TEMPORARY research (Num 5): a dead green iguana at the player's feet
+    FishHand.research_tick(dt)
+    if ped and select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
+        log("test key: dead iguana asked for, " .. tostring(FishHand.research_carcass(ped, "0xF5AFAB9D3DC3D199"))) -- vise-validate: model-hash
+    end
     local stored = CoolerStore.tick(dt)
     local se = storing_entry
     if stored == "stored" and se then
