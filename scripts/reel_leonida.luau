@@ -1197,16 +1197,54 @@ local function stow_research(dt: number)
     log(string.format("research: trace %d start sent %s", trace_n, tostring(ok)))
 end
 
--- TEMPORARY research (Num 6): asks the fish-carry plugin (0.0.12) to give every fish model
--- the green iguana's loot table key, the number the game's trunk script reads to turn a
--- stowed animal into a carcass item with a row in the trunk's list. With it a stowed fish
--- should get a row (named like the iguana, for this test).
+-- TEMPORARY research (Num 6): gives every fish three carcass items of its own (Fresh, Good,
+-- Spoiled), so a fish stowed in a trunk shows in the game's STORAGE list under its own name.
+-- The items are copies of the green iguana's three carcass items, made with VISE's item
+-- natives; the fish-carry plugin (0.0.14) then ties them to the fish: loot table, award pool
+-- and the carcass award's lists (see plugins/fish-carry, RESEARCH (carcass)). One species a
+-- tick: each new item makes VISE copy the game's item display table.
+local CARCASS_LIKE = { 0x194E64E7, 0x81A7F37E, 0x4CF15671 }  -- the iguana leaf table's rows, in order
+local CARCASS_MARK = { 0x5EA51DE1, 0x5EA51DE2, 0x5EA51DE3 }
+local CARCASS_GRADE = { "Fresh", "Good", "Spoiled" }
+local carcass_at = 0            -- 0 = not asked; else the next species to make items for
+local carcass_words: { string } = {}
+local carcass_bad = 0
+local function carcass_item(sp: any, q: number): number
+    return bit32.bxor(tonumber(string.sub(sp.id, -8), 16) or 0, CARCASS_MARK[q])
+end
 local function loot_research()
-    if select(2, pcall(vise.input.just_pressed, "NUMPAD6")) ~= true then return end
-    local models = { "0xF5AFAB9D3DC3D199" } -- vise-validate: model-hash
-    for _, sp in Species.list do table.insert(models, sp.id) end
-    local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.loot_like", table.concat(models, " "))
-    log(string.format("research: loot_like asked for %d fish, sent %s", #models - 1, tostring(ok)))
+    if carcass_at == 0 then
+        if select(2, pcall(vise.input.just_pressed, "NUMPAD6")) ~= true then return end
+        carcass_at = 1
+        carcass_bad = 0
+        carcass_words = { "0xF5AFAB9D3DC3D199" } -- vise-validate: model-hash
+        return
+    end
+    if carcass_at < 0 then return end
+    local sp = Species.list[carcass_at]
+    if sp then
+        table.insert(carcass_words, sp.id)
+        for q = 1, 3 do
+            local item = carcass_item(sp, q)
+            local ok, made = pcall(vise.native.call, "VISE::_ITEM_INFO_ADD", "u64,u64->i32", item, CARCASS_LIKE[q])
+            local name = buffer.fromstring(CARCASS_GRADE[q] .. " " .. sp.name .. "\0")
+            local ok2, named = pcall(vise.native.call, "VISE::_ITEM_SET_NAME", "u64,buf->i32", item, name)
+            if not (ok and made == 1 and ok2 and named == 1) then
+                carcass_bad += 1
+                if carcass_bad <= 4 then
+                    log(string.format("research: carcass item 0x%08X for %s: add %s %s, name %s %s", item, sp.name,
+                        tostring(ok), tostring(made), tostring(ok2), tostring(named)))
+                end
+            end
+            table.insert(carcass_words, string.format("0x%08X", item))
+        end
+        carcass_at += 1
+        return
+    end
+    local n = carcass_at - 1
+    carcass_at = -1
+    local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.carcass", table.concat(carcass_words, " "))
+    log(string.format("research: carcass items for %d fish (%d not clean), sent %s", n, carcass_bad, tostring(ok)))
 end
 
 local function card_tick(dt: number)

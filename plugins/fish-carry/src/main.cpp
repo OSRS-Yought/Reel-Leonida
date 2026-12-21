@@ -741,6 +741,7 @@ struct TraceApi {
 TraceApi g_trace{};
 vise_handle_t g_trace_event{};
 vise_handle_t g_loot_like{};
+vise_handle_t g_carcass{};
 
 bool trace_ready() noexcept
 {
@@ -882,7 +883,7 @@ struct LootAdd {
     uint64_t count;
     uint8_t was;
 };
-LootAdd g_loot_adds[96];
+LootAdd g_loot_adds[160];
 std::size_t g_loot_added = 0;
 
 struct LootMap {
@@ -1010,7 +1011,7 @@ void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
         uint64_t control = 0;
         // leave the map at least a quarter free: the game's own inserts must never be the
         // ones to find it full
-        if (g_loot_added >= 96 || map.entries + 1 > map.groups_n * 12 ||
+        if (g_loot_added >= 160 || map.entries + 1 > map.groups_n * 12 ||
             loot_find(map, fkey, &control) != 0 || control == 0) {
             ++failed;
             continue;
@@ -1045,6 +1046,393 @@ void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
 #endif
 }
 
+// RESEARCH (carcass). The real thing after loot_like's proof: every fish gets carcass items of
+// its own, so the trunk's STORAGE list names the fish. The script made the items already with
+// VISE::_ITEM_INFO_ADD (copies of one of the animal's carcass items, answered by VISE from the
+// game's record lookup image+0x00B1ED80). This does the rest, the way the game's data has it
+// for the animal:
+//  - the item's record gets the fish's model (+0x28) and loot key (+0x30) in place of the
+//    animal's;
+//  - the fish's loot key gets a table of three rows (the animal's leaf table: one carcass item
+//    for each of three conditions), the rows being the fish's three items;
+//  - each item gets an award pool of its own (pool table: *(image+0x0ABB81F8)+0x30, rows of
+//    0x48 sorted by key, u16 count +0x38; a row: key +0 and +8, elements +0x18 (12 bytes:
+//    item, f32 1, 0), u16 count +0x20);
+//  - the carcass award (0xE60B22ED, awards at manager+0x18, rows of 0x70) lists those pools
+//    (u32 keys, row+0x60, u16 count +0x68) and has an entry for each item (0x30 bytes sorted
+//    by item, row+0x20, u16 count +0x28; +0x28 of an entry points at a slot holding the
+//    address of the item's pool row + 8). The trunk script walks the award's pools to find
+//    the one holding the item the loot table gave.
+// The game's own arrays are never written: bigger copies are published and the old ones are
+// put back when the plugin stops.
+// Payload "0x<animal model> then for each fish 0x<fish model> 0x<item> 0x<item> 0x<item>".
+constexpr uint64_t kRecordManagerRva = 0x0ABB75A0;
+constexpr uint64_t kRecordLookupRva = 0x00B1ED80;
+constexpr uint64_t kAwardManagerRva = 0x0ABB81F8;
+constexpr uint32_t kCarcassAward = 0xE60B22ED;
+constexpr std::size_t kAwardRow = 0x70, kPoolRow = 0x48, kAwardEntry = 0x30, kLootRow = 0x28;
+using RecordLookupFn = void*(void* manager, uint32_t item);
+
+struct Published {
+    uint64_t at = 0;       // where the game keeps the pointer; the u16 count is at `at + 8`
+    uint64_t was = 0;      // the game's own array
+    uint16_t was_n = 0, was_cap = 0;
+    uint64_t mine = 0;
+};
+Published g_pub_pools, g_pub_entries, g_pub_keys;
+
+bool publish(Published& p, uint64_t at, uint64_t mine, uint16_t count) noexcept
+{
+    uint8_t head[12]{};
+    if (!read_game(at, head, sizeof head))
+        return false;
+    Published now;
+    now.at = at;
+    now.mine = mine;
+    std::memcpy(&now.was, head, 8);
+    std::memcpy(&now.was_n, head + 8, 2);
+    std::memcpy(&now.was_cap, head + 10, 2);
+    // Pointer, then count. The new array holds every old row among the new ones, so it is
+    // only right together with its count: this runs on the script thread, the one reader of
+    // these tables (the trunk script's natives).
+    const uint16_t counts[2] = {count, count};
+    if (!write_game(at, &mine, 8) || !write_game(at + 8, counts, 4))
+        return false;
+    if (p.at == 0)
+        p = now;       // remember the game's own array once
+    else
+        p.mine = mine;
+    return true;
+}
+
+void unpublish(Published& p) noexcept
+{
+    uint64_t now = 0;
+    if (p.at != 0 && read_game(p.at, &now, 8) && now == p.mine) {
+        const uint16_t counts[2] = {p.was_n, p.was_cap};
+        write_game(p.at + 8, counts, 4);
+        write_game(p.at, &p.was, 8);
+    }
+    p = {};
+}
+
+void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
+{
+#ifdef _WIN32
+    static uint64_t v[1 + 4 * 60];
+    std::size_t given = 0;
+    if (payload.data && payload.len <= 8192)
+        given = fishcarry::parse_hex({payload.data, payload.len}, v, sizeof v / sizeof v[0]);
+    const uint64_t base = g_game.base();
+    uint8_t start[sizeof kModelLookupStart]{};
+    char line[300];
+    if (given < 5 || (given - 1) % 4 != 0 || base == 0 || g_pub_pools.at != 0 ||
+        !read_game(base + kModelLookupRva, start, sizeof start) ||
+        std::memcmp(start, kModelLookupStart, sizeof start) != 0) {
+        g_game.log(true, "fish-carry: carcass needs \"0x<animal> (0x<fish> 0x<item> 0x<item> 0x<item>)...\", once, on the known game build");
+        return;
+    }
+    const std::size_t fish_n = (given - 1) / 4;
+    auto* model_of = reinterpret_cast<ModelLookupFn*>(base + kModelLookupRva);
+    auto* record_of = reinterpret_cast<RecordLookupFn*>(base + kRecordLookupRva);
+    const uint64_t animal = reinterpret_cast<uint64_t>(model_of(v[0], nullptr, false));
+    uint32_t key = 0;
+    uint64_t loot = 0, awards = 0, records = 0;
+    uint8_t head[0x40]{};
+    if (animal == 0 || !read_game(animal + kLootKeyAt, &key, 4) || key == 0 ||
+        !read_game(base + kLootManagerRva, &loot, 8) || !read_game(loot, head, 0x10) ||
+        !read_game(base + kRecordManagerRva, &records, 8) || records == 0 ||
+        !read_game(base + kAwardManagerRva, &awards, 8)) {
+        g_game.log(true, "fish-carry: carcass: the animal or a manager cannot be read");
+        return;
+    }
+    // ---- the animal's leaf table: down the first rows until they are items (kind 0x0B)
+    static LootMap maps[17];
+    std::size_t maps_n = 0;
+    uint64_t extra = 0;
+    uint16_t extra_n = 0;
+    std::memcpy(&extra, head, 8);
+    std::memcpy(&extra_n, head + 8, 2);
+    if (loot_map(loot + 0x10, maps[maps_n]))
+        ++maps_n;
+    for (uint16_t i = 0; i < extra_n && i < 16; ++i)
+        if (loot_map(extra + i * 0x18ull, maps[maps_n]))
+            ++maps_n;
+    auto slot_of = [&](uint32_t k, int* home) -> uint64_t {
+        for (std::size_t m = 0; m < maps_n; ++m)
+            if (const uint64_t at = loot_find(maps[m], k, nullptr)) {
+                if (home)
+                    *home = static_cast<int>(m);
+                return at;
+            }
+        return 0;
+    };
+    int home = -1;
+    uint8_t leaf_slot[kLootSlot]{};
+    uint8_t leaf_rows[3 * kLootRow]{};
+    bool leaf = false;
+    uint32_t walk = key;
+    for (int depth = 0; depth < 5 && !leaf; ++depth) {
+        int m = -1;
+        const uint64_t at = slot_of(walk, &m);
+        uint64_t rows = 0;
+        uint16_t n = 0;
+        uint32_t kind = 0;
+        if (at == 0 || !read_game(at, leaf_slot, sizeof leaf_slot))
+            break;
+        if (depth == 0)
+            home = m;
+        std::memcpy(&rows, leaf_slot + 0x10, 8);
+        std::memcpy(&n, leaf_slot + 0x18, 2);
+        if (n == 0 || !read_game(rows, leaf_rows, kLootRow))
+            break;
+        std::memcpy(&kind, leaf_rows + 0x18, 4);
+        if (kind == 0x0B) {
+            leaf = n >= 3 && read_game(rows, leaf_rows, sizeof leaf_rows);
+            break;
+        }
+        std::memcpy(&walk, leaf_rows, 4);
+    }
+    uint32_t template_item = 0;
+    std::memcpy(&template_item, leaf_rows, 4);
+    if (!leaf || home < 0) {
+        g_game.log(true, "fish-carry: carcass: the animal's loot table has no three-item leaf");
+        return;
+    }
+    // ---- the award's row, the pools, and the template's pool row and award entry
+    uint64_t award_rows = 0, pools = 0;
+    uint16_t award_n = 0, pools_n = 0;
+    if (!read_game(awards, head, sizeof head))
+        return;
+    std::memcpy(&award_rows, head + 0x18, 8);
+    std::memcpy(&award_n, head + 0x20, 2);
+    std::memcpy(&pools, head + 0x30, 8);
+    std::memcpy(&pools_n, head + 0x38, 2);
+    uint64_t award = 0;
+    uint8_t arow[kAwardRow]{};
+    for (uint32_t lo = 0, hi = award_n; lo < hi;) {
+        const uint32_t mid = (lo + hi) / 2;
+        uint32_t k = 0;
+        if (!read_game(award_rows + mid * kAwardRow, &k, 4))
+            break;
+        if (k == kCarcassAward) {
+            award = award_rows + mid * kAwardRow;
+            break;
+        }
+        if (k < kCarcassAward)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    uint64_t entries = 0, keys = 0;
+    uint16_t entries_n = 0, keys_n = 0;
+    if (award == 0 || !read_game(award, arow, sizeof arow) || pools_n == 0 || pools_n > 4000) {
+        g_game.log(true, "fish-carry: carcass: the carcass award or the pools cannot be read");
+        return;
+    }
+    std::memcpy(&entries, arow + 0x20, 8);
+    std::memcpy(&entries_n, arow + 0x28, 2);
+    std::memcpy(&keys, arow + 0x60, 8);
+    std::memcpy(&keys_n, arow + 0x68, 2);
+    const std::size_t add = fish_n * 3;
+    const std::size_t pools_total = pools_n + add, entries_total = entries_n + add, keys_total = keys_n + add;
+    const std::size_t bytes = pools_total * kPoolRow + entries_total * kAwardEntry + keys_total * 4 +
+                              add * (12 + 8) + fish_n * 3 * kLootRow + 64;
+    auto* mem = static_cast<uint8_t*>(::VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    if (!mem || entries_n == 0 || entries_n > 2000 || keys_n > 2000 || entries_total > 60000) {
+        g_game.log(true, "fish-carry: carcass: no memory, or the award's lists are not as expected");
+        return;
+    }
+    uint8_t* my_pools = mem;
+    uint8_t* my_entries = my_pools + pools_total * kPoolRow;
+    uint8_t* my_keys = my_entries + entries_total * kAwardEntry;
+    uint8_t* my_elements = my_keys + ((keys_total * 4 + 15) & ~std::size_t{15});
+    uint8_t* my_slots = my_elements + ((add * 12 + 15) & ~std::size_t{15});
+    uint8_t* my_rows = my_slots + add * 8;
+    if (!read_game(pools, my_pools, pools_n * kPoolRow) || !read_game(entries, my_entries, entries_n * kAwardEntry) ||
+        !read_game(keys, my_keys, keys_n * 4ull)) {
+        g_game.log(true, "fish-carry: carcass: the game's lists cannot be copied");
+        return;
+    }
+    uint8_t pool_like[kPoolRow]{}, entry_like[kAwardEntry]{};
+    bool have_pool = false, have_entry = false;
+    for (std::size_t i = 0; i < pools_n && !have_pool; ++i) {
+        uint64_t list = 0;
+        uint32_t item = 0;
+        std::memcpy(&list, my_pools + i * kPoolRow + 0x18, 8);
+        if (read_game(list, &item, 4) && item == template_item) {
+            std::memcpy(pool_like, my_pools + i * kPoolRow, kPoolRow);
+            have_pool = true;
+        }
+    }
+    for (std::size_t i = 0; i < entries_n && !have_entry; ++i) {
+        uint32_t item = 0;
+        std::memcpy(&item, my_entries + i * kAwardEntry, 4);
+        if (item == template_item) {
+            std::memcpy(entry_like, my_entries + i * kAwardEntry, kAwardEntry);
+            have_entry = true;
+        }
+    }
+    if (!have_pool || !have_entry) {
+        std::snprintf(line, sizeof line, "fish-carry: carcass: template item 0x%08X has pool %d, award entry %d",
+                      template_item, have_pool, have_entry);
+        g_game.log(true, line);
+        return;
+    }
+    // sorted inserts into my copies (rows sorted by their first u32)
+    auto insert = [](uint8_t* rows, std::size_t& n, std::size_t size, const uint8_t* row) {
+        uint32_t k = 0;
+        std::memcpy(&k, row, 4);
+        std::size_t at = 0;
+        for (; at < n; ++at) {
+            uint32_t have = 0;
+            std::memcpy(&have, rows + at * size, 4);
+            if (have >= k)
+                break;
+        }
+        std::memmove(rows + (at + 1) * size, rows + at * size, (n - at) * size);
+        std::memcpy(rows + at * size, row, size);
+        ++n;
+    };
+    auto has_key = [](const uint8_t* rows, std::size_t n, std::size_t size, uint32_t k) {
+        for (std::size_t i = 0; i < n; ++i) {
+            uint32_t have = 0;
+            std::memcpy(&have, rows + i * size, 4);
+            if (have == k)
+                return true;
+        }
+        return false;
+    };
+    std::size_t pn = pools_n, en = entries_n, kn = keys_n, made = 0;
+    unsigned fish_done = 0, no_record = 0, no_room = 0, records_set = 0;
+    static uint32_t pool_keys[3 * 60];
+    static uint32_t pool_items[3 * 60];
+    void* record_manager = reinterpret_cast<void*>(records);
+    for (std::size_t f = 0; f < fish_n; ++f) {
+        const uint64_t model = v[1 + f * 4];
+        const uint64_t record = reinterpret_cast<uint64_t>(model_of(model, nullptr, false));
+        uint32_t fkey = 0;
+        uint64_t infos[3]{};
+        bool ok = record != 0 && record != animal && read_game(record + kLootKeyAt, &fkey, 4) && fkey != 0 &&
+                  slot_of(fkey, nullptr) == 0;
+        for (int q = 0; q < 3 && ok; ++q) {
+            const uint32_t item = static_cast<uint32_t>(v[2 + f * 4 + q]);
+            infos[q] = reinterpret_cast<uint64_t>(record_of(record_manager, item));
+            uint32_t have = 0;
+            // VISE's copy of the template's record: entry = info - 8, key at entry + 0
+            ok = infos[q] != 0 && read_game(infos[q] - 8, &have, 4) && have == item &&
+                 !has_key(my_entries, en, kAwardEntry, item);
+        }
+        if (!ok) {
+            ++no_record;
+            continue;
+        }
+        // the loot table of this fish: the animal's leaf rows with the fish's items
+        LootMap& map = maps[home];
+        uint64_t control = 0;
+        if (g_loot_added >= 160 || map.entries + 1 > map.groups_n * 12 || loot_find(map, fkey, &control) != 0 ||
+            control == 0) {
+            ++no_room;
+            continue;
+        }
+        uint8_t* rows = my_rows + f * 3 * kLootRow;
+        std::memcpy(rows, leaf_rows, 3 * kLootRow);
+        for (int q = 0; q < 3; ++q) {
+            const uint32_t item = static_cast<uint32_t>(v[2 + f * 4 + q]);
+            std::memcpy(rows + q * kLootRow, &item, 4);
+            // the record: this fish's model and loot key where the animal's are
+            uint64_t was_model = 0;
+            if (read_game(infos[q] - 8 + 0x28, &was_model, 8) && was_model == v[0]) {
+                write_game(infos[q] - 8 + 0x28, &model, 8);
+                write_game(infos[q] - 8 + 0x30, &fkey, 4);
+                ++records_set;
+            }
+            // a pool of its own
+            uint32_t pkey = item ^ 0x5EE1F15Bu;
+            while (pkey == 0 || has_key(my_pools, pn, kPoolRow, pkey))
+                ++pkey;
+            uint8_t* element = my_elements + made * 12;
+            const float one = 1.0f;
+            std::memcpy(element, &item, 4);
+            std::memcpy(element + 4, &one, 4);
+            uint8_t prow[kPoolRow];
+            std::memcpy(prow, pool_like, sizeof prow);
+            std::memcpy(prow, &pkey, 4);
+            std::memcpy(prow + 8, &pkey, 4);
+            const uint64_t element_at = reinterpret_cast<uint64_t>(element);
+            std::memcpy(prow + 0x18, &element_at, 8);
+            insert(my_pools, pn, kPoolRow, prow);
+            std::memcpy(my_keys + kn * 4, &pkey, 4);
+            ++kn;
+            pool_keys[made] = pkey;
+            pool_items[made] = item;
+            ++made;
+        }
+        uint8_t mine[kLootSlot];
+        std::memcpy(mine, leaf_slot, sizeof mine);
+        std::memcpy(mine, &fkey, 4);
+        const uint64_t rows_at = reinterpret_cast<uint64_t>(rows);
+        const uint16_t three[2] = {3, 3};
+        std::memcpy(mine + 0x10, &rows_at, 8);
+        std::memcpy(mine + 0x18, three, 4);
+        const uint64_t group = control - ((control - map.groups) % kLootGroup);
+        const uint64_t at = group + 0x10 + (control - group) * kLootSlot;
+        uint8_t was = 0;
+        const uint8_t mark = static_cast<uint8_t>(fkey & 0x7F);
+        const uint32_t count = map.entries + 1;
+        if (!read_game(control, &was, 1) || (was & 0x80) == 0 || !write_game(at, mine, sizeof mine) ||
+            !write_game(control, &mark, 1)) {
+            ++no_room;
+            continue;
+        }
+        write_game(map.at + 0xC, &count, 4);
+        map.entries = count;
+        g_loot_adds[g_loot_added++] = {control, at, map.at + 0xC, was};
+        ++fish_done;
+    }
+    // the award's entries, now that every pool row has its final place
+    for (std::size_t i = 0; i < made; ++i) {
+        uint64_t pool_at = 0;
+        for (std::size_t r = 0; r < pn; ++r) {
+            uint32_t have = 0;
+            std::memcpy(&have, my_pools + r * kPoolRow, 4);
+            if (have == pool_keys[i]) {
+                pool_at = reinterpret_cast<uint64_t>(my_pools + r * kPoolRow) + 8;
+                break;
+            }
+        }
+        std::memcpy(my_slots + i * 8, &pool_at, 8);
+        uint8_t erow[kAwardEntry];
+        std::memcpy(erow, entry_like, sizeof erow);
+        std::memcpy(erow, &pool_items[i], 4);
+        const uint64_t slot_at = reinterpret_cast<uint64_t>(my_slots + i * 8);
+        std::memcpy(erow + 0x28, &slot_at, 8);
+        insert(my_entries, en, kAwardEntry, erow);
+    }
+    bool out = made != 0;
+    if (out) {
+        out = publish(g_pub_pools, awards + 0x30, reinterpret_cast<uint64_t>(my_pools), static_cast<uint16_t>(pn)) &&
+              publish(g_pub_keys, award + 0x60, reinterpret_cast<uint64_t>(my_keys), static_cast<uint16_t>(kn)) &&
+              publish(g_pub_entries, award + 0x20, reinterpret_cast<uint64_t>(my_entries), static_cast<uint16_t>(en));
+    }
+    std::snprintf(line, sizeof line,
+                  "fish-carry: carcass: template item 0x%08X, loot map %d; %u of %u fish given a table, %u without items or key, "
+                  "%u no room; %u records set; pools %u -> %u, award entries %u -> %u, published %d",
+                  template_item, home, fish_done, static_cast<unsigned>(fish_n), no_record, no_room, records_set,
+                  pools_n, static_cast<unsigned>(pn), entries_n, static_cast<unsigned>(en), out);
+    g_game.log(!out, line);
+#else
+    (void)payload;
+#endif
+}
+
+void carcass_reset() noexcept
+{
+    unpublish(g_pub_entries);
+    unpublish(g_pub_keys);
+    unpublish(g_pub_pools);
+}
+
 void loot_like_reset() noexcept
 {
     const uint8_t blank[kLootSlot]{};
@@ -1073,6 +1461,7 @@ bool host_usable(const vise_host_api_v1* host) noexcept
 
 void unsubscribe_all(const vise_host_api_v1* host) noexcept
 {
+    if (vise_handle_valid(g_carcass)) host->unsubscribe_event(host->ctx, g_carcass);
     if (vise_handle_valid(g_loot_like)) host->unsubscribe_event(host->ctx, g_loot_like);
     if (vise_handle_valid(g_trace_event)) host->unsubscribe_event(host->ctx, g_trace_event);
     if (vise_handle_valid(g_ui_row)) host->unsubscribe_event(host->ctx, g_ui_row);
@@ -1087,6 +1476,7 @@ void unsubscribe_all(const vise_host_api_v1* host) noexcept
     if (vise_handle_valid(g_tick)) host->unregister_tick(host->ctx, g_tick);
     g_tick = g_set = g_clear = g_query = g_pose_set = g_pose_reset = g_kinds = g_resolve = g_ped_row = g_ui_row = g_trace_event = {};
     g_loot_like = {};
+    g_carcass = {};
 }
 
 } // namespace
@@ -1140,6 +1530,9 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     if (status == VISE_OK)
         status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.loot_like"),
                                        &on_loot_like, nullptr, &g_loot_like);
+    if (status == VISE_OK)
+        status = host->subscribe_event(host->ctx, view("reel_leonida.fish_carry.carcass"), &on_carcass,
+                                       nullptr, &g_carcass);
     if (status != VISE_OK) {
         unsubscribe_all(host);
         g_game.bind(nullptr);
@@ -1162,6 +1555,7 @@ VISE_PLUGIN_SHUTDOWN(const vise_host_api_v1* host)
     g_pose.reset(g_game);
     ped_row_reset();
     ui_row_reset();
+    carcass_reset();
     loot_like_reset();
     g_game.bind(nullptr); // nothing below reaches the host any more
     g_carry.clear_all();
