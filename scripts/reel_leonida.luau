@@ -221,7 +221,28 @@ local function store_by_hand()
     store_fish(entry, "stored by hand, no motion")
 end
 
+-- TEMPORARY research (2026-12-20): the game's own STOW takes a carried fish into a trunk and
+-- will not give it back. For 20 s after a fish leaves the hand: is it still in the world, where.
+local let_go_watch: any? = nil
+local function let_go_research(dt: number)
+    local w = let_go_watch
+    if not w then return end
+    w.t += dt
+    if w.t < w.n * 2.0 then return end
+    w.n += 1
+    local h = w.e.h:entity()
+    local exists = if h then select(2, pcall(vise.native.call, "ENTITY::DOES_ENTITY_EXIST", "h->b", h)) else nil
+    local fx, fy, fz = w.e.h:pos()
+    local px, py, pz = nil, nil, nil
+    if ped then px, py, pz = World.player_pos(ped) end
+    log(string.format("research: let-go fish after %.0f s: state %s, handle %s, exists %s, at %s %s %s, player %s %s %s, carried now %s",
+        w.t, tostring(w.e.h:state()), if h then "yes" else "none", tostring(exists), tostring(fx), tostring(fy), tostring(fz),
+        tostring(px), tostring(py), tostring(pz), tostring(ped and FishHand.carried(ped) ~= nil)))
+    if w.n > 10 then let_go_watch = nil end
+end
+
 local function hand_tick(dt: number)
+    let_go_research(dt)
     local stored = CoolerStore.tick(dt)
     local se = storing_entry
     if stored == "stored" and se then
@@ -253,6 +274,7 @@ local function hand_tick(dt: number)
             log("fish in hand")
         elseif event == "let_go" then
             log("fish put down or thrown")
+            let_go_watch = { e = e, t = 0.0, n = 0 }   -- TEMPORARY research: where a fish stowed in a trunk goes
         elseif event == "lost" then
             log("a fish out of the cooler is gone from the world")
             if not store_fish(e, "lost") then forget(e) end
