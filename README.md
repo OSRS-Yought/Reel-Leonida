@@ -4,7 +4,7 @@
 
 Fishing overhaul mod for GTA VI story mode, runs on VISE / VODKA.
 
-This is pretty much my take on what fishing should have been in GTA VI. The fishing itself is actually pretty good, but outside of one mission everything you catch goes right back in the water, so with this you get to keep what you catch, carry it around, put it in a cooler or the trunk, and go sell it to somebody. Further out I want storage on boats, a catch log, a fish market where prices move around based on what you've been selling, and forecasts you can buy that tell you where the fish are gonna be. The idea is you start out fishing from shore and work your way up to the offshore stuff by actually fishing, rather than just buying everything with heist money.
+This is pretty much my take on what fishing should have been in GTA VI. The fishing itself is actually pretty good, but outside of one mission everything you catch goes right back in the water, so with this you get to keep what you catch, carry it around, put it in a cooler or your trunk, and go sell it to somebody. Further out I want storage on boats, a catch log, a fish market where prices move around based on what you've been selling, and forecasts you can buy that tell you where the fish are gonna be. The idea is you start out fishing from shore and work your way up to the offshore stuff by actually fishing, rather than just buying everything with heist money.
 
 I'm also trying to make all of it look like it's part of the game, so wherever I can I'm using the game's own stuff instead of floating text and custom menus. Fish get carried with the same carry the game uses for small animals, and selling goes through the normal interaction menu on NPCs.
 
