@@ -16,6 +16,7 @@ A from-scratch fishing mod for GTA VI story mode that turns fishing from a catch
 - A **cooler you can carry**, set down and store like a stash bag, so you can bring one to freshwater spots. Kept fish survive saving and loading.
 - **Fish storage on boats** (livewell / fish box), with capacity growing with the boat's outfitting.
 - Use the game's real data wherever possible: real species, the game's own catch weight (to the ounce), and the game's own map icons and UI style.
+- **In-universe (standing rule, Yought 2026-12-20):** names, brands, buyers, the app, text and mechanics all fit GTA VI's world and its satire. Rod and reel brands are our own parodies (the game has none), and the phone app is *Chum, by REEL*.
 - **Data-driven:** species, prices, sell points, gear, lures and forecasts live in data files. Adding a fish is a new row, not new code.
 - **Public-quality:** works on other people's setups, reports clear log messages when the VISE version or game build differs from what it was tested on, and uses a real license.
 
@@ -183,7 +184,7 @@ You start as a new angler fishing from the shore in freshwater and work up to fu
 - **Tides, weather, moon and seasons.** These shift bite rates and species, and the forecast app shows them. Seasonal runs (e.g. a tarpon run) bring a species in force for a period.
 - **Legendary fish.** One named, unique fish per region, found through clues and catchable once.
 - **Trophy mounts.** A taxidermist mounts record fish to display at home. A Homestead tie-in is only possible with that mod's cooperation, never by touching its files.
-- **Tournaments.** Timed marina events with an entry fee, heaviest bag wins, against simulated rival anglers. Wins add reputation.
+- **Tournaments.** Timed marina events with an entry fee, heaviest bag wins, against visible NPC rival anglers, with a race-style group chat in the phone. Wins add reputation.
 - **Rules and a warden.** Size and bag limits, and protected species (e.g. goliath grouper). Breaking rules can bring a fish-and-wildlife fine or heat, using the game's law system.
 - **Black-market fish dealer.** A somewhat hidden buyer, found through clues or reputation rather than a map icon at first. Buys exotic, protected or illegal catches at a premium, with warden risk.
 - **Catch photos.** Use the game's camera to attach a photo of your catch to its record in the catch log.
@@ -222,19 +223,23 @@ Game-styled screens drawn by the mod (fonts, layout, colors and button prompts m
 
 ## 9. Release plan
 
+*Updated 2026-12-20 (Yought) to match what 0.1 became in testing and the ideas since. Items marked* idea *are not decided.*
+
 | Release | Contents | Test rounds (approx.) |
 |---|---|---|
-| 0.1 Keep & Sell | Catch card, keep or release, cooler inventory (pause-menu screen), selling at sell points with map icons, a basic shifting market, saves; fish-tap plugin optional | 4–6 |
-| 0.2 Polish | Game-matched UI throughout, settings file, compatibility checks | 2–4 |
-| 0.3 Carry | Carryable cooler, set down, pick up, store at home; boat fish box | 3–5 |
-| 0.4 Catch log | Phone app: species collection, personal bests | — |
-| 0.5 Forecast | Paid forecasts with forced hotspots | — |
-| 0.6 Career | Angler reputation, tiers, tier-gated gear, waters and buyers; restaurant orders | — |
-| later | Gear and lures, live bait, freshness and ice, tides and seasons, boats and outfitting, boat storage, legendary fish, trophy mounts, tournaments, rules, warden and black-market dealer, catch photos, rod customization, trawling | — |
+| 0.1 Keep & Sell | KEEP puts the fish in your hand with the game's own small-animal carry (giant fish excepted). One persistent cooler prop: native carry, set down, store and take out with the game's own clips. Fish with no cooler use the vehicle's native trunk storage, capacity per vehicle. SELL FISH row in bartenders' interaction menus (Rusty Anchor, Anakala Sam's, La Medusa, Cheeky Mutineer). Per-buyer Saltwater/Freshwater demand plus Wanted fish on the game's map location card, minimap icon on the best buyer for what you carry, auto-sell at HIGHEST. Thrown into water = released, no temperament loss; thrown on the ground keeps the game's loss. Saves. fish-tap plugin required | 4–6 |
+| 0.2 Polish | Compatibility checks, settings, cleanup | 2–4 |
+| 0.3 Storage & progression | Start with the trunk only and fast spoilage; the cooler is an unlock (*idea:* earned with fish, by catch records or drop-offs to an upgrade NPC, see below); free replacement cooler at the Ammu-Nation counter; ice; boat storage; giant fish (about 2.9 m and up) have no hold and go straight to the boat, sold at a counter; selling from vehicle and boat storage | 3–5 |
+| 0.4 Chum, by REEL | Phone app by the in-game company REEL: Log (fish-dex, personal bests) and Feed. No map inside the app: choosing a species or spot opens the game's own map | — |
+| 0.5 Forecast | ReelTime tab: paid forecasts with forced hotspots. Species backbone: habitats, spawning behaviour, forecasting and data-driven species tables, so a new fish is data plus a model | — |
+| 0.6 Career | Angler reputation, tiers, tier-gated waters and buyers; rods and reels from our parody brands (Abu Gracias, Fugly Stix, Shibumi, St. Crux and others), sold at the Ammu-Nation counter; restaurant orders | — |
+| later | Tournaments (a race-style group chat in the phone, visible NPC rival anglers; the game's Magna Carpa Series poster is a hook). New species with own models (snakehead, blue catfish first). Live bait, tides and seasons, boats and outfitting, legendary fish, trophy mounts, rules, warden and black-market dealer, catch photos, rod customization, trawling. *Ideas:* fish quality grades like the game's carcasses (Ruined/Good/Pristine, from correct bait or weight), a carriable tackle box for loadout, a boat delivery phone app and marine properties for boat storage, a second cooler | — |
 
-Calendar estimate for 0.1–0.3 at 2–3 test sessions a week: 4–6 weeks.
+**Upgrade chain (idea, Yought 2026-12-19).** Storage upgrades (cooler, more slots, ice, boat, boat storage) are earned with fish, e.g. "5 bass, 4 catfish, 1 shark". Two candidate designs: (A) counted from the player's per-species caught/sold records, or (B) fish dropped off with upgrade NPCs who keep a running count. Not decided; the per-species tally is kept in the save either way.
 
 *Changed 2026-12-19 (Yought): cooking and grilling were cut. The game's health buffs are too generic for it to add anything. It was release 0.4, and the later releases moved up one.*
+
+*Changed 2026-12-20: the pause-menu cooler screen is out (VISE's pause rows cannot be selected); the cooler is a physical prop. "0.3 Carry" became "0.3 Storage & progression" because the carryable cooler landed in 0.1.*
 
 ## 10. Repo and release
 
