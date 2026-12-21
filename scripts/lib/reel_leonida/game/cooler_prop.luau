@@ -413,7 +413,17 @@ end
 -- The storage lid (door 5 at whichever end it is: seen in game on a front trunk) opened or shut, and the
 -- player turned to face the way the vehicle faces.
 function M.trunk_lid(spot: Spot, open: boolean, ped: string?)
-    if spot.side then return end   -- over the side of a bed: nothing to open, the player faces it already
+    if spot.side then
+        -- over the side of a bed: nothing to open; the player is turned square to the truck
+        if ped then
+            local right = stands(ped, spot.veh)
+            local vh = call("ENTITY::GET_ENTITY_HEADING", "h->f32", spot.veh)
+            if right and type(vh) == "number" then
+                call("ENTITY::SET_ENTITY_HEADING", "h,f32->", ped, vh + (if right > 0 then math.pi / 2 else -math.pi / 2))
+            end
+        end
+        return
+    end
     if spot.hide == false and not spot.lower then
         -- a tailgate that was already down stays down
     elseif open then
@@ -583,7 +593,32 @@ end
 local TRUNK_LIFT = "gameplay@interaction_prop@veh_storage@storage@no_tg_60cm@med_box_no_handles@remove@stand@lh"
 local TRUNK_GRAB, TRUNK_ENTER_FOR, LID_SHUT_AFTER = 1.6, 0.67, 1.2   -- grab and shut times are guesses
 
+-- The game's own motions for a truck bed (clip data read 2026-12-20; none seen in game yet):
+-- a box over a lowered tailgate, and a bag swung over the side of a pickup (there is no box
+-- version of that one). Grab and set-down times are guesses.
+local VS = "gameplay@interaction_prop@veh_storage@"
+local GATE_STOW, GATE_LIFT = VS .. "storage@tg_down_90cm@med_box_no_handles@stow@stand@lh", VS .. "storage@tg_down_90cm@med_box_no_handles@remove@stand@lh"
+local SIDE_STOW, SIDE_LIFT = VS .. "quick_stow@pickup_classic@side@duffle_bag@stow@lh", VS .. "quick_stow@pickup_classic@side@duffle_bag@remove@lh"
+
+-- The motion that puts the cooler in at this spot: clip set, seconds of its rf_enter, when the
+-- cooler leaves the hand, when it is over.
+function M.stow_clip(spot: Spot): (string, number, number, number)
+    if spot.side then return SIDE_STOW, 0.83, 2.6, 4.6 end
+    if spot.hide == false then return GATE_STOW, 0.83, 2.2, 4.2 end
+    return VS .. "storage@no_tg_60cm@med_box_no_handles@stow@stand@lh", 0.70, 1.6, 3.0
+end
+
+local function lift_enter_for(): number
+    local ft = from_trunk
+    if not ft then return LIFT_ENTER_FOR end
+    if ft.side or ft.hide == false then return 0.90 end
+    return TRUNK_ENTER_FOR
+end
+
 local function lift(): (string, number)
+    local ft = from_trunk
+    if ft and ft.side then return SIDE_LIFT, 2.0 end
+    if ft and ft.hide == false then return GATE_LIFT, 1.7 end
     if from_trunk then return TRUNK_LIFT, TRUNK_GRAB end
     local w = WAYS[STYLE]
     if w then return w.dict, w.grab end
@@ -784,7 +819,7 @@ function M.tick(dt: number, ped: string?): string?
         if hd then
             hd += dt
             handing = hd
-            if not lift_base and hd >= (if from_trunk then TRUNK_ENTER_FOR else LIFT_ENTER_FOR) then
+            if not lift_base and hd >= lift_enter_for() then
                 lift_base = true
                 Guard.try("anim.play", vise.anim.play, ped, (lift()), LIFT_BASE, { blend_in = 0.0, blend_out = 0.3, auto_request = true })
             end

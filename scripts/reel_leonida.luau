@@ -91,8 +91,6 @@ local trunk_why: string? = nil
 local trunk_spot: any? = nil       -- the vehicle the player stands behind, cooler in hand
 local trunk_prompt: number? = nil
 local trunk_run: any? = nil        -- { spot, t, stage } while the cooler is going in
-local STOW_DICT = "gameplay@interaction_prop@veh_storage@storage@no_tg_60cm@med_box_no_handles@stow@stand@lh"
-local STOW_ENTER_FOR, STOW_IN_AT, STOW_END = 0.70, 1.6, 3.0   -- seconds; the last two are guesses
 -- Yought's fit in game 2026-12-20: the walking hand on the raised handle.
 local COOLER_DROP = { 0.0, -0.04, -0.33 }
 local drop_sent = false
@@ -529,14 +527,14 @@ local function cooler_tick(dt: number)
     local run = trunk_run
     if run then
         run.t += dt
-        if run.stage == 1 and run.t >= STOW_ENTER_FOR then
+        if run.stage == 1 and run.t >= run.enter then
             run.stage = 2
-            pcall(vise.anim.play, p, STOW_DICT, "rf_base", { blend_in = 0.0, blend_out = 0.3, auto_request = true })
-        elseif run.stage == 2 and run.t >= STOW_IN_AT then
+            pcall(vise.anim.play, p, run.dict, "rf_base", { blend_in = 0.0, blend_out = 0.3, auto_request = true })
+        elseif run.stage == 2 and run.t >= run.in_at then
             run.stage = 3
             log("cooler into the trunk: " .. tostring(CoolerProp.load_now(run.spot)))
-        elseif run.stage == 3 and run.t >= STOW_END then
-            pcall(vise.anim.stop, p, STOW_DICT, "rf_base", 0.3)
+        elseif run.stage == 3 and run.t >= run.done then
+            pcall(vise.anim.stop, p, run.dict, "rf_base", 0.3)
             CoolerProp.trunk_lid(run.spot, false, nil)
             trunk_run = nil
         end
@@ -564,10 +562,11 @@ local function cooler_tick(dt: number)
     if tp and trunk_spot and Ui.prompt_pressed(tp) then
         Ui.prompt_remove(tp)
         trunk_prompt = nil
-        trunk_run = { spot = trunk_spot, t = 0.0, stage = 1 }
+        local dict, enter, in_at, done = CoolerProp.stow_clip(trunk_spot)
+        trunk_run = { spot = trunk_spot, t = 0.0, stage = 1, dict = dict, enter = enter, in_at = in_at, done = done }
         trunk_spot = nil
         CoolerProp.trunk_lid(trunk_run.spot, true, p)
-        pcall(vise.anim.play, p, STOW_DICT, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
+        pcall(vise.anim.play, p, dict, "rf_enter", { blend_in = 0.2, blend_out = 0.0, auto_request = true })
         log("trunk: LOAD COOLER pressed")
         return
     end
