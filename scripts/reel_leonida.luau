@@ -1220,6 +1220,10 @@ local function carcass_items(model: string)
         local ok, made = pcall(vise.native.call, "VISE::_ITEM_INFO_ADD", "u64,u64->i32", item, CARCASS_LIKE[q])
         local name = buffer.fromstring(CARCASS_GRADE[q] .. " " .. sp.name .. "\0")
         local ok2, named = pcall(vise.native.call, "VISE::_ITEM_SET_NAME", "u64,buf->i32", item, name)
+        -- The game's own carcass items are named by a text label whose hash is the item's
+        -- own hash; the trunk line read blank with only the UI-data name (2026-12-21).
+        local ok3, texted = pcall(vise.native.call, "VISE::_TEXT_SET", "u64,buf->i32", item, name)
+        if not (ok3 and texted == 1) then clean = false end
         if not (ok and made == 1 and ok2 and named == 1) then
             clean = false
             log(string.format("research: carcass item 0x%08X for %s: add %s %s, name %s %s", item, sp.name,
