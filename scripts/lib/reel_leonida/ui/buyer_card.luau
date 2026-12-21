@@ -5,7 +5,7 @@
 -- description, both ordinary text labels. The mod overrides those two labels so the card
 -- reads like a stolen-goods buyer's: a "fish to sell" line, the place's sentence, then a
 -- row per water with what the catch would fetch there and the buyer's demand level, and
--- the catch total. Layout found with Yought on the Rusty Anchor's card, 2026-12-20
+-- the catch total. Layout found in game on the Rusty Anchor's card, 2026-12-20
 -- (research/dealer-card): the fields take Scaleform's HTML-like tags.
 --   * The title field prints in capitals; ~case_lower~ ... ~case_end~ runs give lower case.
 --   * Right-aligned values: one <textformat tabstops> around all rows, a tab stop per

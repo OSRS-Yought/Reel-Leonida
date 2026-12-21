@@ -3,7 +3,7 @@
 --
 -- A carried fish is a frozen pose. Two things are wrong with it as the game leaves it
 -- (research/fish-carry-pick, in-game sweeps 2026-12-19 and 2026-12-20):
---   * every hold's carried pose bends the fish (Yought: "the fish is bent in the middle").
+--   * every hold's carried pose bends the fish.
 --     It is not one fold: the mackerel's first tail bone was kinked 19 degrees one way and
 --     the next bent back, a zigzag behind the hand. A fish's own pose has every spine and
 --     tail joint on one line, so each bone is turned until its stretch of the body lies on

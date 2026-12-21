@@ -65,7 +65,7 @@ local poll_wait = 0.0
 local running_for = 0.0
 local plugin_told: string? = nil
 
--- The cooler's one line, on Y, like a safe's (Yought, 2026-12-20): tap for what is inside,
+-- The cooler's one line, on Y, like a safe's (in game, 2026-12-20): tap for what is inside,
 -- hold to pick it up. It reads COOLER (n/12), or STOW <FISH> while a fish is in the hand.
 -- A car-trunk pair (PICK UP on Y, STORAGE on X) was tried first: the game hides the trunk's
 -- X line while the rod is out, and X then kicks the cooler.
@@ -76,14 +76,14 @@ local tap_hold = TapHold.new(Tuning.HOLD_TO_CARRY)
 -- interaction with the game's Pick Up entry never drew, and the game's own pick-up shows
 -- only on a cooler that has been carried. So PICK UP COOLER is also the list's last row.
 local cooler_locked = false   -- the cooler's pick-up is off while a fish is in the hand
--- One cooler, and it stays where it is left (Yought's design, 2026-12-20). Where that is:
+-- One cooler, and it stays where it is left (2026-12-20). Where that is:
 -- { x, y, z, heading }, "carried", or nil when the player has not had a cooler yet (the
 -- first one turns up beside them when the rod comes out). In the save.
 local cooler_at: any = nil
 local cooler_blip: number? = nil
 local follow_wait, moved_save, fasten_wait = 0.0, 0.0, 0.0
 local ride_wait, riding = 0.0, false
--- Loading the carried cooler into a vehicle (Yought, 2026-12-20: a trunk interaction with
+-- Loading the carried cooler into a vehicle (in game, 2026-12-20: a trunk interaction with
 -- the cooler in hand, the trunk opening, not a put-down from a distance). FIRST TRY.
 local trunk_wait = 0.0
 local load_save = 0.0
@@ -95,7 +95,7 @@ local trunk_why: string? = nil
 local trunk_spot: any? = nil       -- the vehicle the player stands behind, cooler in hand
 local trunk_prompt: number? = nil
 local trunk_run: any? = nil        -- { spot, t, stage } while the cooler is going in
--- Yought's fit in game 2026-12-20: the walking hand on the raised handle.
+-- Fitted in game 2026-12-20: the walking hand on the raised handle.
 local COOLER_DROP = { 0.0, -0.04, -0.33 }
 local drop_sent = false
 local COOLER_STYLE, COOLER_SPRITE = 0x57D0392D, 0xE4E77D1E   -- the game's safehouse stash icon
@@ -257,7 +257,7 @@ local function vehicle_under(e: any): string?
 end
 
 -- A fish lying in a vehicle gets a line of its own, TAKE <FISH>, while the hands are free: the
--- game's storage list does not show a fish (Yought, 2026-12-20). FIRST TRY.
+-- game's storage list does not show a fish (in game, 2026-12-20). FIRST TRY.
 local take_prompt: number? = nil
 local take_entry: any? = nil
 local take_count = 0
@@ -266,7 +266,7 @@ local TAKE_NEAR, TAKE_REACH = 2.0, 5.0
 local take_wait = 0.0
 local function take_fish(p: string, te: any)
     -- From further than arm's reach the game's pick-up only drops the fish at the player's
-    -- feet (Yought, 2026-12-20, from the tailgate). Then the fish comes to the hand the way
+    -- feet (in game, 2026-12-20, from the tailgate). Then the fish comes to the hand the way
     -- a kept fish does: the one lying in the bed is removed and a new one handed over.
     local px, py, pz = World.player_pos(p)
     local fx, fy, fz = te.h:pos()
@@ -334,7 +334,7 @@ local function take_tick(dt: number, free: boolean)
                     if d2 < best then
                         near, best = e, d2
                         -- The game lays a stowed fish at the front of a bed, out of reach from
-                        -- the tailgate (Yought, 2026-12-20: "i don't see it to take out"). From
+                        -- the tailgate (in game, 2026-12-20). From
                         -- further than TAKE_NEAR the line stands a metre from the player,
                         -- towards the fish.
                         local d = math.sqrt(d2)
@@ -492,12 +492,12 @@ local function hand_tick(dt: number)
     local in_hand = fish_to_store()
     take_tick(dt, in_hand == nil and not riding and CoolerProp.state() ~= "carried" and not list_mode)
     local held = if storing_entry == nil and taking_entry == nil then in_hand else nil
-    -- The iguana's hold hangs a fish head down with a curl, which is its look (Yought,
+    -- The iguana's hold hangs a fish head down with a curl, which is its look (in game,
     -- 2026-12-20: "this just looks better"); the fitted holds are the ones that kink it.
     local pick = if held then held.h:carry() else nil
     FishSway.step(dt, p, if held and pick and pick.kind == "fitted" then held.h:entity() else nil)
     -- A man carrying a dead animal does not scratch his face or cross his arms; with a fish
-    -- he did (Yought, 2026-12-20). The game's own switch for those idle motions, off while a
+    -- he did (in game, 2026-12-20). The game's own switch for those idle motions, off while a
     -- fish is in the hand. Asked again every second in case the game put it back.
     idle_t += dt
     local want_off = in_hand ~= nil
@@ -529,7 +529,7 @@ local function show_view()
     end
     local title, body, prompt = CatchCard.text(v, cooler, est)
     -- Nothing but the prompt is drawn: the game's own card names the fish and its weight,
-    -- and Yought does not want extra lines of text on screen (2026-12-18).
+    -- and the mod adds no lines of text of its own to the screen.
     local _ = title
     log("card: " .. body)
     -- KEEP comes with the weight, about when the game's catch card opens. Made the moment
@@ -714,7 +714,7 @@ end
 -- Notes where the cooler is (or that it is in the hands) and saves when that has changed.
 local cooler_icon_for: any = false
 local function cooler_icon(at: any)
-    -- no icon while the cooler rides in the vehicle the player is in (Yought, 2026-12-20:
+    -- no icon while the cooler rides in the vehicle the player is in (in game, 2026-12-20:
     -- "do we want the icon riding around all the time?")
     if type(at) == "table" and riding and (CoolerProp.loaded() or CoolerProp.fastened()) then at = "riding" end
     if cooler_icon_for == at then return end
@@ -845,7 +845,7 @@ local function cooler_tick(dt: number)
             -- the step to the standing spot beside a bed comes first
             if run.t >= 0.3 then
                 -- No hand pull on the way in: the clip pulls with the left hand, and that hand
-                -- holds the cooler (Yought, 2026-12-20: "jank"). The door swings by itself.
+                -- holds the cooler (in game, 2026-12-20). The door swings by itself.
                 local dc: string? = nil
                 if dc then
                     -- the hand opens the rear door before the reach
@@ -1149,7 +1149,7 @@ local function face_log()
 end
 
 -- The cooler counts as brought along when it is in the hand, or stands (or rides in a vehicle)
--- within this many metres (Yought, 2026-12-20: selling only counts fish you bring).
+-- within this many metres (in game, 2026-12-20: selling only counts fish you bring).
 local COOLER_WITH_YOU = 50.0
 local function cooler_with_you(): boolean
     local at = cooler_at
@@ -1215,7 +1215,7 @@ local function best_buyer_icon(catch: any)
 end
 
 -- TEMPORARY (Num 1): candidate icons for the cooler's map icon, numbered, on the Rusty
--- Anchor's map card, for Yought to pick from. Remove once picked.
+-- Anchor's map card, to pick from. Remove once picked.
 local ICONS = {
     "STYLE_PERSONAL_VEHICLE_STASH_BAG", "STYLE_AMBIENT_BAG", "AMBIENT_SAFEHOUSE_STASH", "AMBIENT_TREASURE_CHEST",
     "AMBIENT_GROCERY_BAG", "AMBIENT_COLLECTIBLE", "AMBIENT_ACTIVITY_FISHING", "STYLE_ACTIVITY_FISHING",

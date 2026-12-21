@@ -2,13 +2,13 @@
 -- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
 --
 -- Seven things 0.1 depends on have never been tried in the game. Each one is tried here
--- behind its own key (docs/plans/2026-12-19-keep-and-sell-0.1-plan.md, Task 1). Nothing
+-- behind its own key. Nothing
 -- happens until a key is pressed, except P2, which shows a KEEP prompt while a caught
 -- fish is held. Every result is one line in vise.log starting with [reel-probe], and a
 -- short hint on screen so you can see the key was read.
 --
 -- Keys are on the number pad (Num Lock on), because VODKA, VISE and overlays already use
--- most F keys on Yought's PC (F5 on-foot mode, F6 cursor lock, F7 first person, ...).
+-- most F keys on the test PC (F5 on-foot mode, F6 cursor lock, F7 first person, ...).
 -- The number matches the probe number:
 --   Num 1  P1  delete the fish you are holding (only a fish this session's catches or
 --              the species list recognise)
@@ -281,7 +281,7 @@ local function p1_tick(dt: number, ped: string?)
     log(string.format("P1 watch %d/%d: fish_exists=%s still_carrying=%s rod_out=%s", j.watch, WATCH_FOR,
         tostring(exists(j.fish)), tostring(carrying), tostring(if ped then Game.rod_out(ped) else nil)))
     if j.watch >= WATCH_FOR then
-        log("P1 done. Could you walk and cast again? Tell Claude.")
+        log("P1 done. Could you walk and cast again?")
         job = nil
     end
 end

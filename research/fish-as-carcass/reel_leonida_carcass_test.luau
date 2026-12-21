@@ -20,7 +20,7 @@
 --        iguana flag the game still shoulders a mackerel like a deer, so the style comes
 --        from the fish's own data; before the flags the carry system refused a fish).
 -- Num 3: next style for Num 5 (1 one hand at the side, 2 two hands in front, 3 beer hold, 4 the iguana's).
--- Num 2: Yought's idea (2026-12-19): a dead iguana the game carries its own small-animal
+-- Num 2 (2026-12-19): a dead iguana the game carries its own small-animal
 --        way, with a posed mackerel pinned to it. Num 4 hides / shows the iguana.
 --        Num 0: next bone of the iguana the fish is pinned to.
 -- Num 8: log the flags of what you carry, or else of what you face.

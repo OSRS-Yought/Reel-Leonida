@@ -39,7 +39,7 @@ local SNAP = 1.0                      -- never moved onto the spot from further 
 local FISH_GONE = 2.3
 local LENGTH = 5.07
 -- Everything after the lid is shut is the rod being taken up again, three seconds of it.
--- "That does get old, and makes that animation feel long every time" (Yought, 2026-12-21):
+-- "That does get old, and makes that animation feel long every time" (in game, 2026-12-21):
 -- from TAIL_FROM on, the person's and the rod's clips are started again at that point of
 -- the scene and played faster, so the motion is the same and only brisker. First try,
 -- not yet seen in game: whether a restart at a phase shows as a pop is unknown.
@@ -113,7 +113,7 @@ function M.begin(ped: string, cooler: string, fish: string, stay: boolean?): boo
     local sx, sy, heading = M.spot(bx, by, fx, fy)
     if stay then
         -- A cooler in a vehicle: no walk to its standing spot (that spot can be inside a truck
-        -- bed, and the settle put the character there; Yought, 2026-12-20). The reach is played
+        -- bed, and the settle put the character there; in game, 2026-12-20). The reach is played
         -- from where the player stands, facing the cooler.
         sx, sy, heading = px, py, math.atan2(-(bx - px), by - py)
     end

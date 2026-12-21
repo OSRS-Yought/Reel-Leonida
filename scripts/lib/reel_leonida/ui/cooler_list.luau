@@ -57,7 +57,7 @@ function M.rows(cooler: any, market: any, day: number, page: number?): { Row }
             { text = "Empty. Catch something.", enabled = false, kind = "empty" },
         }
     end
-    -- the first row (Yought, 2026-12-20), since the cooler has no line of its own for it
+    -- the first row (in game, 2026-12-20), since the cooler has no line of its own for it
     local rows: { Row } = { { text = "PICK UP COOLER", kind = "carry" } }
     fish_rows(rows, fish, page or 1, function(f)
         local s = Species.by_model[f.species]

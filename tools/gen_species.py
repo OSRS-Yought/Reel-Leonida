@@ -168,7 +168,7 @@ HEADER = '''-- reel_leonida/data/species: fish species the mod knows.
 -- in game (research/phase0, research/fish-tap, research/0.1-probe).
 -- `water` is "salt" or "fresh".
 --
--- PLACEHOLDERS. min_lb, max_lb and price_per_lb are Claude's guesses for the species we
+-- PLACEHOLDERS. min_lb, max_lb and price_per_lb are placeholders for the species we
 -- have caught, set so the weights seen so far fall inside the range. They are not the
 -- game's numbers. A species with no range gets no weight estimate, and one with no price
 -- uses Tuning.DEFAULT_PRICE_PER_LB. Names and water marked unverified are read off the

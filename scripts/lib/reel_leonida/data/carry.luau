@@ -45,7 +45,7 @@ local OWN: { [string]: { hold: number, pose: { number } } } = {
 -- Holds given per species. These apply below BIG_FROM only; a bigger one of the species
 -- goes on two arms like any big fish. The values go to every slot as they are (not mirrored).
 local FITTED: { [string]: { hold: number, pose: { number } } } = {
-    -- Only the thick fish, under the arm (Yought, 2026-12-20: "looked good, def good enough").
+    -- Only the thick fish, under the arm (in game, 2026-12-20).
     -- The one-hand bird holds fitted from the sweeps are gone: measured clean, they clamped
     -- the head and folded the body in real play (mackerel "a bad hold", snook "built like a
     -- seahorse"). Those fish hang from the iguana's hold, or the frog's when small, until one

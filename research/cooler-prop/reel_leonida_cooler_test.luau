@@ -1,7 +1,7 @@
 -- reel_leonida_cooler_test.luau: research test, NOT part of the mod.
 -- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
 --
--- Yought's idea (2026-12-18): the cooler is a real object. You carry it, set it down, and
+-- The idea (2026-12-18): the cooler is a real object. You carry it, set it down, and
 -- press a button on it to see your fish in the game's own list menu (the fridge menu).
 -- This test tries the parts that have never been run:
 --   1. can the game's own fish-cooler prop be put in the world next to the player;
@@ -254,7 +254,7 @@ local function prompt_tick(dt: number)
             if carried_for >= 1.0 then set_down() else log("press ignored: just picked up") end
             return
         end
-        -- Yought's ask: a tap looks inside, a hold carries. The game reports the press at
+        -- A tap looks inside, a hold carries. The game reports the press at
         -- once, so the controller button is watched from here: let go early = tap.
         local ok_y, down = pcall(vise.input.pad_is_down, "Y")
         if ok_y and down == true then

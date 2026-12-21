@@ -28,7 +28,7 @@ local M = {}
 local EV_SET = "reel_leonida.fish_carry.set"
 local EV_POSE = "reel_leonida.fish_carry.pose"
 -- Seconds after the fish appears. The hand-over was first seen working at 1 / 3 / 4 s
--- (2026-12-19), which Yought found slow; these are shorter and untried, so the hand-over
+-- (2026-12-19), which felt slow in game; these are shorter and untried, so the hand-over
 -- is asked again when the fish has not reached the hand.
 local KILL_AT = 0.1        -- a live fish cannot be carried
 local FIT_AT = 0.5         -- dead and settled: measure it and tell the plugin its carry

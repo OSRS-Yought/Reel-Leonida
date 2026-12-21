@@ -22,7 +22,7 @@ local M = {}
 -- 2026-12-19 this was prop_am_con_bag_player_fish_cooler_01a, which has no ice and no clips.
 local MODEL = "prop_am_coolbox_02b"   -- research may swap it, see set_model
 local FEET = 1.0                      -- the player's position is this far above the ground
--- The tackle box's one-hand carry (Yought, 2026-12-20: the two-hands-in-front carry
+-- The tackle box's one-hand carry (in game, 2026-12-20: the two-hands-in-front carry
 -- 0x0D46CA60 cannot run, jump or swim). Being tried in game.
 local STYLE = 0x61097DE2
 -- The game's carry table (research/carry-internals) gives the old fish-cooler prop a carry of its own,
@@ -72,7 +72,7 @@ local lid_shut: any? = nil               -- { spot, t }: the lid to shut a momen
 local lift_base = false                  -- the second clip of the bend has been started
 local resting: number? = nil             -- seconds since a carried cooler was put down
 -- A cooler made anew gets a push down to wake it; on open ground one went "under the earth"
--- (Yought, 2026-12-20). For a few seconds its height is watched and a fall puts it back.
+-- (in game, 2026-12-20). For a few seconds its height is watched and a fall puts it back.
 local watch: { x: number, y: number, z: number, t: number }? = nil
 local fastened: string? = nil            -- the vehicle the cooler is fastened to (see M.fasten)
 local fasten_said: string? = nil
@@ -154,7 +154,7 @@ function M.research_flags(masks: { string }, on: boolean): boolean
 end
 
 -- FIRST TRY 2026-12-20, unseen in game. A cooler set down on a boat's deck rides along by
--- physics alone and rattles about (Yought: "rickety, at best"), so a cooler that rests on a
+-- physics alone and rattles about, so a cooler that rests on a
 -- vehicle is fastened to it where it stands, and let go for a pick-up.
 -- The offset is worked out for a level vehicle; the turn is the difference of the two
 -- headings, given in radians as headings are in this game (how the attach native reads a
@@ -205,8 +205,8 @@ local function bone_at(veh: string, name: string): (number?, number?, number?)
     return lx, ly, lz
 end
 
--- Where a vehicle takes the cooler, read from the vehicle itself (Yought, 2026-12-20: "where the
--- cooler should be loaded from, and where it should sit, in every car", and no motorcycles).
+-- Where a vehicle takes the cooler, read from the vehicle itself: where it is loaded
+-- from and where it sits, for every car, and no motorcycles.
 -- In game (log, a mid-engined car): the `boot` bone is the hinge of the STORAGE lid wherever it
 -- is (ahead +1.26 on that car, its front), `bonnet` is the engine cover, and the lid is door 5
 -- at either end. So: a car with a boot bone loads at the boot's end; anything else takes no cooler.
@@ -263,7 +263,7 @@ end
 
 local RAY_REACH = 5.0
 local GATE_DOWN = 0.5   -- how far open (0..1) a tailgate counts as down
--- Beside an open bed the cooler goes over the side (Yought, 2026-12-20). All guesses: how far
+-- Beside an open bed the cooler goes over the side (in game, 2026-12-20). All guesses: how far
 -- from the centre line the player stands, how far along the bed from the tailgate hinge.
 local SIDE_MIN, SIDE_MAX, BED_LONG = 0.6, 2.4, 2.2
 local SIDE_IN_MIN, SIDE_IN_MAX, SIDE_RIGHT = 0.45, 1.3, 0.2
@@ -301,7 +301,7 @@ local UNSEEN_BELOW = 6.0
 local lock_seen: any = nil
 local seat_said: string? = nil
 
--- An open deck with no tailgate (a flatbed: Yought's screenshot 2026-12-20, "no load on this
+-- An open deck with no tailgate (a flatbed: seen in game 2026-12-20, "no load on this
 -- truck"): a car with no `boot` bone. FIRST TRY. Beside or behind its rear half, three rays
 -- straight down (vehicles only) a reach in from the edge: where they land on this vehicle
 -- level with each other, between knee and chest height, that is a deck. All distances guesses.
@@ -389,7 +389,7 @@ local function behind(ped: string): (Spot?, string?)
         vise.log("[reel] research: door lock status of the vehicle ahead: " .. tostring(lock))
     end
     local locked = lock == 2 or lock == 3 or lock == 4 or lock == 7 or lock == 10
-    -- Beside a rear door of a car: onto the back seat (Yought, 2026-12-20). FIRST TRY. The seat
+    -- Beside a rear door of a car: onto the back seat (in game, 2026-12-20). FIRST TRY. The seat
     -- on the player's side, by the car's own seat bones; doors 2 and 3 are the rear ones as in
     -- earlier games (a guess).
     local half = half_width(veh)
@@ -427,7 +427,7 @@ local function behind(ped: string): (Spot?, string?)
     if not place then
         return nil, "this vehicle takes no cooler (" .. read .. "; model " .. tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)) .. ")"
     end
-    -- Beside an open bed: over the side, tailgate left alone (Yought, 2026-12-20).
+    -- Beside an open bed: over the side, tailgate left alone (in game, 2026-12-20).
     if not place.hide then
         local hinge = place.ahead + place.sign * BED_IN
         local along = (hinge - ahead) * place.sign    -- metres into the bed from the hinge
@@ -443,7 +443,7 @@ local function behind(ped: string): (Spot?, string?)
     end
     if (ahead > 0) ~= (place.sign > 0) then return nil, "the trunk of this vehicle is at the other end" end
     -- A locked car keeps its trunk shut; an open bed takes the cooler whatever the locks say
-    -- (Yought, 2026-12-20). Lock values as in earlier games (2, 3, 4, 7, 10 = locked): a guess
+    -- (in game, 2026-12-20). Lock values as in earlier games (2, 3, 4, 7, 10 = locked): a guess
     -- here, so the value is logged.
     if place.hide and locked then
         return nil, "this vehicle is locked (status " .. tostring(lock) .. ")"
@@ -451,8 +451,8 @@ local function behind(ped: string): (Spot?, string?)
     local out = if place.sign > 0 then 0.6 else -0.6
     if not place.hide then
         -- Behind a bed: the mod lowers a raised tailgate for the load and raises it after. Over a
-        -- gate that is already down the game's own CLOSE line took the button (Yought's
-        -- screenshot), so there the line sits out past the gate's edge, nearer the player: a try.
+        -- gate that is already down the game's own CLOSE line took the button (seen in
+        -- game), so there the line sits out past the gate's edge, nearer the player: a try.
         local down = gate_down(veh)
         local hinge = place.ahead + place.sign * BED_IN
         return { veh = veh, right = 0.0, ahead = place.ahead, up = place.up, front = place.sign > 0, hide = false,
@@ -473,7 +473,7 @@ function M.try_load(ped: string): string?
 end
 
 -- RESEARCH 2026-12-20: where a vehicle's trunk is. A mid-engined car has it at the front,
--- and a cooler loaded at the back sat through the engine cover (Yought's screenshot). This
+-- and a cooler loaded at the back sat through the engine cover (seen in game). This
 -- lists the vehicle's bones that answer to likely names, in the vehicle's own frame
 -- (right, ahead, up), for the log.
 local BONE_NAMES = { "boot", "bonnet", "trunk", "frunk", "storage", "storage_boot", "storage_trunk", "storage_bonnet",
@@ -517,11 +517,11 @@ end
 -- The hand on a rear door: the game's own door pull from getting into a car (clip `door_open`,
 -- 1.00 s; clip data read 2026-12-20, FIRST TRY). There is no clip for closing one from outside.
 M.DOOR_OPEN_FOR, M.DOOR_SWING_AT = 1.0, 0.45
-local DOOR_PULL = false   -- Yought, 2026-12-20, on both pulls tried: "i dont know how to tell you how weird it looks"
+local DOOR_PULL = false   -- both pulls tried looked wrong in game (2026-12-20)
 function M.door_clip(spot: Spot): string?
     if not spot.seat or not DOOR_PULL then return nil end
-    -- The rear `narrow_door` pull is a sidestep in a tight gap (Yought: "he dodged out of the
-    -- way"); the rear doors have no other. The front doors' plain `door_open` (1.00 s) is used.
+    -- The rear `narrow_door` pull is a sidestep in a tight gap (the character
+    -- dodges aside); the rear doors have no other. The front doors' plain `door_open` (1.00 s) is used.
     return "gameplay@vehicles@car@enter@standard@default@front_" .. (if spot.seat == 1 then "left" else "right") .. "@normal"
 end
 function M.seat_door(spot: Spot, open: boolean)
@@ -580,7 +580,7 @@ function M.load_now(spot: Spot): boolean
     local up = spot.up
     if spot.side and entity and type(vy) == "number" then
         -- over the side: it stays where the hand has brought it (it jumped to the set spot
-        -- before, Yought's screenshots 2026-12-20), kept off the bed's walls
+        -- before, seen in game 2026-12-20), kept off the bed's walls
         local cx, cy = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", entity, true)
         if type(cx) == "number" and type(cy) == "number" then
             local dx, dy = cx - vx, cy - vy
@@ -601,7 +601,7 @@ function M.load_now(spot: Spot): boolean
             y = vy - spot.right * fx + spot.ahead * fy
         end
         -- and it keeps the facing it has in the hand: the turn to the truck's own facing was
-        -- the jarring part (Yought, 2026-12-20)
+        -- the jarring part (in game, 2026-12-20)
         local ch = call("ENTITY::GET_ENTITY_HEADING", "h->f32", entity)
         if type(ch) == "number" and type(vh) == "number" then
             spot.turn = ch - vh
@@ -609,12 +609,12 @@ function M.load_now(spot: Spot): boolean
         end
     end
     if not spot.hide and not spot.seat and type(vz) == "number" then
-        -- an open bed: on top of whatever is already lying there (Yought, 2026-12-20: it sat in
+        -- an open bed: on top of whatever is already lying there (in game, 2026-12-20: it sat in
         -- the middle of the bed's clutter). A ray straight down on the spot; mask 19 = map,
         -- vehicles and objects as in earlier games (a guess), the carried cooler left out.
         -- Five rays, under the middle and the four corners of the cooler. Where they agree the
         -- place is flat. On one ray it came to rest tilted on a wheel arch; on the highest of
-        -- five it hung in the air with one corner over the arch (Yought's screenshots). So the
+        -- five it hung in the air with one corner over the arch (seen in game). So the
         -- place is moved toward the middle of the bed until it is flat; failing that the
         -- flattest place tried, on its highest point.
         local function probe(r: number, a: number): (number?, number?)
@@ -686,7 +686,7 @@ end
 
 -- For the save: which vehicle holds the cooler and where in it, as one text (nil when none).
 -- A reload of the mod forgot the vehicle and the cooler went back to where it last stood on
--- the ground (Yought, 2026-12-20). The vehicle is named by its handle and model; after the
+-- the ground (in game, 2026-12-20). The vehicle is named by its handle and model; after the
 -- game itself has been restarted the handle names nothing (or something else), which the
 -- model check and "is a vehicle" are there to catch.
 function M.load_record(): string?
@@ -757,7 +757,7 @@ function M.fasten(ped: string): string?
     local why: string? = nil
     local touching: any = nil
     -- What it stands on, by a ray straight down (vehicles only): a boat on a trailer drove off
-    -- from under the map icon (Yought, 2026-12-20), and the search above finds only the
+    -- from under the map icon (in game, 2026-12-20), and the search above finds only the
     -- player's own car. FIRST TRY.
     local on_top = false
     local okr, ray = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
@@ -805,7 +805,7 @@ function M.fasten(ped: string): string?
     local right, ahead = dx * fy - dy * fx, dx * fx + dy * fy
     local turn = ch - vh
     -- A cooler standing on the ground against a car is not on it (it was fastened under a
-    -- lowered tailgate, Yought's screenshot 2026-12-20): on a car it must sit up on something.
+    -- lowered tailgate, seen in game 2026-12-20): on a car it must sit up on something.
     local vmodel = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)   -- one value: call() gives back more
     if not on_top and dz < 0.2 and call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", vmodel) == true then
         local said = string.format("it stands on the ground beside a car (up %.2f)", dz)
@@ -881,12 +881,12 @@ local TRUNK_GRAB, TRUNK_ENTER_FOR, LID_SHUT_AFTER = 1.6, 0.67, 1.2   -- grab and
 local VS = "gameplay@interaction_prop@veh_storage@"
 local GATE_STOW, GATE_LIFT = VS .. "storage@tg_down_90cm@med_box_no_handles@stow@stand@lh", VS .. "storage@tg_down_90cm@med_box_no_handles@remove@stand@lh"
 -- A back seat: the box clips for an open space 60 cm up, with no lid to lift. The sedan
--- "quick stow" set tried first is a TRUNK motion (Yought: "still lifting up like its a trunk").
+-- "quick stow" set tried first is a TRUNK motion.
 local SEAT_STOW, SEAT_LIFT = VS .. "storage@no_tg_60cm@med_box_no_handles@stow@stand@lh", VS .. "storage@no_tg_60cm@med_box_no_handles@remove@stand@lh"
 local SIDE_STOW, SIDE_LIFT = VS .. "quick_stow@pickup_classic@side@duffle_bag@stow@lh", VS .. "quick_stow@pickup_classic@side@duffle_bag@remove@lh"
 
 -- Beside a bed the player is moved to a set distance from the bed's wall before the motion:
--- from anywhere else the cooler went through the wall (Yought, 2026-12-20). The distance and
+-- from anywhere else the cooler went through the wall (in game, 2026-12-20). The distance and
 -- the moment the cooler leaves the hand are tuned in game with test keys (M.tune).
 local side_stand, side_release, side_grab = 0.45, 2.0, 1.3
 local SEAT_OUT, SEAT_AFT = 0.45, 0.6   -- from the body's side, and back of the cooler's place on the seat (guesses)
@@ -908,7 +908,7 @@ function M.side_step(ped: string, spot: Spot): boolean
     if spot.seat then
         -- At the rear edge of the door opening, close to the body, turned toward the seat: out of
         -- the door's swing (it is hinged ahead of the seat). Standing level with the seat the
-        -- opening door pushed the player round and the reach went through it (Yought, 2026-12-20).
+        -- opening door pushed the player round and the reach went through it (in game, 2026-12-20).
         local bx = bone_at(spot.veh, if spot.seat == 1 then "door_dside_r" else "door_pside_r")
         local body = if bx and math.abs(bx) > 0.4 and math.abs(bx) < half then math.abs(bx) else half - 0.25
         r = (if right > 0 then 1 else -1) * (body + SEAT_OUT)
@@ -918,7 +918,7 @@ function M.side_step(ped: string, spot: Spot): boolean
     sliding = { ped = ped, fx = px, fy = py, tx = tx, ty = ty, z = pz, t = 0.0 }
     if spot.seat then
         -- A seat well above the knee takes the waist-high reach (the 60 cm one bent to the cab
-        -- floor of a pickup while the cooler was on the seat: Yought's screenshot 2026-12-20).
+        -- floor of a pickup while the cooler was on the seat: seen in game 2026-12-20).
         local _, _, vz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", spot.veh, true)
         if type(vz) == "number" and type(pz) == "number" then
             local above = vz + spot.up - (pz - FEET)
@@ -990,7 +990,7 @@ function M.drop(): (number, number, number, boolean)
 end
 
 -- At a run the game tucks a one-hand carry under the arm, and the shift that puts the
--- walking hand on the handle would hang the cooler below the arm there (Yought,
+-- walking hand on the handle would hang the cooler below the arm there (in game,
 -- 2026-12-20). The shift fades out at a run and back in at a walk.
 local function run_fade(dt: number, ped: string)
     local speed = call("ENTITY::GET_ENTITY_SPEED", "h->f32", ped)
@@ -1129,7 +1129,7 @@ function M.tick(dt: number, ped: string?): string?
             if ok and valid(h) and not dead[h] then
                 entity, asked, carried, ready, style_for = h, nil, false, false, 0.0
                 -- Not something that can be stolen: picking it up out of a vehicle has brought a
-                -- theft report (Yought, 2026-12-20). Argument shapes read from the game. FIRST TRY.
+                -- theft report (in game, 2026-12-20). Argument shapes read from the game. FIRST TRY.
                 pcall(vise.native.call, "OBJECT::_SET_OBJECT_CAN_BE_STOLEN", "h,b->", h, false)
                 fastened = nil
                 handing, resting, door_first = nil, nil, nil
