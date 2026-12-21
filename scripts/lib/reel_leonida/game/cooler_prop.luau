@@ -267,7 +267,7 @@ local SIDE_IN_MIN, SIDE_IN_MAX, SIDE_RIGHT = 0.45, 1.3, 0.2
 -- A back seat: how far out from the car's side the offer reaches, how far along from the seat,
 -- how far above the seat bone the cooler sits, how far from the car's side the player stands
 -- and how far back of the seat (clear of the door, hinged ahead of it). All guesses.
-local SEAT_REACH, SEAT_ALONG, SEAT_UP, SEAT_STAND, SEAT_BACK = 1.6, 0.9, 0.25, 0.75, 0.25
+local SEAT_REACH, SEAT_ALONG, SEAT_UP, SEAT_STAND, SEAT_BACK = 1.6, 0.9, -0.05, 0.75, 0.25
 
 local function half_width(veh: string): number?
     local model = call("ENTITY::GET_ENTITY_MODEL", "h->u64", veh)
@@ -294,6 +294,7 @@ local function gate_down(veh: string): boolean
 end
 local UNSEEN_BELOW = 6.0
 local lock_seen: any = nil
+local seat_said: string? = nil
 
 local function behind(ped: string): (Spot?, string?)
     local px, py, pz = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
@@ -355,8 +356,16 @@ local function behind(ped: string): (Spot?, string?)
             if call("VEHICLE::IS_THIS_MODEL_A_CAR", "u64->b", vmodel) == true then
                 if locked then return nil, "this vehicle is locked (status " .. tostring(lock) .. ")" end
                 local s = if right > 0 then 1 else -1
-                return { veh = veh, right = sx, ahead = sy, up = sz + SEAT_UP, front = false, hide = false,
-                    seat = if s < 0 then 2 else 3, key = "seat" .. tostring(s), pr = s * half, pa = sy, pu = sz + 0.6 }, nil
+                -- Doors in game (2026-12-20: door 2 was the FRONT passenger's): 0 driver's, 1 behind
+                -- the driver, 2 front passenger's, 3 behind the passenger, 4 bonnet, 5 boot.
+                local door = if name == "seat_dside_r" then 1 else 3
+                local said = string.format("%s at right %.2f ahead %.2f up %.2f, door %d", name, sx, sy, sz, door)
+                if said ~= seat_said then
+                    seat_said = said
+                    vise.log("[reel] research: back seat " .. said)
+                end
+                return { veh = veh, right = sx, ahead = sy + 0.1, up = sz + SEAT_UP, front = false, hide = false,
+                    seat = door, key = "seat" .. tostring(s), pr = s * half, pa = sy, pu = sz + 0.6 }, nil
             end
         end
     end
