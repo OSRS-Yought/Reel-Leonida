@@ -133,11 +133,25 @@ local function cooler_place(): any
     return { x = at.x, y = at.y, z = at.z, heading = at.heading, veh = CoolerProp.load_record() }
 end
 
+-- The fish lying in vehicles, for the save: `where` names the vehicle, the fish object and
+-- its model, so that a reload of the mod finds the same fish again.
+local function stowed_list(): { any }
+    local list = {}
+    for _, e in out do
+        local h = e.h:entity()
+        if e.veh and h and e.h:state() == "ground" then
+            table.insert(list, { where = table.concat({ FishHand.handle_text(e.veh), FishHand.handle_text(h), e.h:model_text() }, ";"), fish = e.rec })
+        end
+    end
+    return list
+end
+
 local function save()
     if not loaded then return end
     local ok, why = store:write({
         version = Save.VERSION,
         cooler = { capacity = cooler.capacity, fish = cooler:list(), at = cooler_place() },
+        stowed = stowed_list(),
         market = market:state(),
         tally = tally,
     })
@@ -391,6 +405,10 @@ local function hand_tick(dt: number)
         local event = e.h:tick(dt, p)
         if event == "in_hand" then
             log("fish in hand")
+            if e.veh then
+                e.veh, e.veh_wait = nil, nil
+                save()   -- no longer a fish lying in a vehicle
+            end
         elseif event == "let_go" then
             log("fish put down or thrown")
             let_go_watch = { e = e, t = 0.0, n = 0 }   -- TEMPORARY research: where a fish stowed in a trunk goes
@@ -408,7 +426,11 @@ local function hand_tick(dt: number)
             if e.veh_wait <= 0 then
                 e.veh_wait = 3.0
                 e.veh = vehicle_under(e)
-                if e.veh then log("fish lies in a vehicle: " .. Fish.weight_text(e.rec)) end
+                if e.veh then
+                    log("fish lies in a vehicle: " .. Fish.weight_text(e.rec))
+                    e.h:keep()
+                    save()
+                end
             end
         end
         if out[i] == e and e.h:state() == "ground" and not e.veh then
@@ -521,6 +543,22 @@ local function take_state(state: any)
     cooler_at = state.cooler.at
     if type(cooler_at) == "table" and cooler_at.veh then
         log("cooler was in a vehicle: " .. (if CoolerProp.restore_load(cooler_at.veh) then "that vehicle is still here" else "that vehicle is gone, cooler at its last place"))
+    end
+    -- Fish that lay in a vehicle: found again by their handles (a reload of the mod). After a
+    -- restart of the game they are gone from the world, and go into the cooler while it has room.
+    for _, s in state.stowed or {} do
+        local f = string.split(tostring(s.where), ";")
+        local veh, fh = FishHand.handle_from(f[1] or ""), FishHand.handle_from(f[2] or "")
+        local sp = Species.by_model[s.fish.species]
+        local h = if veh and fh and sp then FishHand.adopt(fh, sp.id, f[3] or "") else nil
+        if h then
+            table.insert(out, { rec = s.fish, h = h, veh = veh })
+            log("fish still lies in its vehicle: " .. Fish.weight_text(s.fish))
+        elseif cooler:add(s.fish) then
+            log("a fish that lay in a vehicle is gone from the world: into the cooler, " .. Fish.weight_text(s.fish))
+        else
+            log("a fish that lay in a vehicle is gone from the world and the cooler is full: lost, " .. Fish.weight_text(s.fish))
+        end
     end
     market = Market.new(state.market, pool, SellPoints.ids(), SellPoints.home_waters())
     tally = state.tally or {}
@@ -1275,9 +1313,15 @@ vise.on_unload(function()
     buyers:cleanup()
     CoolerStore.cancel()
     CoolerTake.cancel()
+    -- a fish lying in a vehicle stays there: it is in the save and is found again on load
+    pcall(save)
     for i = #out, 1, -1 do
         local e = out[i]
-        if not select(2, pcall(store_fish, e, "reload")) then e.h:remove() end
+        if e.veh and e.h:state() == "ground" then
+            e.h:release()
+        elseif not select(2, pcall(store_fish, e, "reload")) then
+            e.h:remove()
+        end
     end
     CoolerProp.remove()
 end)

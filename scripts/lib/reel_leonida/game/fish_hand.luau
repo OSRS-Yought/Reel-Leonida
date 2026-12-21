@@ -147,8 +147,11 @@ end
 -- Asks the game to take a fish that lies somewhere (state "ground") back into the hand: for a
 -- fish in a vehicle's storage, which the game's own list does not show (2026-12-20). FIRST TRY.
 function Hand.take(self: any, ped: string): boolean
-    local f, p = self.fish, self.picked
-    if not f or not p or self.stage ~= "ground" then return false end
+    local f = self.fish
+    if not f or self.stage ~= "ground" then return false end
+    if not self.picked then self:_fit(ped) end   -- a fish found again after a reload (adopt)
+    local p = self.picked
+    if not p then return false end
     call("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", p.config, ped)
     call("TASK::TASK_CARRIABLE", "h,u32,h,i32,i32->", f, p.config, ped, 0, 0)
     return not Guard.off("TASK::TASK_CARRIABLE")
@@ -251,6 +254,55 @@ local function fit(self: any, f: string, ped: string)
     Guard.try("events.emit", vise.events.emit, EV_SET, string.format("%s 0x%08X", self.model, p.config))
     call("TASK::_REQUEST_CARRIABLE_CONFIG", "u32,h->", p.config, ped)
     vise.log(string.format("[reel] fish in hand: %.2f m, %s carry 0x%08X", length, p.kind, p.config))
+end
+
+function Hand._fit(self: any, ped: string)
+    local f = self.fish
+    if f then fit(self, f, ped) end
+end
+
+-- A handle as text for the save, and back. Nil when the text is not a handle.
+function M.handle_text(h: string): string
+    local hex: { string } = {}
+    for i = 1, #h do table.insert(hex, string.format("%02X", string.byte(h, i))) end
+    return table.concat(hex)
+end
+
+function M.handle_from(text: string): string?
+    if #text == 0 or #text % 2 ~= 0 then return nil end
+    local bytes: { string } = {}
+    for i = 1, #text, 2 do
+        local n = tonumber(string.sub(text, i, i + 1), 16)
+        if not n then return nil end
+        table.insert(bytes, string.char(n))
+    end
+    return table.concat(bytes)
+end
+
+-- The game's model of a fish as text, for telling after a reload that a handle is still
+-- that fish.
+function Hand.model_text(self: any): string
+    local f = self.fish
+    return if f then tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", f)) else ""
+end
+
+-- A fish that lies in a vehicle stays in the world when the mod is reloaded: it is taken
+-- off the list of things removed with the script.
+function Hand.keep(self: any)
+    local f = self.fish
+    if f and director then pcall(function() director:untrack(f) end) end
+end
+
+-- A fish object for a fish that is already in the world (kept through a reload), lying
+-- somewhere. Nil when `handle` is no longer that fish. `model` = the species' ID text.
+function M.adopt(handle: string, model: string, model_text: string): any?
+    if not valid(handle) or call("ENTITY::DOES_ENTITY_EXIST", "h->b", handle) ~= true then return nil end
+    if tostring(call("ENTITY::GET_ENTITY_MODEL", "h->u64", handle)) ~= model_text then return nil end
+    local self = M.new()
+    self.fish, self.model = handle, model
+    self.stage, self.killed, self.fitted, self.shown = "ground", true, true, true
+    out[self] = true
+    return self
 end
 
 -- Whether the player holds this fish: it is what the game names as carried, or the game
