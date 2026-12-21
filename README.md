@@ -1,47 +1,52 @@
-# Reel Leonida
+<img width="1774" height="887" alt="image" src="https://github.com/user-attachments/assets/4fe70684-de2a-4c06-b81f-ac4c874d2404" />
 
-**Fishing overhaul for GTA VI story mode** (VISE / VODKA).
+# <img width="140" align="middle" alt="Reel Leonida" src="https://github.com/user-attachments/assets/ad1e01bd-8191-42b1-8ff2-9512ea1c6dfd" /> Reel Leonida
 
-Keep, sell and cook your catch. Carry a cooler to the lake, store fish on your boat, work a fish market whose prices shift with what you sell, and buy forecasts that tell you where the fish will be. You start on the shore and work your way up to offshore big-game fishing by fishing, not by spending heist money.
+Fishing overhaul mod for GTA VI story mode, runs on VISE / VODKA.
 
-> **Status: design stage, not playable yet.** There's nothing to install. The design is in [`docs/design`](docs/design/2026-12-18-fishing-mod-design.md) and early research is in [`research/`](research/). The first piece of code, the optional [`fish-tap`](plugins/fish-tap/README.md) weight plugin, is in the repo but has not been tested in the game yet.
+This is pretty much my take on what fishing should have been in GTA VI. The fishing itself is actually pretty good, but outside of one mission everything you catch goes right back in the water, so with this you get to keep what you catch, carry it around, put it in a cooler or your trunk, and go sell it to somebody. Further out I want storage on boats, a catch log, a fish market where prices move around based on what you've been selling, and forecasts you can buy that tell you where the fish are gonna be. The idea is you start out fishing from shore and work your way up to the offshore stuff by actually fishing, rather than just buying everything with heist money.
 
-## What it will and won't do
+I'm also trying to make all of it look like it's part of the game, so wherever I can I'm using the game's own stuff instead of floating text and custom menus. Fish get carried with the same carry the game uses for small animals, and selling goes through the normal interaction menu on NPCs.
 
-- **Copy files to install, delete them to uninstall.** No installer and no setup `.exe`.
-- **No network access.** The mod never goes online.
-- **No helper programs** running alongside the game, and no faked input.
-- **Readable source.** Gameplay is Luau scripts. The one optional native plugin (exact catch weights through VISE's native tracer) is built from source in this repo by a public GitHub build, so you can check what you're running.
-- **Leaves other mods alone.** It never replaces another mod's files.
+> **Status: still in development, not playable yet, so there's nothing to install.** I'm working on 0.1 right now and testing in game as it goes. If you want to look around, the design is in [`docs/design`](docs/design/2026-12-18-fishing-mod-design.md), the 0.1 plan is in [`docs/plans`](docs/plans/), and the research is in [`research/`](research/). The [`fish-tap`](plugins/fish-tap/README.md) weight plugin is the only part that's finished and tested so far, and its weights match what the game's catch card shows.
 
-## Requirements (planned)
+## What you need
 
 - GTA VI, Xbox Series build 1.0.2.1, running under VODKA
 - [VISE](https://github.com/letilav0/VISE)
 
+That's the setup I'm testing on. It might work on other builds, I just haven't tried any.
+
+Installing is just copying files into your game folder and uninstalling is deleting them, there's no installer or extra program running next to the game, it doesn't go online, and all of the source is here to read, including the one native plugin (`fish-tap`), which gets built from this repo by a public GitHub build so you can check it against what you download.
+
 ## Roadmap
+
+<img width="1670" height="941" alt="Reel Leonida roadmap" src="https://github.com/user-attachments/assets/0f10a01b-5b88-4a01-8ce3-998ddd6f5e2b" />
+
+This is the rough plan, and it'll probably shift around some as I figure out what the game will and won't let me do. Anything marked *idea* isn't decided yet.
+
+One rule for all of it: everything has to feel like it belongs in Leonida. Names, brands, buyers, the app, any text, and how things work should all fit the game's world and its satire.
 
 | Release | Contents |
 |---|---|
-| 0.1 Keep & Sell | Keep or release, cooler, selling with map icons, basic shifting market, saves |
-| 0.2 Polish | Game-matched UI, settings, compatibility checks |
-| 0.3 Carry | Carryable cooler, boat fish box |
-| 0.4 Cook | Prep and cook fish for health buffs |
-| 0.5 Catch log | Phone app: species collection and personal bests |
-| 0.6 Forecast | Paid forecasts that put the fish where they say |
-| 0.7 Career | Angler reputation and tiers, from shore to offshore |
-| Later | Gear and lures, live bait, freshness, tides and seasons, legendary fish, trophy mounts, tournaments, warden and black-market dealer, catch photos, rod customization, boats and trawling |
+| 0.1 Keep & Sell | Keep a fish and it ends up in your hand, carried the way the game carries small animals. A real cooler you carry, set down and store fish in, with the game's own animations. Fish with no cooler go in your vehicle's trunk, and the space depends on the vehicle. You sell through a SELL FISH option on bartenders (Rusty Anchor, Anakala Sam's, La Medusa, Cheeky Mutineer). A buyer card on the map shows Saltwater/Freshwater demand and the Wanted fish, and a minimap icon marks the best buyer for what you're carrying. Throwing a fish in the water counts as releasing it, with no karma hit. Saves. Needs the fish-tap plugin |
+| 0.2 Polish | Compatibility checks, settings, cleanup |
+| 0.3 Storage & progression | You start with just the trunk and fish spoil fast. The cooler is an unlock (*idea:* earned with fish, either from your catch records or by dropping fish off with an upgrade NPC). Free replacement cooler at the Ammu-Nation counter, ice, boat storage, giant fish (about 2.9 m and up) stashed on the boat, selling straight from your vehicle |
+| 0.4 Chum, by REEL | The phone app: Log (species collection and personal bests) and Feed. No map of its own, it uses the game's real map |
+| 0.5 Forecast | The app's ReelTime tab: paid forecasts that put the fish where they say. Plus the backbone for fish: habitats, spawning, forecasting and species tables, so adding a fish later is just data and a model |
+| 0.6 Career | Angler reputation and tiers, from shore to offshore. Rods and reels from in-world brands (Abu Gracias, Fugly Stix, Shibumi and more), sold at the Ammu-Nation counter |
+| Later | Tournaments with a group chat like the street races and real NPC rival anglers. New species with their own models (snakehead and blue catfish first). Legendary fish, trophy mounts, warden and black-market dealer, catch photos, rod customization, boats and trawling. *Ideas:* fish quality like the game's animal carcasses, a tackle box you carry for your loadout, a boat delivery app and marine properties |
 
 ## Credits
 
-Made by **Yought ([OSRS-Yought](https://github.com/OSRS-Yought))**, built with **Claude by Anthropic**. Claude writes much of the code, research and docs. Commits and notes say where.
+Made by **Yought ([OSRS-Yought](https://github.com/OSRS-Yought))** with **Claude by Anthropic**. To be upfront about it, the ideas, the decisions and all the in-game testing are me, and Claude writes most of the code, the research notes and the docs. The commits show which is which.
 
-Builds on others' open work. See [NOTICE.md](NOTICE.md):
-- [Leonida Fishing Club](https://github.com/MrCloudy2/leonida-fishing-club) by MrCloudy2: public fishing research (weight formula, hotspots, species override, Store prompt)
-- [VISE](https://github.com/letilav0/VISE) by letilav0: the runtime this mod runs on
-- [GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) by DurtyFree: model names used to identify species
+It also leans on a lot of work other people already did and shared, which is all listed out in [NOTICE.md](NOTICE.md):
+- [Leonida Fishing Club](https://github.com/MrCloudy2/leonida-fishing-club) by MrCloudy2, for their public fishing research (weight formula, hotspots, species override, Store prompt)
+- [VISE](https://github.com/letilav0/VISE) by letilav0, which is the runtime this runs on
+- [GTA VI data dumps](https://github.com/DurtyFree/gta-vi-data-dumps) by DurtyFree, for the model names I use to tell which species is which
 
-Independent fan project. Not affiliated with Rockstar Games or Take-Two Interactive.
+This is just a fan project and isn't affiliated with Rockstar Games or Take-Two Interactive.
 
 ## License
 

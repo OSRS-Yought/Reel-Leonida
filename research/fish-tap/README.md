@@ -1,10 +1,10 @@
 # fish-tap: first game test (2026-12-18)
 
-*Run by Claude with Yought playing. Game build 1.0.2.1 on VODKA, VISE 0.9.0, fish-tap 0.1.0 with `reel_leonida_tap_check.luau`.*
+*Game build 1.0.2.1 on VODKA, VISE 0.9.0, fish-tap 0.1.0 with `reel_leonida_tap_check.luau`.*
 
 ## Result
 
-The plugin read the game's `STATS::_STAT_FISH_CAUGHT` call for every catch. Claude predicted the card weights from the log before seeing them.
+The plugin read the game's `STATS::_STAT_FISH_CAUGHT` call for every catch. The card weights were predicted from the log before the cards were seen.
 
 | Species | Model ID | Plugin weight (lb) | × 16 (oz) | Catch card |
 |---|---|---|---|---|
