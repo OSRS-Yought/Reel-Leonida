@@ -1,6 +1,6 @@
 # fish-tap
 
-*Optional native plugin for Reel Leonida. Written by Claude (Anthropic) with Yought (OSRS-Yought). MIT.*
+*Required native plugin for Reel Leonida. Written by Claude (Anthropic) with Yought (OSRS-Yought). MIT.*
 
 `fish-tap.asi` gives the mod the **exact weight the game's catch card shows**. Without it the mod still works and estimates each weight from the species' range.
 

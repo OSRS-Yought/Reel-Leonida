@@ -2,7 +2,7 @@
 
 *Research plugin for Reel Leonida. Written by Claude (Anthropic) with Yought (OSRS-Yought). MIT.*
 
-**Status: research build 0.0.2.** The carry choice (`set`) is proven in game (2026-12-19: a dead mackerel carried in the hand like an iguana, with the game's own THROW / DROP / KEEP). The shift and turn (`pose`) is new and unproven. It is not part of any release.
+**Status: research build 0.0.21. Most of this page describes 0.0.2 and is out of date.** Since then the plugin has grown past what the list under "What it does and does not do" says: it also resolves character addresses for the fish's pose, adds entries to the game's item, name and loot tables in memory so a stowed fish shows in vehicle storage (all taken out again when the plugin stops), hooks one more game function to log item links, and can record native calls to files in `_research-logs`. The research parts come out and this page is rewritten for the release build.
 
 `fish-carry.asi` lets the mod choose **how the game carries a dead fish**, and lets a script **shift and turn** what is carried.
 

@@ -15,7 +15,7 @@ Reel Leonida's own work is licensed under the [MIT license](LICENSE). Third-part
 
 - Source: https://github.com/letilav0/VISE by letilav0 and contributors
 - License: MIT
-- Used: the runtime, Luau API and libraries, and native tracer. The optional `fish-tap` plugin is compiled against VISE's SDK and tracer headers (`sdk/include`, `core/include/vise/native_tracer.hpp`) at the revision in `plugins/fish-tap/VISE_PIN`. The headers are fetched at build time and are not copied into this repository.
+- Used: the runtime, Luau API and libraries, and native tracer. The `fish-tap` and `fish-carry` plugins are compiled against VISE's SDK and tracer headers (`sdk/include`, `core/include/vise/native_tracer.hpp`) at the revision in each plugin's `VISE_PIN`. The headers are fetched at build time and are not copied into this repository. The research recorder in `fish-carry` restates the layout of the tracer bridge's structs from `native_tracer.hpp` in its own source.
 
 ## GTA VI data dumps
 
