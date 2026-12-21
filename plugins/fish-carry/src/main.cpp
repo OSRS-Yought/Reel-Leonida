@@ -782,15 +782,49 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
         return;
     char line[256];
     if (text == "start") {
+        // Natives the game calls every frame (60+ times in a 25 s recording on 2026-12-21,
+        // none of them inventory, item or HUD calls) are left out, so that the 4096 calls the
+        // tracer keeps in order reach back seconds, not one.
+        static const uint64_t skip[] = {
+            0x433592D1FAC6828Full, 0x4449261FC4102397ull, 0x5E0BCBEB228DF00Bull, 0x41BD4E31917C5AEFull,
+            0xAE4D2A87E110B846ull, 0x6471F11FF69D8A77ull, 0x7640533B8ABF1655ull, 0xD1F0E9882BD42914ull,
+            0xE3C343F66DED7D96ull, 0x6C660BB25792A0F9ull, 0x25FF7C675A285834ull, 0x1CF8044161B109EAull,
+            0xEF69383F9A5F5FECull, 0x35AC71F2B30D834Bull, 0xABF30063C8C9F685ull, 0xC8A929793818F6BFull,
+            0x53DA6DDBC0DADAA4ull, 0x26A8372BB81C7A4Full, 0xD0D3FDB70A5FEE95ull, 0xFE9AEBD6F9FD3B0Eull,
+            0xCFF4391AEED220A9ull, 0x20D007B80AB8D37Full, 0xA05C61368D6F8DCAull, 0x6DEF2C9A2589560Cull,
+            0xB228F1A9A107367Full, 0x7736AFC7CCE82124ull, 0xD619914E19AA62DDull, 0x9351E011CE38F58Eull,
+            0x582C0998B0981713ull, 0x6C00D67ECAB9054Dull, 0x2DFE46C8D8A0DAA1ull, 0x2E7315027B8AAD03ull,
+            0x6E175F50E7EE34E6ull, 0x210599E39B0BDC4Bull, 0x69186B2E7BEB8A53ull, 0xA9FF9AF6F33C92BEull,
+            0xBD108B2F2E5D5F55ull, 0xEEBC537984918413ull, 0xB89853B7B9903B39ull, 0xFC796020E2D4594Full,
+            0x27059BE8B91651C9ull, 0x57CD9BE02CC675FCull, 0x8EF2A9CC2B86553Bull, 0xF6740262543ACD06ull,
+            0x0E3B205C046D5EFDull, 0x1D0555307B605F8Aull, 0xA7E3A4AAB81B1688ull, 0xB43C52820BB931FCull,
+            0xE2DA35F466854298ull, 0x594E7932095759ADull, 0x996762451A138FFAull, 0x8B7745B99260A055ull,
+            0x48F1C0CF13BC3D00ull, 0x4EF42D5028285F5Full, 0x9959D871B7A60E03ull, 0xDA47D31E9BE29968ull,
+            0x7D27C5CF626B8C34ull, 0xE391F2AC5DB3E2CBull, 0x153112DE9E89808Cull, 0x9410969FAAADA3CBull,
+            0xE5D157829F6B52FEull, 0xEDFEB46DCCEAAF4Dull, 0x21B255C247FD2A6Aull, 0x3893EDB145357016ull,
+            0x4CA90C91B5999C20ull, 0x9AD9ECF1F2C77EEDull, 0x6FBAC3921B05138Full, 0xC7E07B7D44331FF4ull,
+            0x1BAF6545A8D34CFDull, 0x2D6C7D8A73506B74ull, 0x3A50DE2EA1CAA9DDull, 0x46FD9602CCD0A14Eull,
+            0xEADD6B39D749F8B8ull, 0xF9B42C6F01A39E88ull, 0xFC24FC11F934CD75ull, 0x25AB2756110D7FD8ull,
+            0xE81CA5834180DDABull, 0x5342057DE5A227FDull, 0x455AEFACDC8EA909ull, 0xDEFC528DB7C473ABull,
+            0x3D4E6E6637D30DF7ull, 0x3ABB7F5A20D02869ull, 0x47DC2440B1E9DDCEull, 0x484E801B01B4B2DFull,
+            0x73B5B7451EC9235Dull, 0x86154E53D2BB1703ull, 0x9D4A0F7F49EFE541ull, 0xBF3452B158BC08F6ull,
+            0xE152AEA6B1DF64D3ull, 0x5C5835CC943D0D9Bull, 0xE220C2324E227F3Cull, 0xE6BEECFBD2FD1986ull,
+            0x030EFF3E882056A7ull, 0x4566E7F729CA9638ull, 0xED1BC94D87027417ull, 0x9C3A7C8B37E7C516ull,
+            0xC4B8BF0E06733F78ull, 0x6BB683FC651CCE47ull, 0xC2AFEF69CD5E1C47ull, 0xC50B713D7C403882ull,
+            0xD27A19DCD53DA5DBull,
+        };
+        const std::size_t skips = sizeof skip / sizeof skip[0];
         g_trace.set_enabled(g_trace.ctx, 0);
         g_trace.clear_filters(g_trace.ctx);
+        for (std::size_t i = 0; i < skips; ++i)
+            g_trace.add_block(g_trace.ctx, skip[i]);
         g_trace.set_flags(g_trace.ctx, 0, 1, 0, 0); // every game native, not the mods' own
         g_trace.clear_records(g_trace.ctx);
         g_trace.set_enabled(g_trace.ctx, 1);
         TraceStats st{};
         g_trace.stats(g_trace.ctx, &st);
-        std::snprintf(line, sizeof line, "fish-carry: trace started (on %u, game hook %u)",
-                      st.enabled, st.game_hook_active);
+        std::snprintf(line, sizeof line, "fish-carry: trace started (on %u, game hook %u, %u natives left out)",
+                      st.enabled, st.game_hook_active, static_cast<unsigned>(skips));
         g_game.log(false, line);
         return;
     }

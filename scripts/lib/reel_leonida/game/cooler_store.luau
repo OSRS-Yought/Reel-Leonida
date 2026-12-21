@@ -38,6 +38,12 @@ local SNAP = 1.0                      -- never moved onto the spot from further 
 -- fish is taken away in between, under the closed lid.
 local FISH_GONE = 2.3
 local LENGTH = 5.07
+-- Everything after the lid is shut is the rod being taken up again, three seconds of it.
+-- "That does get old, and makes that animation feel long every time" (Yought, 2026-12-21):
+-- from TAIL_FROM on, the person's and the rod's clips are started again at that point of
+-- the scene and played faster, so the motion is the same and only brisker. First try,
+-- not yet seen in game: whether a restart at a phase shows as a pop is unknown.
+local TAIL_FROM, TAIL_RATE = 2.5, 1.8
 -- The rod as the weapon calls know it (weaponspec_sports_fishingrod_default). The hash of
 -- its weapon name, weapon_sports_fishingrod, is not known to them (tried in game).
 local ROD = 0xCCCA787D
@@ -50,6 +56,7 @@ type Run = {
     ped: string, cooler: string, fish: string,
     x: number, y: number, z: number, heading: number,
     t: number, playing: boolean, gone: boolean,
+    fast: boolean, ends: number,
     lx: number, ly: number, still: number,   -- last place seen, and seconds without moving
 }
 local run: Run? = nil
@@ -118,7 +125,8 @@ function M.begin(ped: string, cooler: string, fish: string, stay: boolean?): boo
             ped, sx, sy, pz, 1.0, NO_ONE, "0x0000000000000000", 786603, -1.0)
     end
     run = { ped = ped, cooler = cooler, fish = fish, x = sx, y = sy, z = pz, heading = heading,
-        lx = px, ly = py, still = 0.0, t = 0.0, playing = false, gone = false }
+        lx = px, ly = py, still = 0.0, t = 0.0, playing = false, gone = false,
+        fast = false, ends = LENGTH }
     return true
 end
 
@@ -174,7 +182,16 @@ function M.tick(dt: number): string?
         call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(r.fish))
         return "stored"
     end
-    if r.t >= LENGTH then
+    if not r.fast and r.t >= TAIL_FROM then
+        r.fast = true
+        local tail = { blend_in = 0.12, blend_out = 0.25, auto_request = true, rate = TAIL_RATE,
+            start_phase = r.t / LENGTH }
+        local quick = Guard.try("anim.play", vise.anim.play, r.ped, DICT, CLIP_PERSON, tail) ~= nil
+        local rod = rod_entity(r.ped)
+        if quick and rod then Guard.try("anim.play", vise.anim.play, rod, DICT, CLIP_ROD, tail) end
+        if quick then r.ends = r.t + (LENGTH - r.t) / TAIL_RATE end
+    end
+    if r.t >= r.ends then
         run = nil
         return "done"
     end
