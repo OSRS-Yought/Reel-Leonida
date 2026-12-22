@@ -5,7 +5,7 @@
 -- of loaded text blocks at image+0x0AB44380, each block's hash table, and the text object
 -- behind a carcass item's name label. Logs which block holds the label 0x194E64E7, its group,
 -- the object and its words. Changes nothing. IMAGE = base in the "matched target image" line.
-local IMAGE = 0x7FF825DD0000
+local IMAGE = 0x7FFFF4F80000
 -- The labels the trunk STORAGE list builds a row from (recorded 2026-12-21): the row format
 -- for an animal with a discoverable name, the format for one without, and the two other
 -- grade names of the iguana carcass.
