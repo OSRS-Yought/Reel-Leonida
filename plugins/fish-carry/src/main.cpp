@@ -221,12 +221,14 @@ void item_set_tick() noexcept;
 void trace_live_tick() noexcept;
 void text_tick(double dt) noexcept;
 void crash_watch_tick(double dt) noexcept;
+void loot_tick(double dt) noexcept;
 void VISE_CALL on_tick(void*, double dt_seconds)
 {
     g_carry.tick(dt_seconds);
     item_set_tick();
     trace_live_tick();
     text_tick(dt_seconds);
+    loot_tick(dt_seconds);
     crash_watch_tick(dt_seconds);
 }
 
@@ -1287,6 +1289,9 @@ struct LootAdd {
     uint64_t slot;
     uint64_t count;
     uint8_t was;
+    uint32_t key;        // the fish's loot key
+    uint32_t beside;     // the animal's key: the map that holds it is this entry's home
+    uint8_t bytes[0x28]; // the slot as written, to write again after the game rebuilds its maps
 };
 LootAdd g_loot_adds[160];
 std::size_t g_loot_added = 0;
@@ -1427,6 +1432,9 @@ void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
         uint8_t mine[kLootSlot];
         std::memcpy(mine, slot, sizeof mine);
         std::memcpy(mine, &fkey, 4);
+        // capacity 0: these rows are the animal's, the game must not free them a second
+        // time when it destroys the map (see loot_tick)
+        std::memset(mine + 0x1A, 0, 2);
         const uint8_t mark = static_cast<uint8_t>(fkey & 0x7F);
         const uint32_t entries = map.entries + 1;
         // slot first, control byte last: a lookup only sees the slot once it is whole
@@ -1437,7 +1445,8 @@ void VISE_CALL on_loot_like(void*, vise_str_view_t, vise_str_view_t payload)
         }
         write_game(map.at + 0xC, &entries, 4);
         map.entries = entries;
-        g_loot_adds[g_loot_added++] = {control, at, map.at + 0xC, was};
+        g_loot_adds[g_loot_added] = {control, at, map.at + 0xC, was, fkey, key, {}};
+        std::memcpy(g_loot_adds[g_loot_added++].bytes, mine, sizeof mine);
         ++added;
     }
     std::snprintf(line, sizeof line,
@@ -2140,7 +2149,11 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
         std::memcpy(mine, leaf_slot, sizeof mine);
         std::memcpy(mine, &fkey, 4);
         const uint64_t rows_at = reinterpret_cast<uint64_t>(rows);
-        const uint16_t one[2] = {1, 1};
+        // One row, capacity 0. The game destroys its loot maps on every load from the pause
+        // menu and frees each slot's rows when the capacity (+0x1A) is not 0 (0x14300E400).
+        // With capacity 1 it handed this plugin's memory to its own allocator, which stops
+        // the game (breakpoint 0x80000003 at image+0x3BF4, seen 2026-12-21).
+        const uint16_t one[2] = {1, 0};
         std::memcpy(mine + 0x10, &rows_at, 8);
         std::memcpy(mine + 0x18, one, 4);
         const uint64_t group = control - ((control - map.groups) % kLootGroup);
@@ -2155,7 +2168,8 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
         }
         write_game(map.at + 0xC, &count, 4);
         map.entries = count;
-        g_loot_adds[g_loot_added++] = {control, at, map.at + 0xC, was};
+        g_loot_adds[g_loot_added] = {control, at, map.at + 0xC, was, fkey, key, {}};
+        std::memcpy(g_loot_adds[g_loot_added++].bytes, mine, sizeof mine);
         ++fish_done;
     }
     // the award's entries, now that every pool row has its final place
@@ -2204,11 +2218,118 @@ void carcass_reset() noexcept
     g_grade_n = 0;
 }
 
+// The loot maps as they are now. False while the game has no manager (during a load).
+bool loot_maps_now(LootMap* maps, std::size_t& maps_n) noexcept
+{
+    maps_n = 0;
+    uint64_t manager = 0, extra = 0;
+    uint16_t extra_n = 0;
+    uint8_t head[0x10]{};
+    if (!read_game(g_game.base() + kLootManagerRva, &manager, 8) || manager == 0 ||
+        !read_game(manager, head, sizeof head))
+        return false;
+    std::memcpy(&extra, head, 8);
+    std::memcpy(&extra_n, head + 8, 2);
+    if (loot_map(manager + 0x10, maps[maps_n]))
+        ++maps_n;
+    for (uint16_t i = 0; i < extra_n && i < 16; ++i)
+        if (loot_map(extra + i * 0x18ull, maps[maps_n]))
+            ++maps_n;
+    return maps_n != 0;
+}
+uint64_t loot_slot_now(const LootMap* maps, std::size_t maps_n, uint32_t key, int* home) noexcept
+{
+    for (std::size_t m = 0; m < maps_n; ++m)
+        if (const uint64_t at = loot_find(maps[m], key, nullptr)) {
+            if (home)
+                *home = static_cast<int>(m);
+            return at;
+        }
+    return 0;
+}
+
+// The game destroys its loot manager and builds a new one on every load from the pause menu
+// (0x14302A570, mode 0x20): the fish entries go with the old maps. Once a second this looks
+// for them in the maps of the moment and, when the animal's own entry is back and the home
+// map has stopped growing, writes the fish entries again. Nothing is written to old maps.
+void loot_tick(double dt) noexcept
+{
+    static double wait = 1.0;
+    static uint32_t settled_at = 0;
+    wait -= dt;
+    if (wait > 0 || g_loot_added == 0)
+        return;
+    wait = 1.0;
+    static LootMap maps[17];
+    std::size_t maps_n = 0;
+    if (!loot_maps_now(maps, maps_n)) {
+        settled_at = 0;
+        return;
+    }
+    unsigned missing = 0;
+    for (std::size_t i = 0; i < g_loot_added; ++i)
+        if (loot_slot_now(maps, maps_n, g_loot_adds[i].key, nullptr) == 0)
+            ++missing;
+    if (missing == 0) {
+        settled_at = 0;
+        return;
+    }
+    int home = -1;
+    if (loot_slot_now(maps, maps_n, g_loot_adds[0].beside, &home) == 0 || home < 0) {
+        settled_at = 0;
+        return;
+    }
+    // the same number of entries on two looks a second apart: the game is done filling it
+    if (settled_at != maps[home].entries) {
+        settled_at = maps[home].entries;
+        return;
+    }
+    settled_at = 0;
+    unsigned back = 0;
+    for (std::size_t i = 0; i < g_loot_added; ++i) {
+        LootAdd& a = g_loot_adds[i];
+        int at_home = -1;
+        if (loot_slot_now(maps, maps_n, a.key, nullptr) != 0 ||
+            loot_slot_now(maps, maps_n, a.beside, &at_home) == 0 || at_home < 0)
+            continue;
+        LootMap& map = maps[at_home];
+        uint64_t control = 0;
+        if (map.entries + 1 > map.groups_n * 12 || loot_find(map, a.key, &control) != 0 || control == 0)
+            continue;
+        const uint64_t group = control - ((control - map.groups) % kLootGroup);
+        const uint64_t at = group + 0x10 + (control - group) * kLootSlot;
+        uint8_t was = 0;
+        const uint8_t mark = static_cast<uint8_t>(a.key & 0x7F);
+        const uint32_t count = map.entries + 1;
+        if (!read_game(control, &was, 1) || (was & 0x80) == 0 || !write_game(at, a.bytes, sizeof a.bytes) ||
+            !write_game(control, &mark, 1))
+            continue;
+        write_game(map.at + 0xC, &count, 4);
+        map.entries = count;
+        a.control = control;
+        a.slot = at;
+        a.count = map.at + 0xC;
+        a.was = was;
+        ++back;
+    }
+    char line[160];
+    std::snprintf(line, sizeof line, "fish-carry: the game rebuilt its loot maps (a load): %u of %u fish tables were gone, %u put back",
+                  missing, static_cast<unsigned>(g_loot_added), back);
+    g_game.log(back != missing, line);
+}
+
 void loot_like_reset() noexcept
 {
     const uint8_t blank[kLootSlot]{};
+    static LootMap maps[17];
+    std::size_t maps_n = 0;
+    const bool have = loot_maps_now(maps, maps_n);
     for (std::size_t i = g_loot_added; i-- > 0;) {
         const LootAdd& a = g_loot_adds[i];
+        // only an entry that is in the maps of the moment: after a load the old place is
+        // freed memory
+        if (!have || loot_slot_now(maps, maps_n, a.key, nullptr) != a.slot)
+            continue;
         write_game(a.control, &a.was, 1);
         write_game(a.slot, blank, sizeof blank);
         uint32_t entries = 0;
