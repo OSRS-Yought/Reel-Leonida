@@ -1131,7 +1131,7 @@ local function icon_sheet(): (string, string)
 end
 
 -- TEMPORARY research (Num 3): asks the fish-carry plugin (0.0.10) to list every game native
--- the game's scripts call for the next 25 s (VISE's native tracer), into
+-- the game's scripts call for the next 8 s (VISE's native tracer), into
 -- _research-logs/trace-<n>.txt. Press, then stow the animal in the trunk: comparing a fish
 -- with an iguana shows which call makes a carcass item for one and not the other.
 local trace_left: number? = nil
@@ -1150,7 +1150,7 @@ local function stow_research(dt: number)
     end
     if select(2, pcall(vise.input.just_pressed, "NUMPAD3")) ~= true then return end
     trace_n += 1
-    trace_left = 25.0
+    trace_left = 8.0   -- the plugin keeps the order of the last 4096 calls: about ten seconds
     local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.trace", "start")
     log(string.format("research: trace %d start sent %s", trace_n, tostring(ok)))
 end
