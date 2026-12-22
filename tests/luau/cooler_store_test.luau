@@ -26,30 +26,45 @@ TEST.native["TASK::CLEAR_PED_TASKS"] = function() table.insert(log, "clear") end
 TEST.native["ENTITY::SET_ENTITY_COORDS_NO_OFFSET"] = function(e, sx, sy, sz) pos[e] = { sx, sy, sz }; table.insert(log, "settle") end
 TEST.native["ENTITY::SET_ENTITY_HEADING"] = function(_e, a) table.insert(log, string.format("face %.2f", if a == 0 then 0 else a)) end
 TEST.native["ENTITY::DELETE_ENTITY"] = function(buf) exists[buffer.tostring(buf)] = nil; table.insert(log, "delete") end
-vise.anim = { play = function(e, _dict, clip) table.insert(log, clip .. (if e == RODH then " on rod" else "")); return { status = "playing" } end }
+vise.anim = { play = function(e, _dict, clip) table.insert(log, clip .. (if e == RODH then " on rod" else "")); return { status = "playing" } end,
+    stop = function(_e, _dict, clip) table.insert(log, "stop " .. clip); return true end }
 
 pos[PED] = { 0, -9, 1 }
 check(Store.begin(PED, BOX, FISH) == false and not Store.busy(), "a cooler out of reach is refused")
 pos[PED] = { 0, -3, 1 }
 check(Store.begin(PED, BOX, FISH) == true and Store.busy(), "a store begins")
-check(log[1] == "rod CCCA787D" and log[2] == "walk -0.12 -0.72", "the rod comes out, then the walk: " .. table.concat(log, " | "))
+check(#log == 1 and log[1] == "walk -0.12 -0.72", "no rod is taken out, only the walk: " .. table.concat(log, " | "))
 check(Store.begin(PED, BOX, FISH) == false, "no second store while one runs")
 pos[PED] = { 0, -2.5, 1 }
-check(Store.tick(0.5) == nil and #log == 2, "nothing plays while walking")
+check(Store.tick(0.5) == nil and #log == 1, "nothing plays while walking")
 pos[PED] = { -0.1, -0.7, 1 }
 check(Store.tick(0.1) == nil, "arriving is not yet stored")
-check(table.concat(log, " | ", 3) == "clear | settle | face 0.00 | grab_pole_fishing_rod on rod | grab_pole_jason | grab_pole_fish | grab_pole_cooler_beer",
-    "on arrival: settle, then all four parts: " .. table.concat(log, " | ", 3))
-check(Store.tick(2.0) == nil and exists[FISH], "the fish is still there while the lid is open")
+check(table.concat(log, " | ", 2) == "clear | settle | face 0.00 | grab_pole_jason | grab_pole_fish | grab_pole_cooler_beer",
+    "on arrival: settle, then the three parts without the rod: " .. table.concat(log, " | ", 2))
+check(Store.tick(1.5) == nil and exists[FISH], "the fish is still there while the lid is open")
 check(Store.tick(0.4) == "stored" and not exists[FISH], "the fish goes once the lid has closed")
-check(Store.tick(1.0) == nil and Store.busy(), "the motion runs on")
-check(Store.tick(2.0) == "done" and not Store.busy(), "and ends")
+check(Store.tick(0.2) == "done" and not Store.busy(), "and ends once the lid is shut")
+check(log[#log] == "stop grab_pole_jason", "the person's clip is blended out: " .. log[#log])
 
--- a rod already in hand is left alone; a walk that never arrives settles after 5 s
+-- with a rod in hand the whole scene plays, the rod's part too
 log = {}
 exists[FISH] = true
 pos[PED] = { 0, -3, 1 }
-check(Store.begin(PED, BOX, FISH) and log[1] == "walk -0.12 -0.72", "no take-out when the rod is in hand")
+rod_out = true
+check(Store.begin(PED, BOX, FISH) and log[1] == "walk -0.12 -0.72", "a store with the rod in hand begins")
+pos[PED] = { -0.1, -0.7, 1 }
+Store.tick(0.1)
+check(log[5] == "grab_pole_fishing_rod on rod" and log[6] == "grab_pole_jason", "the rod's clip plays with the person's: " .. table.concat(log, " | "))
+check(Store.tick(2.3) == "stored", "the fish goes at the same moment")
+check(Store.tick(0.3) == nil and Store.busy(), "the rod is taken up again")
+check(Store.tick(2.0) == "done" and not Store.busy(), "and the scene ends")
+check(log[#log] ~= "stop grab_pole_jason", "which is left to finish by itself")
+
+-- a walk that never arrives settles after 5 s
+log = {}
+exists[FISH] = true
+pos[PED] = { 0, -3, 1 }
+check(Store.begin(PED, BOX, FISH) and log[1] == "walk -0.12 -0.72", "another store begins")
 local walking = true
 for i = 1, 49 do
     pos[PED] = { 0, -3 + i * 0.03, 1 }

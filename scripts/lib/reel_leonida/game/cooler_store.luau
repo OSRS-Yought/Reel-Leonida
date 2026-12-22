@@ -12,9 +12,9 @@
 -- (read from the clip data), so the person is walked to that spot behind the cooler first.
 -- Standing anywhere else leaves the fish outside the cooler or knocks its lid off.
 --
--- The scene has a rod in the right hand. A player whose rod is put away gets it taken out
--- on the way to the cooler, because cutting the rod's part out of the motion would leave
--- the character standing idle for it.
+-- The scene has a rod in the right hand. A player holding a rod gets the whole scene, the
+-- rod leaned aside and taken up again. A player whose rod is put away gets only the middle
+-- of it (lid, fish, lid): no rod is taken out for the motion.
 
 local Guard = require("reel_leonida/game/guard")
 
@@ -39,14 +39,14 @@ local SNAP = 1.0                      -- never moved onto the spot from further 
 local FISH_GONE = 2.3
 local LENGTH = 5.07
 -- Everything after the lid is shut is the rod being taken up again, three seconds of it.
--- "That does get old, and makes that animation feel long every time" (in game, 2026-12-21):
--- from TAIL_FROM on, the person's and the rod's clips are started again at that point of
--- the scene and played faster, so the motion is the same and only brisker. First try,
--- not yet seen in game: whether a restart at a phase shows as a pop is unknown.
+-- With a rod in hand, from TAIL_FROM on the person's and the rod's clips are started again
+-- at that point of the scene and played faster, so the motion is the same and only brisker.
 local TAIL_FROM, TAIL_RATE = 2.5, 1.8
--- The rod as the weapon calls know it (weaponspec_sports_fishingrod_default). The hash of
--- its weapon name, weapon_sports_fishingrod, is not known to them (tried in game).
-local ROD = 0xCCCA787D
+-- Without a rod the scene is entered after the rod would have been leaned aside and left
+-- once the lid is shut, blending back to standing. A rod taken out only for the motion
+-- read as wrong at a cooler in a truck bed (in game, 2026-12-21). First try, not yet seen
+-- in game: both moments are estimates from the lid times above.
+local BARE_FROM, BARE_TO, BARE_OUT = 0.4, 2.45, 0.35
 local NO_ONE = string.rep("\0", 16)
 local BLEND = { blend_in = 0.25, blend_out = 0.25, auto_request = true }
 
@@ -56,7 +56,7 @@ type Run = {
     ped: string, cooler: string, fish: string,
     x: number, y: number, z: number, heading: number,
     t: number, playing: boolean, gone: boolean,
-    fast: boolean, ends: number,
+    fast: boolean, ends: number, rod: boolean,
     lx: number, ly: number, still: number,   -- last place seen, and seconds without moving
 }
 local run: Run? = nil
@@ -117,16 +117,13 @@ function M.begin(ped: string, cooler: string, fish: string, stay: boolean?): boo
         -- from where the player stands, facing the cooler.
         sx, sy, heading = px, py, math.atan2(-(bx - px), by - py)
     end
-    if not rod_entity(ped) then
-        call("WEAPON::SET_CURRENT_PED_WEAPON", "h,u32,b,i32,b,b,i32->", ped, ROD, true, 0, false, false, 4)
-    end
     if not stay then
         call("TASK::TASK_GO_TO_COORD_ANY_MEANS", "h,v3,f32,h,u64,u32,f32->",
             ped, sx, sy, pz, 1.0, NO_ONE, "0x0000000000000000", 786603, -1.0)
     end
     run = { ped = ped, cooler = cooler, fish = fish, x = sx, y = sy, z = pz, heading = heading,
         lx = px, ly = py, still = 0.0, t = 0.0, playing = false, gone = false,
-        fast = false, ends = LENGTH }
+        fast = false, ends = LENGTH, rod = rod_entity(ped) ~= nil }
     return true
 end
 
@@ -167,12 +164,22 @@ function M.tick(dt: number): string?
         end
         call("ENTITY::SET_ENTITY_COORDS_NO_OFFSET", "h,v3,b,b,b,f32->", r.ped, r.x, r.y, r.z, false, false, false, 0.0)
         call("ENTITY::SET_ENTITY_HEADING", "h,f32->", r.ped, r.heading)
-        local rod = rod_entity(r.ped)
-        if rod then play(rod, CLIP_ROD) end
-        play(r.ped, CLIP_PERSON)
-        play(r.fish, CLIP_FISH)
-        play(r.cooler, CLIP_COOLER)
-        r.playing, r.t = true, 0.0
+        local rod = if r.rod then rod_entity(r.ped) else nil
+        if rod then
+            play(rod, CLIP_ROD)
+            play(r.ped, CLIP_PERSON)
+            play(r.fish, CLIP_FISH)
+            play(r.cooler, CLIP_COOLER)
+            r.playing, r.t = true, 0.0
+            return nil
+        end
+        r.rod = false
+        local from = { blend_in = 0.25, blend_out = BARE_OUT, auto_request = true,
+            start_phase = BARE_FROM / LENGTH }
+        for _, part in { { r.ped, CLIP_PERSON }, { r.fish, CLIP_FISH }, { r.cooler, CLIP_COOLER } } do
+            Guard.try("anim.play", vise.anim.play, part[1], DICT, part[2], from)
+        end
+        r.playing, r.t, r.ends = true, BARE_FROM, BARE_TO
         return nil
     end
     if not r.gone and r.t >= FISH_GONE then
@@ -182,7 +189,7 @@ function M.tick(dt: number): string?
         call("ENTITY::DELETE_ENTITY", "buf->", buffer.fromstring(r.fish))
         return "stored"
     end
-    if not r.fast and r.t >= TAIL_FROM then
+    if r.rod and not r.fast and r.t >= TAIL_FROM then
         r.fast = true
         local tail = { blend_in = 0.12, blend_out = 0.25, auto_request = true, rate = TAIL_RATE,
             start_phase = r.t / LENGTH }
@@ -192,6 +199,7 @@ function M.tick(dt: number): string?
         if quick then r.ends = r.t + (LENGTH - r.t) / TAIL_RATE end
     end
     if r.t >= r.ends then
+        if not r.rod then Guard.try("anim.stop", vise.anim.stop, r.ped, DICT, CLIP_PERSON, BARE_OUT) end
         run = nil
         return "done"
     end
