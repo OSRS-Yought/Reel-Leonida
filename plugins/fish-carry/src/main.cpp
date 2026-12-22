@@ -44,6 +44,17 @@ LookupFn* g_original = nullptr;
 bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kind, bool alt);
 
 // Reads the game's memory without ever faulting: a bad address is a false, not a crash.
+// RESEARCH (crash watch): the memory this plugin hands to the game, so that a crash report
+// can say whether the game tripped over one of these blocks.
+struct OwnBlock { uint64_t at, size; const char* what; };
+OwnBlock g_own_blocks[64];
+std::size_t g_own_block_n = 0;
+void own_block(const void* at, std::size_t size, const char* what) noexcept
+{
+    if (at && g_own_block_n < 64)
+        g_own_blocks[g_own_block_n++] = {reinterpret_cast<uint64_t>(at), size, what};
+}
+
 bool read_game(uint64_t address, void* out, std::size_t size) noexcept
 {
 #ifdef _WIN32
@@ -209,12 +220,14 @@ bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kin
 void item_set_tick() noexcept;
 void trace_live_tick() noexcept;
 void text_tick(double dt) noexcept;
+void crash_watch_tick(double dt) noexcept;
 void VISE_CALL on_tick(void*, double dt_seconds)
 {
     g_carry.tick(dt_seconds);
     item_set_tick();
     trace_live_tick();
     text_tick(dt_seconds);
+    crash_watch_tick(dt_seconds);
 }
 
 // Payload: text holding two numbers, the model key then the carry config, each as 0x….
@@ -554,6 +567,7 @@ void VISE_CALL on_ui_row(void*, vise_str_view_t, vise_str_view_t payload)
     const std::size_t bytes = (static_cast<std::size_t>(count) + 1) * kLooksRow;
     auto* rows = static_cast<unsigned char*>(
         ::VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    own_block(rows, bytes, "ui_row table");
     if (!rows || !read_game(data, rows, static_cast<std::size_t>(count) * kLooksRow)) {
         g_game.log(true, "fish-carry: ui_row could not copy the display table");
         return;
@@ -779,6 +793,130 @@ std::string research_dir() noexcept
 #endif
     return dir;
 }
+
+// RESEARCH (crash watch): the game crashed on a load from the pause menu with this plugin's
+// table entries in place (2026-12-21), with no trace of where. This writes every access
+// violation the process raises to _research-logs/crash.txt as it happens: the faulting
+// code (as an image offset), the address it touched, the registers, the callers, and
+// whether any of them points into this plugin or into a block it gave the game. Reads only.
+#ifdef _WIN32
+std::atomic<int> g_crash_notes{0};
+const char* crash_whose(uint64_t v, char* buf, std::size_t n) noexcept
+{
+    HMODULE me = nullptr;
+    ::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCSTR>(&research_dir), &me);
+    const uint64_t mine = reinterpret_cast<uint64_t>(me);
+    if (mine && v >= mine && v < mine + 0x200000) {
+        std::snprintf(buf, n, " [plugin+%llX]", static_cast<unsigned long long>(v - mine));
+        return buf;
+    }
+    for (std::size_t i = 0; i < g_own_block_n; ++i)
+        if (v >= g_own_blocks[i].at && v < g_own_blocks[i].at + g_own_blocks[i].size) {
+            std::snprintf(buf, n, " [%s+%llX]", g_own_blocks[i].what,
+                          static_cast<unsigned long long>(v - g_own_blocks[i].at));
+            return buf;
+        }
+    buf[0] = '\0';
+    return buf;
+}
+void crash_where(uint64_t v, char* buf, std::size_t n) noexcept
+{
+    HMODULE mod = nullptr;
+    char name[MAX_PATH]{};
+    if (::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             reinterpret_cast<LPCSTR>(v), &mod) && mod) {
+        ::GetModuleFileNameA(mod, name, sizeof name - 1);
+        const char* leaf = name;
+        for (const char* c = name; *c; ++c)
+            if (*c == '\\' || *c == '/') leaf = c + 1;
+        std::snprintf(buf, n, "%s+%llX", leaf, static_cast<unsigned long long>(v - reinterpret_cast<uint64_t>(mod)));
+    } else {
+        std::snprintf(buf, n, "%llX", static_cast<unsigned long long>(v));
+    }
+}
+LONG CALLBACK crash_note(EXCEPTION_POINTERS* info)
+{
+    if (!info || !info->ExceptionRecord || !info->ContextRecord)
+        return EXCEPTION_CONTINUE_SEARCH;
+    const EXCEPTION_RECORD& r = *info->ExceptionRecord;
+    if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION && r.ExceptionCode != 0xC0000374u &&
+        r.ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION && r.ExceptionCode != EXCEPTION_STACK_OVERFLOW)
+        return EXCEPTION_CONTINUE_SEARCH;
+    if (g_crash_notes.fetch_add(1) >= 40)
+        return EXCEPTION_CONTINUE_SEARCH;
+    std::FILE* f = std::fopen((research_dir() + "\\crash.txt").c_str(), "ab");
+    if (!f)
+        return EXCEPTION_CONTINUE_SEARCH;
+    const CONTEXT& c = *info->ContextRecord;
+    char a[96], b[64];
+    SYSTEMTIME now{};
+    ::GetSystemTime(&now);
+    crash_where(c.Rip, a, sizeof a);
+    std::fprintf(f, "%02u:%02u:%02u.%03u UTC code %08lX at %s", now.wHour, now.wMinute, now.wSecond,
+                 now.wMilliseconds, r.ExceptionCode, a);
+    if (r.ExceptionCode == EXCEPTION_ACCESS_VIOLATION && r.NumberParameters >= 2) {
+        const uint64_t addr = r.ExceptionInformation[1];
+        std::fprintf(f, " %s %llX%s", r.ExceptionInformation[0] == 0 ? "read" : r.ExceptionInformation[0] == 1 ? "write" : "exec",
+                     static_cast<unsigned long long>(addr), crash_whose(addr, b, sizeof b));
+    }
+    const uint64_t regs[] = {c.Rax, c.Rcx, c.Rdx, c.Rbx, c.Rsi, c.Rdi, c.R8, c.R9, c.R10, c.R11, c.R12, c.R13, c.R14, c.R15};
+    const char* names[] = {"rax", "rcx", "rdx", "rbx", "rsi", "rdi", "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"};
+    std::fprintf(f, "\n  ");
+    for (int i = 0; i < 14; ++i)
+        std::fprintf(f, "%s %llX%s ", names[i], static_cast<unsigned long long>(regs[i]), crash_whose(regs[i], b, sizeof b));
+    std::fprintf(f, "\n  stack:");
+    // return addresses found on the stack: every value that points into a loaded module
+    const uint64_t* sp = reinterpret_cast<const uint64_t*>(c.Rsp);
+    int shown = 0;
+    for (int i = 0; i < 400 && shown < 24; ++i) {
+        uint64_t v = 0;
+        if (!read_game(reinterpret_cast<uint64_t>(sp + i), &v, 8))
+            break;
+        HMODULE mod = nullptr;
+        if (v > 0x10000 && ::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                               reinterpret_cast<LPCSTR>(v), &mod) && mod) {
+            crash_where(v, a, sizeof a);
+            std::fprintf(f, " %s", a);
+            ++shown;
+        } else if (crash_whose(v, b, sizeof b)[0]) {
+            std::fprintf(f, " %llX%s", static_cast<unsigned long long>(v), b);
+        }
+    }
+    std::fprintf(f, "\n");
+    std::fclose(f);
+    return EXCEPTION_CONTINUE_SEARCH;
+}
+void crash_watch() noexcept
+{
+    static bool on = false;
+    if (on)
+        return;
+    on = true;
+    if (std::FILE* f = std::fopen((research_dir() + "\\crash.txt").c_str(), "ab")) {
+        SYSTEMTIME now{};
+        ::GetSystemTime(&now);
+        std::fprintf(f, "---- fish-carry %s, game image %llX, %04u-%02u-%02u %02u:%02u UTC\n", fishcarry::kVersion,
+                     static_cast<unsigned long long>(g_game.base()), now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute);
+        std::fclose(f);
+    }
+    ::AddVectoredExceptionHandler(1, &crash_note);
+}
+// at most 40 notes in any ten seconds of play, so that a game that raises such faults as
+// a matter of course cannot use the allowance up before the one that matters
+void crash_watch_tick(double dt) noexcept
+{
+    static double left = 10.0;
+    left -= dt;
+    if (left <= 0) {
+        left = 10.0;
+        g_crash_notes.store(0);
+    }
+}
+#else
+void crash_watch() noexcept {}
+void crash_watch_tick(double) noexcept {}
+#endif
 
 void trace_live_tick() noexcept
 {
@@ -1708,6 +1846,7 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
     const std::size_t bytes = pools_total * kPoolRow + entries_total * kAwardEntry + keys_total * 4 +
                               add * (12 + 8) + fish_n * 3 * kLootRow + 64;
     auto* mem = static_cast<uint8_t*>(::VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+    own_block(mem, bytes, "carcass tables");
     if (!mem || entries_n == 0 || entries_n > 2000 || keys_n > 2000 || entries_total > 60000) {
         g_game.log(true, "fish-carry: carcass: no memory, or the award's lists are not as expected");
         return;
@@ -2038,6 +2177,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
         return status;
     }
 
+    crash_watch();
     g_game.log(false, std::string("fish-carry ") + fishcarry::kVersion +
                           " loaded; does nothing until a script names a fish");
     g_carry.publish_status();
