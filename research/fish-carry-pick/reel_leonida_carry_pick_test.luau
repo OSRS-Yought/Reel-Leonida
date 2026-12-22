@@ -1370,25 +1370,20 @@ end
 -- gopher tortoise hold with the snapper's turn; then the alternative holds to compare.
 local TUCK = { 0, 0, 0, -59, -54, 26 }
 -- Poses: sweep 2 fits (hold-sweep/fits-sweep2.csv), fitted at about 1.1x the biggest length seen.
--- Sweep 5 (2026-12-21): two-arm holds for the six biggest fish and the stingray. "size" = the
--- pose is worked out from the spawned fish (its length and nose distance) the way the mod's
--- data/carry does for the front carry. Sweeps 1 to 4: this file's history and hold-sweep/*.log.
+-- Sweep 6 (2026-12-21): a check run of the sweep 5 fits (hold-sweep/big-fish-holds.csv), all on
+-- the snapping turtle front carry. "fit" = the pose is taken from the fifth field's rows
+-- { fitted length, pose }, shift and turn interpolated by the spawned fish's length (its two
+-- farthest bones) and clamped to the rows. "size" = the pose is worked out from the spawned
+-- fish (its length and nose distance) the way the mod's data/carry does for the front carry.
+-- Sweeps 1 to 5: this file's history and hold-sweep/*.log.
 local SWEEP: { { any } } = {
-    { "Atlantic goliath grouper", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
-    { "Atlantic bluefin tuna", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
-    { "Blacktip shark", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
-    { "Atlantic sailfish", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
-    { "North Atlantic swordfish", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
-    { "Nurse shark", 0x5FC9153D, "size" }, -- snapping turtle front carry, the mod's size formula
-    { "Atlantic goliath grouper", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
-    { "Atlantic bluefin tuna", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
-    { "Blacktip shark", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
-    { "Atlantic sailfish", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
-    { "North Atlantic swordfish", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
-    { "Nurse shark", 0x4EB07709, { -0.09, 0, -0.02, -20, 40, 0 } }, -- caiman neck drape, the green moray fit
-    { "Atlantic stingray", 0xF0B34B1B, { 0, 0, 0, 0, 0, 0 } }, -- iguana hang
-    { "Atlantic stingray", 0xFBC1556C, { 0, 0, 0, 0, 0, 0 } }, -- brown pelican
-    { "Atlantic stingray", 0x5FC9153D, { 0, 0, 0, 0, 0, 0 } }, -- snapping turtle front carry
+    { "Atlantic goliath grouper", 0x5FC9153D, "fit", nil, { { 1.25, { 0.233, 0.382, 0.184, -80, 15, -52 } }, { 1.44, { 0.212, 0.462, 0.199, -79, 17, -53 } } } },
+    { "Atlantic bluefin tuna", 0x5FC9153D, "fit", nil, { { 1.39, { 0.214, -0.023, 0.434, 29, 54, 25 } }, { 1.51, { 0.242, 0.082, 0.438, 27, 54, 24 } } } },
+    { "Atlantic sailfish", 0x5FC9153D, "fit", nil, { { 1.71, { 0.365, 0.563, -0.137, -84, 14, -56 } } } },
+    { "North Atlantic swordfish", 0x5FC9153D, "fit", nil, { { 1.59, { 0.168, 0.383, 0.122, -85, 13, -57 } }, { 1.68, { 0.17, 0.483, 0.094, -85, 11, -56 } } } },
+    { "Nurse shark", 0x5FC9153D, "fit", nil, { { 1.54, { 0.536, 0.434, -0.184, -84, -11, -60 } }, { 1.73, { 0.68, 0.551, -0.253, -86, -14, -61 } } } },
+    { "Atlantic stingray", 0x5FC9153D, "fit", nil, { { 0.60, { 0.157, 0.006, 0.091, -36, 25, 4 } } } },
+    { "Blacktip shark", 0x5FC9153D, "size" }, -- both sweep 5 runs fell in a game freeze
 }
 -- The fitted holds run twice: each spawn comes out a different size, and the fit needs the
 -- spread. Entries with a true fourth field run once.
@@ -1543,7 +1538,7 @@ local function sweep_tick(dt: number)
         sweep_start_entry(s)
     elseif s.stage == "dying" then
         if s.t >= 1.0 and s.e then
-            if SWEEP[s.i][3] == "size" then
+            if SWEEP[s.i][3] == "size" or SWEEP[s.i][3] == "fit" then
                 -- the mod's formula for the front carry (data/carry): x = 0.21 - 0.8 x nose
                 -- distance, y = 0.04 x L / 1.2, z = 0.13 x L / 1.2, tilt 15
                 local pts: { { number } } = {}
@@ -1577,12 +1572,28 @@ local function sweep_tick(dt: number)
                 local a = ACTION[SWEEP[s.i][2]]
                 local k = len / 1.2
                 local pose = { 0.21 - 0.8 * nose, 0.04 * k, 0.13 * k, 0, 15, 0 }
+                local fit: { { any } }? = if SWEEP[s.i][3] == "fit" then SWEEP[s.i][5] else nil
+                if fit then
+                    -- the fits are by the length between the two farthest bones, without
+                    -- the entity's own place
+                    local blen = 0
+                    for i = 2, #pts do
+                        for m = i + 1, #pts do
+                            blen = math.max(blen, math.sqrt((pts[i][1] - pts[m][1]) ^ 2
+                                + (pts[i][2] - pts[m][2]) ^ 2 + (pts[i][3] - pts[m][3]) ^ 2))
+                        end
+                    end
+                    local lo, hi = fit[1], fit[#fit]
+                    local f = if hi[1] > lo[1] then math.clamp((blen - lo[1]) / (hi[1] - lo[1]), 0, 1) else 0
+                    for q = 1, 6 do pose[q] = lo[2][q] + (hi[2][q] - lo[2][q]) * f end
+                    len = blen
+                end
                 s.pose = pose
                 if a then
                     poses[a] = pose
                     send_pose(a, pose)
                 end
-                log(string.format("sweep: size pose for %s: length %.3f nose %.3f", SWEEP[s.i][1], len, nose))
+                log(string.format("sweep: %s pose for %s: length %.3f nose %.3f", SWEEP[s.i][3], SWEEP[s.i][1], len, nose))
             end
             native("ENTITY::SET_ENTITY_HEALTH", "h,i32,u64,u64,b,b->", s.e, 0,
                 "0x0000000000000000", "0x0000000000000000", false, false)
@@ -1784,4 +1795,4 @@ vise.on_unload(function()
 end)
 
 vise.events.emit(EV_QUERY)
-log("loaded: End hold sweep 5 (the other keys are off)")
+log("loaded: End hold sweep 6 (the other keys are off)")
