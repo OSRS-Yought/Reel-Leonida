@@ -207,10 +207,12 @@ bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kin
 }
 
 void item_set_tick() noexcept;
+void trace_live_tick() noexcept;
 void VISE_CALL on_tick(void*, double dt_seconds)
 {
     g_carry.tick(dt_seconds);
     item_set_tick();
+    trace_live_tick();
 }
 
 // Payload: text holding two numbers, the model key then the carry config, each as 0x….
@@ -745,6 +747,75 @@ vise_handle_t g_carcass{};
 vise_handle_t g_grade{};
 vise_handle_t g_text_event{};
 
+// The tracer keeps the order of only its last 4096 calls, some ten seconds of play, and a
+// 25 s recording lost the moment it was made for three times running (2026-12-21). So
+// while a recording runs, every tick the calls not yet written are appended to
+// _research-logs/trace-live.jsonl: the whole recording in order, however long it is.
+std::FILE* g_trace_live = nullptr;
+uint64_t g_trace_live_seq = 0, g_trace_live_rows = 0;
+TraceEvent* g_trace_live_buf = nullptr;
+constexpr uint32_t kTraceLiveRows = 4096;
+
+std::string research_dir() noexcept
+{
+    std::string dir;
+#ifdef _WIN32
+    // Beside the runner: <runner>\plugins\fish-carry.asi -> <runner>\_research-logs\.
+    char self[MAX_PATH]{};
+    HMODULE me = nullptr;
+    ::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCSTR>(&research_dir), &me);
+    ::GetModuleFileNameA(me, self, sizeof self - 1);
+    dir = self;
+    for (int cut = 0; cut < 2; ++cut) {
+        const std::size_t slash = dir.find_last_of("\\/");
+        if (slash == std::string::npos) break;
+        dir.resize(slash);
+    }
+    dir += "\\_research-logs";
+    ::CreateDirectoryA(dir.c_str(), nullptr);
+#endif
+    return dir;
+}
+
+void trace_live_tick() noexcept
+{
+    if (!g_trace_live || !g_trace_live_buf || !g_trace.snapshot_recent)
+        return;
+    const uint32_t got = g_trace.snapshot_recent(g_trace.ctx, g_trace_live_buf, kTraceLiveRows);
+    uint64_t newest = g_trace_live_seq;
+    for (uint32_t i = 0; i < got && i < kTraceLiveRows; ++i) {
+        const TraceEvent& e = g_trace_live_buf[i];
+        if (e.seq <= g_trace_live_seq)
+            continue;
+        if (e.seq > newest)
+            newest = e.seq;
+        char nm[97]{};
+        std::memcpy(nm, e.name, 96);
+        for (char& ch : nm)
+            if (ch == '"' || ch == '\\' || (ch != 0 && static_cast<unsigned char>(ch) < 0x20))
+                ch = '?';
+        std::fprintf(g_trace_live,
+                     "{\"seq\":%llu,\"us\":%llu,\"name\":\"%s\",\"hash\":\"%016llX\",\"n\":%u,"
+                     "\"args\":[\"%016llX\",\"%016llX\",\"%016llX\",\"%016llX\"],\"result\":\"%016llX\"}\n",
+                     static_cast<unsigned long long>(e.seq), static_cast<unsigned long long>(e.timestamp_us),
+                     nm, static_cast<unsigned long long>(e.hash), e.arg_count,
+                     static_cast<unsigned long long>(e.args[0]), static_cast<unsigned long long>(e.args[1]),
+                     static_cast<unsigned long long>(e.args[2]), static_cast<unsigned long long>(e.args[3]),
+                     static_cast<unsigned long long>(e.result));
+        ++g_trace_live_rows;
+    }
+    g_trace_live_seq = newest;
+}
+
+void trace_live_stop() noexcept
+{
+    trace_live_tick();
+    if (g_trace_live)
+        std::fclose(g_trace_live);
+    g_trace_live = nullptr;
+}
+
 bool trace_ready() noexcept
 {
 #ifdef _WIN32
@@ -834,6 +905,13 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
             g_trace.add_block(g_trace.ctx, skip[i]);
         g_trace.set_flags(g_trace.ctx, 0, 1, 0, 0); // every game native, not the mods' own
         g_trace.clear_records(g_trace.ctx);
+        trace_live_stop();
+        if (!g_trace_live_buf)
+            g_trace_live_buf = static_cast<TraceEvent*>(::VirtualAlloc(
+                nullptr, sizeof(TraceEvent) * kTraceLiveRows, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        g_trace_live_seq = 0;
+        g_trace_live_rows = 0;
+        g_trace_live = std::fopen((research_dir() + "\\trace-live.jsonl").c_str(), "wb");
         g_trace.set_enabled(g_trace.ctx, 1);
         TraceStats st{};
         g_trace.stats(g_trace.ctx, &st);
@@ -851,22 +929,10 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
         if (!((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '-'))
             ch = '-';
     g_trace.set_enabled(g_trace.ctx, 0);
+    trace_live_stop();
     TraceStats st{};
     g_trace.stats(g_trace.ctx, &st);
-    // Beside the runner: <runner>\plugins\fish-carry.asi -> <runner>\_research-logs\.
-    char self[MAX_PATH]{};
-    HMODULE me = nullptr;
-    ::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                         reinterpret_cast<LPCSTR>(&on_trace), &me);
-    ::GetModuleFileNameA(me, self, sizeof self - 1);
-    std::string dir = self;
-    for (int cut = 0; cut < 2; ++cut) {
-        const std::size_t slash = dir.find_last_of("\\/");
-        if (slash == std::string::npos) break;
-        dir.resize(slash);
-    }
-    dir += "\\_research-logs";
-    ::CreateDirectoryA(dir.c_str(), nullptr);
+    const std::string dir = research_dir();
     const std::string summary_path = dir + "\\trace-" + name + ".txt";
     const std::string recent_path = dir + "\\trace-" + name + "-recent.jsonl";
     constexpr uint32_t kRows = 8192;
@@ -896,8 +962,9 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
     }
     const vise_status_t dumped = g_trace.dump_to_file(g_trace.ctx, recent_path.c_str(), 1);
     std::snprintf(line, sizeof line,
-                  "fish-carry: trace stopped: %llu calls, %llu natives, %u rows written to trace-%s.txt, recent calls %s",
+                  "fish-carry: trace stopped: %llu calls (%llu in order in trace-live.jsonl), %llu natives, %u rows written to trace-%s.txt, recent calls %s",
                   static_cast<unsigned long long>(st.total_hits),
+                  static_cast<unsigned long long>(g_trace_live_rows),
                   static_cast<unsigned long long>(st.unique_hashes), wrote, name.c_str(),
                   vise_status_name(dumped));
     g_game.log(wrote == 0, line);
