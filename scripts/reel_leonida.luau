@@ -1139,7 +1139,9 @@ local trace_n = 0
 local function stow_research(dt: number)
     if trace_left then
         trace_left -= dt
-        if trace_left <= 0 then
+        -- a second press stops it at once: the plugin keeps the order of only the last 4096
+        -- calls, about ten seconds' worth
+        if trace_left <= 0 or select(2, pcall(vise.input.just_pressed, "NUMPAD3")) == true then
             trace_left = nil
             local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.trace", "stop " .. trace_n)
             log(string.format("research: trace %d stop sent %s", trace_n, tostring(ok)))
