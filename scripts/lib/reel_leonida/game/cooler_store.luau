@@ -44,8 +44,8 @@ local LENGTH = 5.07
 local TAIL_FROM, TAIL_RATE = 2.5, 1.8
 -- Without a rod the scene is entered after the rod would have been leaned aside and left
 -- once the lid is shut, blending back to standing. A rod taken out only for the motion
--- read as wrong at a cooler in a truck bed (in game, 2026-12-21). First try, not yet seen
--- in game: both moments are estimates from the lid times above.
+-- read as wrong at a cooler in a truck bed (in game, 2026-12-21). Both moments are
+-- estimates from the lid times above; seen in game the same day, it reads as one motion.
 local BARE_FROM, BARE_TO, BARE_OUT = 0.4, 2.45, 0.35
 local NO_ONE = string.rep("\0", 16)
 local BLEND = { blend_in = 0.25, blend_out = 0.25, auto_request = true }
