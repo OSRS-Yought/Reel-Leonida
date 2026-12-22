@@ -1963,6 +1963,29 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
         g_game.log(true, "fish-carry: carcass: the animal's loot table has no three-item leaf");
         return;
     }
+    // RESEARCH (launch-time items): the template's record and the item table's head, once,
+    // to see which fields of a record are pointers before the plugin makes records itself.
+    {
+        static bool dumped = false;
+        uint8_t rec[0x68]{}, mgr_head[0x18]{};
+        const uint64_t info = reinterpret_cast<uint64_t>(record_of(reinterpret_cast<void*>(records), template_item));
+        if (!dumped && info != 0 && read_game(info - 8, rec, sizeof rec) && read_game(records + 0x58, mgr_head, sizeof mgr_head)) {
+            dumped = true;
+            char hex[0x68 * 2 + 1];
+            for (std::size_t i = 0; i < sizeof rec; ++i)
+                std::snprintf(hex + i * 2, 3, "%02X", rec[i]);
+            uint64_t table = 0;
+            uint16_t n = 0, cap = 0;
+            std::memcpy(&table, mgr_head, 8);
+            std::memcpy(&n, mgr_head + 8, 2);
+            std::memcpy(&cap, mgr_head + 10, 2);
+            std::snprintf(line, sizeof line, "fish-carry: research: item table 0x%llX, %u records, capacity %u; record of 0x%08X at 0x%llX:",
+                          static_cast<unsigned long long>(table), n, cap, template_item,
+                          static_cast<unsigned long long>(info - 8));
+            g_game.log(false, line);
+            g_game.log(false, std::string("fish-carry: research: record ") + hex);
+        }
+    }
     // ---- the award's row, the pools, and the template's pool row and award entry
     uint64_t award_rows = 0, pools = 0;
     uint16_t award_n = 0, pools_n = 0;
