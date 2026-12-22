@@ -1206,8 +1206,28 @@ local function loot_research()
     end
 end
 
+-- TEMPORARY research: logs Jason's criminal profile score whenever it changes, with the
+-- change, so that a throw that costs something shows up whatever the game's route for it
+-- is (no event native was called for three throws on an empty beach, 2026-12-21). Reads
+-- only: PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_VALUE, once a second.
+local profile_wait, profile_was = 0.0, nil :: number?
+local function profile_research(dt: number)
+    profile_wait -= dt
+    if profile_wait > 0 then return end
+    profile_wait = 1.0
+    local ok, v = pcall(vise.native.call, "PLAYER::_GET_STORY_CHARACTER_TEMPERAMENT_VALUE", "i32->f32", 0x257E5BAC)
+    if not ok or type(v) ~= "number" then return end
+    if profile_was == nil then
+        log(string.format("research: profile score %.3f", v))
+    elseif math.abs(v - profile_was) > 0.0005 then
+        log(string.format("research: profile score %.3f -> %.3f (%+.3f)", profile_was, v, v - profile_was))
+    end
+    profile_was = v
+end
+
 local function card_tick(dt: number)
     stow_research(dt)
+    profile_research(dt)
     loot_research()
     if select(2, pcall(vise.input.just_pressed, "NUMPAD1")) == true then
         icon_page = (icon_page + 1) % (math.ceil(#ICONS / ICONS_PER_PAGE) + 1)
