@@ -775,24 +775,24 @@ local function cooler_homing(dt: number, p: string, state: string): boolean
     home_for += dt
     if home_wait > 0 then return true end
     home_wait = 1.0
-    local veh, said = CoolerHome.find(p)
+    local own, said = CoolerHome.find(p)
     if said ~= home_said then
         home_said = said
         log("cooler: looking for the player's vehicle: " .. said)
     end
-    if veh then
+    -- the nearest of the player's vehicles that takes a cooler (a boat or a bike does not)
+    for _, veh in own do
         local ok, why = CoolerProp.load_into(veh)
         local x, y, z = World.player_pos(veh)
-        log(string.format("cooler: the player's vehicle %s it (%s)", if ok then "takes" else "does not take", why))
+        log(string.format("cooler: a vehicle of the player's %s it (%s)", if ok then "takes" else "does not take", why))
         if ok and x and y and z then
             cooler_at = { x = x, y = y, z = z, heading = 0 }
             home_state = "done"
             save()
             return false
         end
-    elseif home_for < HOME_GIVE_UP then
-        return true
     end
+    if home_for < HOME_GIVE_UP then return true end
     -- no vehicle of the player's out, or one with no trunk (a bike, a boat): beside the player
     log("cooler: no vehicle to put it in, set down beside the player")
     cooler_at = "carried"

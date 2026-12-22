@@ -8,10 +8,9 @@
 -- after a load wherever they were: after a restart the cooler is in the vehicle the player
 -- owns and has out, wherever it stood when the game was left.
 --
--- FIRST TRY 2026-12-21, unseen in game. Two things are not known yet and are logged:
---   which of the reads below names the player's vehicle right after a load, and
---   whether the "mission entity and not stolen" mark (tested on a Sandking XT, a Squalo and
---   a stolen Gresley, outside missions) also holds for a vehicle the game has just set down.
+-- Not known yet, and logged: whether the "mission entity and not stolen" mark (tested on a
+-- Sandking XT, a Squalo and a stolen Gresley, outside missions) also holds for a vehicle the
+-- game has just set down after a load.
 
 local M = {}
 
@@ -74,25 +73,64 @@ function M.owned(veh: any): boolean
         and read("VEHICLE::IS_VEHICLE_STOLEN", "h->b", veh) == false
 end
 
--- The player's own vehicle, or nil; and what each read answered, for the log. Never the
--- closest-vehicle call (it faults inside the game on a fresh launch).
-function M.find(ped: string): (string?, string)
+-- The vehicles the game lists around the player (about 50 to 60 m, 32 at most). The game
+-- answers with the address of a list it has just made: 16-byte handles from +0x28, read in
+-- the same tick. Slots that hold no handle are skipped.
+local function near_by(ped: string): { string }
+    local out = buffer.create(64)
+    if not pcall(vise.native.call, "PED::GET_PED_NEARBY_VEHICLES", "h,buf->", ped, out) then return {} end
+    local at = buffer.readu32(out, 0) + buffer.readu32(out, 4) * 4294967296
+    if at < 0x10000 then return {} end
+    local ok, list = pcall(vise.memory.read, at + 0x28, 32 * 16)
+    if not ok or type(list) ~= "buffer" or buffer.len(list) < 32 * 16 then return {} end
+    local found: { string } = {}
+    for i = 0, 31 do
+        local h = buffer.readstring(list, i * 16, 16)
+        if valid(h) then table.insert(found, h) end
+    end
+    return found
+end
+
+-- The player's own vehicles that are out, nearest first; and what each read answered, for the
+-- log. On a fresh load the three direct reads answered nothing with the truck beside the
+-- player (in game, 2026-12-21), so the vehicles around the player are gone through as well.
+-- Never the closest-vehicle call (it faults inside the game on a fresh launch).
+function M.find(ped: string): ({ string }, string)
     local said: { string } = {}
-    local found: string? = nil
+    local found: { string } = {}
+    local function take(veh: any): string
+        if not valid(veh) or read("ENTITY::DOES_ENTITY_EXIST", "h->b", veh) ~= true then return "none" end
+        if not M.owned(veh) then return "not the player's" end
+        if not table.find(found, veh) then table.insert(found, veh) end
+        return "owned"
+    end
     local reads = {
         { "seated in", "PED::GET_VEHICLE_PED_IS_USING", "h,b->h", { ped, false } },
         { "player's last", "PLAYER::GET_PLAYERS_LAST_VEHICLE", "->h", {} },
         { "character's", "PERSCHAR::_GET_PERSCHAR_VEHICLE", "h->h", { ped } },
     }
     for _, r in reads do
-        local veh = read(r[2], r[3], table.unpack(r[4]))
-        local what = "none"
-        if valid(veh) and read("ENTITY::DOES_ENTITY_EXIST", "h->b", veh) == true then
-            local own = M.owned(veh)
-            what = if own then "owned" else "not the player's"
-            if own and not found then found = veh end
+        table.insert(said, r[1] .. ": " .. take(read(r[2], r[3], table.unpack(r[4]))))
+    end
+    local around = near_by(ped)
+    local own = 0
+    for _, veh in around do
+        if take(veh) == "owned" then own += 1 end
+    end
+    table.insert(said, string.format("near by: %d, %d owned", #around, own))
+    local function place(e: string): (number?, number?, number?)
+        local ok, x, y, z = pcall(vise.native.call, "ENTITY::GET_ENTITY_COORDS", "h,b->v3", e, true)
+        if not ok or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then return nil, nil, nil end
+        return x, y, z
+    end
+    local px, py, pz = place(ped)
+    if px and py and pz and #found > 1 then
+        local far: { [string]: number } = {}
+        for _, veh in found do
+            local x, y, z = place(veh)
+            far[veh] = if x and y and z then (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 else math.huge
         end
-        table.insert(said, r[1] .. ": " .. what)
+        table.sort(found, function(a: string, b: string) return far[a] < far[b] end)
     end
     return found, table.concat(said, ", ")
 end
