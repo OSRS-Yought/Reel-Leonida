@@ -842,7 +842,9 @@ LONG CALLBACK crash_note(EXCEPTION_POINTERS* info)
     const EXCEPTION_RECORD& r = *info->ExceptionRecord;
     // every error-class code and the C++ throw code: the load crash of 2026-12-21 raised
     // none of the four codes this first looked for
-    if ((r.ExceptionCode & 0xF0000000u) != 0xC0000000u && r.ExceptionCode != 0xE06D7363u)
+    // 0x80000003 is the breakpoint the game stops itself with (the runner reported it)
+    if ((r.ExceptionCode & 0xF0000000u) != 0xC0000000u && r.ExceptionCode != 0xE06D7363u &&
+        r.ExceptionCode != 0x80000003u)
         return EXCEPTION_CONTINUE_SEARCH;
     if (g_crash_notes.fetch_add(1) >= 200)
         return EXCEPTION_CONTINUE_SEARCH;
