@@ -843,7 +843,7 @@ LONG CALLBACK crash_note(EXCEPTION_POINTERS* info)
     if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION && r.ExceptionCode != 0xC0000374u &&
         r.ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION && r.ExceptionCode != EXCEPTION_STACK_OVERFLOW)
         return EXCEPTION_CONTINUE_SEARCH;
-    if (g_crash_notes.fetch_add(1) >= 40)
+    if (g_crash_notes.fetch_add(1) >= 200)
         return EXCEPTION_CONTINUE_SEARCH;
     std::FILE* f = std::fopen((research_dir() + "\\crash.txt").c_str(), "ab");
     if (!f)
@@ -902,7 +902,7 @@ void crash_watch() noexcept
     }
     ::AddVectoredExceptionHandler(1, &crash_note);
 }
-// at most 40 notes in any ten seconds of play, so that a game that raises such faults as
+// at most 200 notes in any ten seconds of play, so that a game that raises such faults as
 // a matter of course cannot use the allowance up before the one that matters
 void crash_watch_tick(double dt) noexcept
 {
