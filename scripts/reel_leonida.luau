@@ -91,6 +91,7 @@ local load_save = 0.0
 local saved_session: string? = nil   -- the run of the game that wrote the save
 local home_state = "wait"            -- "wait" (which run is this?), "seek" (the vehicle), "done"
 local home_wait, home_for, home_said = 0.0, 0.0, ""
+local load_fresh = false             -- a save was just read and its cooler has not been seen or placed yet
 local trunk_why: string? = nil
 local trunk_spot: any? = nil       -- the vehicle the player stands behind, cooler in hand
 local trunk_prompt: number? = nil
@@ -483,6 +484,7 @@ local function take_state(state: any)
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
     cooler_at = state.cooler.at
     saved_session, home_state = state.session, "wait"
+    load_fresh = state.cooler.at ~= nil
     if type(cooler_at) == "table" and cooler_at.veh then
         log("cooler was in a vehicle: " .. (if CoolerProp.restore_load(cooler_at.veh) then "that vehicle is still here" else "that vehicle is gone, cooler at its last place"))
     end
@@ -681,6 +683,7 @@ local function cooler_homing(dt: number, p: string, state: string): boolean
         if ok and x and y and z then
             cooler_at = { x = x, y = y, z = z, heading = 0 }
             home_state = "done"
+            load_fresh = false
             save()
             return false
         end
@@ -690,6 +693,7 @@ local function cooler_homing(dt: number, p: string, state: string): boolean
     log("cooler: no vehicle to put it in, set down beside the player")
     cooler_at = "carried"
     home_state = "done"
+    load_fresh = false
     return false
 end
 
@@ -697,6 +701,7 @@ local function cooler_tick(dt: number)
     local p = ped
     local event = CoolerProp.tick(dt, p)
     if event == "found" then
+        load_fresh = false
         prompt_cooler()
         if loaded then cooler_seen() end
         log("cooler is down")
@@ -716,8 +721,18 @@ local function cooler_tick(dt: number)
         close_list()
         -- not where it was left, or never came: the next rod out brings a new one
         -- (to come: a replacement from the Ammu-Nation counter instead)
-        if loaded then cooler_is(nil) end
-        log("cooler is gone from the world")
+        -- Right after a load the save's cooler is simply not in the world that was loaded (a
+        -- load from the pause menu rebuilds the world, seen 2026-12-21: the cooler was dropped
+        -- here before its place was settled). It then goes to the player's own vehicle, as
+        -- after a restart of the game.
+        if loaded and load_fresh and cooler_at ~= nil then
+            load_fresh = false
+            home_state, home_wait, home_for, home_said = "seek", 0.0, 0.0, ""
+            log("cooler is not in the loaded world: it goes to the player's own vehicle")
+        else
+            if loaded then cooler_is(nil) end
+            log("cooler is gone from the world")
+        end
     end
     if not p or in_mission or not loaded then return end
 
