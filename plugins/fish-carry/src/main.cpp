@@ -840,8 +840,9 @@ LONG CALLBACK crash_note(EXCEPTION_POINTERS* info)
     if (!info || !info->ExceptionRecord || !info->ContextRecord)
         return EXCEPTION_CONTINUE_SEARCH;
     const EXCEPTION_RECORD& r = *info->ExceptionRecord;
-    if (r.ExceptionCode != EXCEPTION_ACCESS_VIOLATION && r.ExceptionCode != 0xC0000374u &&
-        r.ExceptionCode != EXCEPTION_ILLEGAL_INSTRUCTION && r.ExceptionCode != EXCEPTION_STACK_OVERFLOW)
+    // every error-class code and the C++ throw code: the load crash of 2026-12-21 raised
+    // none of the four codes this first looked for
+    if ((r.ExceptionCode & 0xF0000000u) != 0xC0000000u && r.ExceptionCode != 0xE06D7363u)
         return EXCEPTION_CONTINUE_SEARCH;
     if (g_crash_notes.fetch_add(1) >= 200)
         return EXCEPTION_CONTINUE_SEARCH;
@@ -887,6 +888,145 @@ LONG CALLBACK crash_note(EXCEPTION_POINTERS* info)
     std::fclose(f);
     return EXCEPTION_CONTINUE_SEARCH;
 }
+// RESEARCH (exit watch): the load crash left no fault at all (2026-12-21, 0.0.24): the
+// process simply ended. This notes who asks Windows to end the process, with the callers.
+uint8_t g_exit_saved[12]{};
+void* g_exit_fn = nullptr;
+void stack_note(std::FILE* f, const uint64_t* sp, int count) noexcept
+{
+    char a[96], b[64];
+    int shown = 0;
+    for (int i = 0; i < count && shown < 32; ++i) {
+        const uint64_t v = sp[i];
+        HMODULE mod = nullptr;
+        if (v > 0x10000 && ::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                               reinterpret_cast<LPCSTR>(v), &mod) && mod) {
+            crash_where(v, a, sizeof a);
+            std::fprintf(f, " %s", a);
+            ++shown;
+        } else if (crash_whose(v, b, sizeof b)[0]) {
+            std::fprintf(f, " %llX%s", static_cast<unsigned long long>(v), b);
+        }
+    }
+    std::fprintf(f, "\n");
+}
+LONG NTAPI exit_note(HANDLE process, LONG status)
+{
+    const bool self = process == nullptr || process == ::GetCurrentProcess() ||
+                      ::GetProcessId(process) == ::GetCurrentProcessId();
+    if (self) {
+        if (std::FILE* f = std::fopen((research_dir() + "\\crash.txt").c_str(), "ab")) {
+            SYSTEMTIME now{};
+            ::GetSystemTime(&now);
+            std::fprintf(f, "%02u:%02u:%02u.%03u UTC PROCESS END asked, status %08lX, thread %lu\n  callers:",
+                         now.wHour, now.wMinute, now.wSecond, now.wMilliseconds, static_cast<unsigned long>(status),
+                         ::GetCurrentThreadId());
+            void* frames[40]{};
+            const USHORT n = ::RtlCaptureStackBackTrace(0, 40, frames, nullptr);
+            char a[96];
+            for (USHORT i = 0; i < n; ++i) {
+                crash_where(reinterpret_cast<uint64_t>(frames[i]), a, sizeof a);
+                std::fprintf(f, " %s", a);
+            }
+            std::fprintf(f, "\n  stack:");
+            uint64_t raw[600]{};
+            volatile uint64_t here = 0;
+            int got = 0;
+            for (; got < 600; ++got)
+                if (!read_game(reinterpret_cast<uint64_t>(&here) + 8ull * got, &raw[got], 8))
+                    break;
+            stack_note(f, raw, got);
+            std::fclose(f);
+        }
+    }
+    DWORD old = 0;
+    ::VirtualProtect(g_exit_fn, sizeof g_exit_saved, PAGE_EXECUTE_READWRITE, &old);
+    std::memcpy(g_exit_fn, g_exit_saved, sizeof g_exit_saved);
+    ::VirtualProtect(g_exit_fn, sizeof g_exit_saved, old, &old);
+    ::FlushInstructionCache(::GetCurrentProcess(), g_exit_fn, sizeof g_exit_saved);
+    using Fn = LONG(NTAPI*)(HANDLE, LONG);
+    return reinterpret_cast<Fn>(g_exit_fn)(process, status);
+}
+void exit_watch() noexcept
+{
+    HMODULE nt = ::GetModuleHandleA("ntdll.dll");
+    g_exit_fn = nt ? reinterpret_cast<void*>(::GetProcAddress(nt, "NtTerminateProcess")) : nullptr;
+    if (!g_exit_fn)
+        return;
+    std::memcpy(g_exit_saved, g_exit_fn, sizeof g_exit_saved);
+    uint8_t jump[12] = {0x48, 0xB8, 0, 0, 0, 0, 0, 0, 0, 0, 0xFF, 0xE0}; // mov rax, imm64; jmp rax
+    const uint64_t to = reinterpret_cast<uint64_t>(&exit_note);
+    std::memcpy(jump + 2, &to, 8);
+    DWORD old = 0;
+    if (!::VirtualProtect(g_exit_fn, sizeof jump, PAGE_EXECUTE_READWRITE, &old)) {
+        g_exit_fn = nullptr;
+        return;
+    }
+    std::memcpy(g_exit_fn, jump, sizeof jump);
+    ::VirtualProtect(g_exit_fn, sizeof jump, old, &old);
+    ::FlushInstructionCache(::GetCurrentProcess(), g_exit_fn, sizeof jump);
+}
+// RESEARCH (alive watch): a second thread writes the time to alive.txt once a second, so the
+// moment the process died is known to the second, and notes when the game's own tick has
+// stood still for 5 s (a hang, or a loading screen), with what the tick thread was doing.
+std::atomic<uint64_t> g_tick_at{0};
+std::atomic<DWORD> g_tick_thread{0};
+DWORD WINAPI alive_watch(LPVOID)
+{
+    bool stalled = false;
+    int notes = 0;
+    for (;;) {
+        ::Sleep(1000);
+        SYSTEMTIME now{};
+        ::GetSystemTime(&now);
+        const uint64_t at = g_tick_at.load();
+        const uint64_t quiet = at ? ::GetTickCount64() - at : 0;
+        if (std::FILE* f = std::fopen((research_dir() + "\\alive.txt").c_str(), "wb")) {
+            std::fprintf(f, "%02u:%02u:%02u UTC alive, tick quiet for %llu ms\n", now.wHour, now.wMinute, now.wSecond,
+                         static_cast<unsigned long long>(quiet));
+            std::fclose(f);
+        }
+        if (quiet < 5000) {
+            if (stalled) {
+                stalled = false;
+                if (std::FILE* f = std::fopen((research_dir() + "\\crash.txt").c_str(), "ab")) {
+                    std::fprintf(f, "%02u:%02u:%02u UTC tick running again\n", now.wHour, now.wMinute, now.wSecond);
+                    std::fclose(f);
+                }
+            }
+            continue;
+        }
+        if (stalled || notes >= 12)
+            continue;
+        stalled = true;
+        ++notes;
+        // copy the tick thread's registers and stack while it is held, write after it runs again
+        CONTEXT c{};
+        c.ContextFlags = CONTEXT_CONTROL | CONTEXT_INTEGER;
+        static uint64_t raw[600];
+        int got = 0;
+        bool have = false;
+        if (HANDLE t = ::OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, g_tick_thread.load())) {
+            if (::SuspendThread(t) != static_cast<DWORD>(-1)) {
+                have = ::GetThreadContext(t, &c) != 0;
+                if (have)
+                    for (; got < 600; ++got)
+                        if (!read_game(c.Rsp + 8ull * got, &raw[got], 8))
+                            break;
+                ::ResumeThread(t);
+            }
+            ::CloseHandle(t);
+        }
+        if (std::FILE* f = std::fopen((research_dir() + "\\crash.txt").c_str(), "ab")) {
+            char a[96];
+            crash_where(c.Rip, a, sizeof a);
+            std::fprintf(f, "%02u:%02u:%02u UTC TICK STOOD STILL 5 s; tick thread %s at %s\n  stack:", now.wHour,
+                         now.wMinute, now.wSecond, have ? "is" : "could not be read", a);
+            stack_note(f, raw, got);
+            std::fclose(f);
+        }
+    }
+}
 void crash_watch() noexcept
 {
     static bool on = false;
@@ -901,11 +1041,17 @@ void crash_watch() noexcept
         std::fclose(f);
     }
     ::AddVectoredExceptionHandler(1, &crash_note);
+    exit_watch();
+    ::CloseHandle(::CreateThread(nullptr, 0, &alive_watch, nullptr, 0, nullptr));
 }
 // at most 200 notes in any ten seconds of play, so that a game that raises such faults as
 // a matter of course cannot use the allowance up before the one that matters
 void crash_watch_tick(double dt) noexcept
 {
+#ifdef _WIN32
+    g_tick_at.store(::GetTickCount64());
+    g_tick_thread.store(::GetCurrentThreadId());
+#endif
     static double left = 10.0;
     left -= dt;
     if (left <= 0) {
