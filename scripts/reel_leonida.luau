@@ -26,6 +26,7 @@ local Weight = require("reel_leonida/catch/weight")
 local Flow = require("reel_leonida/catch/flow")
 local Fish = require("reel_leonida/inventory/fish")
 local Cooler = require("reel_leonida/inventory/cooler")
+local Freshness = require("reel_leonida/inventory/freshness")
 local Market = require("reel_leonida/economy/market")
 local Price = require("reel_leonida/economy/price")
 local Sell = require("reel_leonida/economy/sell")
@@ -531,7 +532,34 @@ local function from_storage(fish: string, model: string): boolean
     return true
 end
 
+-- Fish spoil with the game's clock: slowest on ice in the cooler, faster in a vehicle's
+-- storage, fastest loose (inventory/freshness).
+local clock_was: any = nil
+local function spoil_tick(clock: any)
+    local hours = Freshness.hours_passed(clock_was, clock)
+    clock_was = clock
+    if hours <= 0 or not loaded then return end
+    local turned = 0
+    for _, f in cooler.fish do
+        if Freshness.pass(f, "cooler", hours) then turned += 1 end
+    end
+    for _, e in out do
+        if Freshness.pass(e.rec, if e.veh then "trunk" else "loose", hours) then
+            turned += 1
+            log(string.format("%s is now %s", Fish.weight_text(e.rec), Freshness.name(e.rec)))
+        end
+    end
+    for _, rec in stored do
+        if Freshness.pass(rec, "trunk", hours) then turned += 1 end
+    end
+    if turned > 0 then
+        log(string.format("freshness: %d fish changed grade after %.2f game hours", turned, hours))
+        save()
+    end
+end
+
 local function take_state(state: any)
+    clock_was = nil
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
     cooler_at = state.cooler.at
     saved_session, home_state = state.session, "wait"
@@ -1375,6 +1403,7 @@ local function poll(dt: number)
     if clock then
         day, hour = clock.day, clock.hour
         market:advance(day)
+        spoil_tick(clock)
     end
     rod_out = Fishing.rod_out(p)
     local fish, model = Fishing.carried_ped(p)

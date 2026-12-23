@@ -10,7 +10,8 @@
 --   K|x|y|z|heading|V|record     the same while it is in a vehicle: record names the vehicle and
 --                                the cooler's place in it (game/cooler_prop load_record; no "|" in it)
 --                                (no K line: the player has not had a cooler yet)
---   F|species|oz|g|size class|lure|x|y|z|day|hour|unix     one fish (g = game, e = estimated)
+--   F|species|oz|g|size class|lure|x|y|z|day|hour|unix|spoil   one fish (g = game, e = estimated;
+--                                                             spoil: 0 landed, 1 Good, 2 Spoiled)
 --   V|where|species|oz|...       one fish lying in a vehicle's storage: the F fields after `where`,
 --                                which names the vehicle and the fish there (the entry script's own
 --                                text; no "|" in it)
@@ -74,6 +75,7 @@ function M.encode(state: any): string
             clean(f.size_class), clean(f.lure),
             string.format("%.1f", f.x), string.format("%.1f", f.y), string.format("%.1f", f.z),
             whole(f.day), whole(f.hour), whole(f.unix),
+            string.format("%.3f", if type(f.spoil) == "number" and f.spoil == f.spoil then f.spoil else 0),
         }, "|")
     end
     for _, f in state.cooler.fish do
@@ -166,7 +168,8 @@ function M.decode(text: any): (any?, string?)
                     return nil, bad
                 end
                 local fish = Fish.new({ species = f[2 + o], oz = oz, source = source, size_class = text_or_nil(f[5 + o]),
-                    lure = text_or_nil(f[6 + o]), x = x, y = y, z = z, day = day, hour = hour, unix = unix })
+                    lure = text_or_nil(f[6 + o]), x = x, y = y, z = z, day = day, hour = hour, unix = unix,
+                    spoil = num(f[13 + o]) })   -- not in saves from before fish spoiled: Fresh
                 if fish == nil then return nil, bad end
                 if kind == "V" then
                     state.stowed = state.stowed or {}

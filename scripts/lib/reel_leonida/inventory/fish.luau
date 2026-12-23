@@ -14,6 +14,7 @@ export type Fish = {
     x: number, y: number, z: number,
     day: number, hour: number,       -- in-game day index and hour
     unix: number,                    -- real time, vise.time.now()
+    spoil: number,                   -- 0 landed, 1 where it turns Good, 2 Spoiled (inventory/freshness)
 }
 export type State = {
     version: number,
@@ -51,6 +52,7 @@ function M.new(fields: { [string]: any }): (Fish?, string?)
         day = math.floor(number_or(fields.day, 0)),
         hour = math.floor(number_or(fields.hour, 0)),
         unix = math.floor(number_or(fields.unix, 0)),
+        spoil = math.clamp(number_or(fields.spoil, 0), 0, 2),
     }, nil
 end
 

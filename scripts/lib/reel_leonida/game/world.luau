@@ -40,13 +40,14 @@ local function clock_part(name: string): number?
 end
 
 -- The in-game date and hour. `day` only has to grow by one per game day.
-function M.clock(): { day: number, hour: number }?
+function M.clock(): { day: number, hour: number, minute: number, month: number, dom: number }?
     local year = clock_part("CLOCK::GET_CLOCK_YEAR")
     local month = clock_part("CLOCK::GET_CLOCK_MONTH")
     local day = clock_part("CLOCK::GET_CLOCK_DAY_OF_MONTH")
     local hour = clock_part("CLOCK::GET_CLOCK_HOURS")
     if not (year and month and day and hour) then return nil end
-    return { day = year * 372 + month * 31 + day, hour = hour }
+    return { day = year * 372 + month * 31 + day, hour = hour, minute = clock_part("CLOCK::GET_CLOCK_MINUTES") or 0,
+        month = month, dom = day }
 end
 
 local mission_unknown_logged = false
