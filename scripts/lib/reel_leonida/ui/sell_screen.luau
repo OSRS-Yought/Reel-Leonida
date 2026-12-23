@@ -9,6 +9,7 @@
 -- fish rows carry whole pounds, rounded down as the game's own catch card does.
 
 local Species = require("reel_leonida/data/species")
+local Freshness = require("reel_leonida/inventory/freshness")
 
 local M = {}
 
@@ -23,7 +24,8 @@ M.FISH_ROWS = 10
 
 local function name_of(f: any): string
     local s = Species.by_model[f.species]
-    return if s then s.name else "Fish"
+    local name = if s then s.name else "Fish"
+    return if Freshness.grade(f) > 1 then name .. " (" .. Freshness.name(f) .. ")" else name
 end
 
 function M.rows(quote: any): { Row }

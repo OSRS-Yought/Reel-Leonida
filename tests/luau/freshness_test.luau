@@ -37,3 +37,22 @@ check(Freshness.hours_passed(at(5, 6), at(5, 3)) == 0 and Freshness.hours_passed
 check(Freshness.hours_passed(at(5, 22), at(6, 2)) == 4, "over midnight")
 check(Freshness.hours_passed(at(5, 22), at(7, 2)) == 28, "two days on")
 check(Freshness.hours_passed({ day = 372 + 31 + 30, hour = 23, month = 1, dom = 30 }, { day = 372 + 62 + 1, hour = 1, month = 2, dom = 1 }) == 2, "over a month's end")
+
+-- what freshness does at a buyer
+do
+    local Price = require("reel_leonida/economy/price")
+    local Sell = require("reel_leonida/economy/sell")
+    local Species = require("reel_leonida/data/species")
+    local sp = Species.list[1]
+    local function one(spoil: number): any
+        return { species = sp.model, oz = 160, source = "game", spoil = spoil }
+    end
+    local full = Price.quote(one(0), sp, 1.0, 1.0)
+    local good = Price.quote(one(1), sp, 1.0, 1.0)
+    local chum = Price.quote(one(2), sp, 1.0, 1.0)
+    check(math.abs(good - full * 0.7) <= 1, "a Good fish fetches 70%")
+    check(math.abs(chum - full * 0.1) <= 1 and chum >= 1, "a Spoiled fish is worth chum")
+    check(Sell.takes({ id = "a", buyer_mod = 1, kind = "restaurant" }, one(2)) == false, "a restaurant takes no Spoiled fish")
+    check(Sell.takes({ id = "a", buyer_mod = 1, kind = "bait_shop" }, one(2)) == true, "a bait shop does")
+    check(Sell.takes({ id = "a", buyer_mod = 1, kind = "restaurant" }, one(1.5)) == true, "Good sells anywhere")
+end

@@ -9,6 +9,7 @@
 
 local Price = require("reel_leonida/economy/price")
 local Species = require("reel_leonida/data/species")
+local Freshness = require("reel_leonida/inventory/freshness")
 
 export type Water = "salt" | "fresh"
 export type Line = { index: number, fish: any, price: number }
@@ -22,7 +23,12 @@ function M.water_of(species: string): Water
     return if row and row.water == "fresh" then "fresh" else "salt"
 end
 
-export type Buyer = { id: string, buyer_mod: number }
+export type Buyer = { id: string, buyer_mod: number, kind: string? }
+
+-- A Spoiled fish is chum: a bait shop takes it, for little; no one else does.
+function M.takes(buyer: Buyer, fish: any): boolean
+    return Freshness.grade(fish) < 3 or buyer.kind == "bait_shop"
+end
 
 -- `buyer` is the sell point: its id picks the demand levels, its buyer_mod is the place's
 -- own rate. With `only`, fish of the other water are left out.
@@ -32,7 +38,7 @@ function M.quote(cooler: any, market: any, buyer: Buyer, day: number, only: Wate
     local total = 0
     for index, fish in cooler:list() do
         local water = M.water_of(fish.species)
-        if only == nil or only == water then
+        if (only == nil or only == water) and M.takes(buyer, fish) then
             local price = Price.quote(fish, Species.by_model[fish.species], buyer.buyer_mod,
                 shadow:multiplier(buyer.id, water, day))
             shadow:sold_to(buyer.id, water)
@@ -62,11 +68,12 @@ function M.commit(cooler: any, market: any, buyer: Buyer, day: number,
 end
 
 -- Sells the one fish at cooler slot `index`, at what it fetches as the next fish sold.
--- Returns the amount paid and the fish, or nil and "empty" or "wallet".
+-- Returns the amount paid and the fish, or nil and "empty", "spoiled" or "wallet".
 function M.commit_one(cooler: any, market: any, buyer: Buyer, day: number,
     pay: (amount: number) -> number?, index: number): (number?, any)
     local fish = cooler:list()[index]
     if not fish then return nil, "empty" end
+    if not M.takes(buyer, fish) then return nil, "spoiled" end
     local water = M.water_of(fish.species)
     local price = Price.quote(fish, Species.by_model[fish.species], buyer.buyer_mod,
         market:multiplier(buyer.id, water, day))

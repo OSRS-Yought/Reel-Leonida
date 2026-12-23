@@ -46,7 +46,7 @@ do
     local old = fish(257)
     old.spoil = 1.2
     local r = CoolerList.rows(Cooler.new(12, { old }), market, day)
-    check(r[2].text == "Permit (Good) · 16 lb 1 oz · $233", "a fish past Fresh says its grade: " .. r[2].text)
+    check(r[2].text == "Permit (Good) · 16 lb 1 oz · $163", "a fish past Fresh says its grade and fetches less: " .. r[2].text)
 end
 
 -- nine fish to a page, then MORE FISH

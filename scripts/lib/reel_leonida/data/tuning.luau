@@ -21,5 +21,7 @@ return {
     COOLER_HIDDEN = 120,         -- metres at which it is taken out again (it stays where it was left)
     KEEP_AFTER = 3.0,            -- seconds a fish is held before KEEP shows (the catch card opens about then)
     FISH_LEFT = 30,              -- metres from a fish put down or thrown at which it counts as let go
+    GOOD_RATE = 0.7,             -- what a Good fish fetches of a Fresh one's price
+    SPOILED_RATE = 0.1,          -- a Spoiled fish, at a bait shop (chum); no one else takes it
     MAX_DAY_JUMP = 30,           -- most days the market advances in one step
 }
