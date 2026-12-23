@@ -832,6 +832,7 @@ vise_handle_t g_item_load_hook{};
 std::atomic<int> g_launch_items{0}; // 0 not tried, 1 being made, 2 in the table, 3 given up
 char g_launch_said[200] = "";
 
+void launch_outfits() noexcept;
 // Makes the records. Runs once, on whichever thread gets here first.
 void launch_items(const char* from) noexcept
 {
@@ -948,7 +949,123 @@ void launch_items(const char* from) noexcept
     std::snprintf(g_launch_said, sizeof g_launch_said,
                   "fish-carry: launch items: %u fish records in the game's item table (%u -> %u records, from %s)",
                   static_cast<unsigned>(made_n), n, static_cast<unsigned>(total), from);
-    g_launch_items.store(2);
+    g_launch_items.store(2);    launch_outfits();
+}
+
+// The outfit rows of the launch items. When a vehicle with stored animals comes back into the
+// world, the game makes each animal's body again and asks for the outfit of its item
+// (image+0x03E9B4C0: a binary search over manager +0xC8, u16 count +0xD0, 12 bytes a row
+// sorted by the u32 at +0, answering the u32 at +8, and -1 for an item with no row). With -1
+// no body is made, the trunk list opens empty and the game drops the stored item (seen
+// 2026-12-23: two fish were 2/2 after a restart and gone once the list was opened). A fish
+// row holds 0 there, which the game's script reads as the model's first outfit.
+std::atomic<int> g_launch_outfits{0}; // 0 not made, 1 in the table, 2 given up, 3 being made
+char g_outfit_said[200] = "";
+void launch_outfits() noexcept
+{
+    constexpr std::size_t kRow = 12;
+    int none = 0;
+    if (!g_launch_outfits.compare_exchange_strong(none, 3))
+        return;
+    const uint64_t base = g_game.base();
+    uint64_t mgr = 0, table = 0;
+    uint16_t counts[2] = {0, 0};
+    uint8_t alloc_start[sizeof kGameAllocStart]{};
+    auto give_up = [&](const char* why) {
+        std::snprintf(g_outfit_said, sizeof g_outfit_said,
+                      "fish-carry: launch outfits: not made (%s; table 0x%llX, %u rows, capacity %u)", why,
+                      static_cast<unsigned long long>(table), counts[0], counts[1]);
+        g_launch_outfits = 2;
+    };
+    if (base == 0 || !read_game(base + kItemManagerRva, &mgr, 8) || mgr == 0 || !read_game(mgr + 0xC8, &table, 8) ||
+        !read_game(mgr + 0xD0, counts, 4) || table == 0 || counts[0] == 0) {
+        g_launch_outfits = 0; // not there yet: looked at again
+        return;
+    }
+    const uint16_t n = counts[0];
+    if (counts[1] < n || n > 60000)
+        return give_up("the table is not laid out as read");
+    if (!read_game(base + kGameAllocRva, alloc_start, sizeof alloc_start) ||
+        std::memcmp(alloc_start, kGameAllocStart, sizeof alloc_start) != 0)
+        return give_up("the game's allocator is not where it was read");
+    auto* old = reinterpret_cast<const uint8_t*>(table);
+    auto find = [&](uint32_t key) -> const uint8_t* {
+        std::size_t lo = 0, hi = n;
+        while (lo < hi) {
+            const std::size_t mid = (lo + hi) / 2;
+            uint32_t k = 0;
+            std::memcpy(&k, old + mid * kRow, 4);
+            if (k < key)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        uint32_t k = 0;
+        if (lo < n)
+            std::memcpy(&k, old + lo * kRow, 4);
+        return lo < n && k == key ? old + lo * kRow : nullptr;
+    };
+    // what the animal the fish items are modelled on holds, for the log
+    uint32_t like_row[3] = {0, 0xFFFFFFFFu, 0xFFFFFFFFu};
+    const uint8_t* like = find(kGradeLike[0]);
+    if (like)
+        std::memcpy(like_row, like, sizeof like_row);
+    const std::size_t fish_n = sizeof fishcarry::kFishModels / sizeof fishcarry::kFishModels[0];
+    static uint8_t made[sizeof fishcarry::kFishModels / sizeof fishcarry::kFishModels[0] * 3][kRow];
+    std::size_t made_n = 0;
+    for (std::size_t f = 0; f < fish_n; ++f)
+        for (int q = 0; q < 3; ++q) {
+            const uint32_t item = static_cast<uint32_t>(fishcarry::kFishModels[f]) ^ kGradeMark[q];
+            if (find(item))
+                continue;
+            const uint32_t row[3] = {item, like ? like_row[1] : 0, 0};
+            std::size_t at = made_n;
+            while (at > 0) {
+                uint32_t k = 0;
+                std::memcpy(&k, made[at - 1], 4);
+                if (k <= item)
+                    break;
+                std::memcpy(made[at], made[at - 1], kRow);
+                --at;
+            }
+            std::memcpy(made[at], row, kRow);
+            ++made_n;
+        }
+    if (made_n == 0) {
+        g_launch_outfits = 1;
+        return;
+    }
+    if (n + made_n > 60000)
+        return give_up("no room in the table");
+    const std::size_t total = n + made_n;
+    auto* fresh = static_cast<uint8_t*>(reinterpret_cast<GameAllocFn*>(base + kGameAllocRva)(16, total * kRow));
+    if (!fresh)
+        return give_up("no memory");
+    std::size_t a = 0, b = 0, o = 0;
+    while (a < n || b < made_n) {
+        uint32_t ka = 0xFFFFFFFFu, kb = 0xFFFFFFFFu;
+        if (a < n)
+            std::memcpy(&ka, old + a * kRow, 4);
+        if (b < made_n)
+            std::memcpy(&kb, made[b], 4);
+        if (b >= made_n || (a < n && ka <= kb))
+            std::memcpy(fresh + o++ * kRow, old + a++ * kRow, kRow);
+        else
+            std::memcpy(fresh + o++ * kRow, made[b++], kRow);
+    }
+    uint64_t table_now = 0;
+    uint16_t n_now = 0;
+    if (!read_game(mgr + 0xC8, &table_now, 8) || !read_game(mgr + 0xD0, &n_now, 2) || table_now != table || n_now != n)
+        return give_up("the table changed while the rows were made");
+    const uint64_t fresh_at = reinterpret_cast<uint64_t>(fresh);
+    const uint16_t now[2] = {static_cast<uint16_t>(total), static_cast<uint16_t>(total)};
+    if (!write_game(mgr + 0xC8, &fresh_at, 8) || !write_game(mgr + 0xD0, now, 4))
+        return give_up("the table could not be written");
+    g_launch_outfits = 1;
+    std::snprintf(g_outfit_said, sizeof g_outfit_said,
+                  "fish-carry: launch outfits: %u fish rows (%u -> %u rows); the iguana's row: %s %08X %08X",
+                  static_cast<unsigned>(made_n), n, static_cast<unsigned>(total), like ? "there" : "none", like_row[1],
+                  like_row[2]);
 }
 
 // The display entries of the launch items: what the game's lists draw a row from (manager
@@ -1172,6 +1289,12 @@ void launch_items_tick() noexcept
     if (g_launch_said[0]) {
         g_game.log(g_launch_items.load() != 2, g_launch_said);
         g_launch_said[0] = '\0';
+    }
+    if (g_launch_items.load() == 2 && g_launch_outfits.load() == 0)
+        launch_outfits();
+    if (g_outfit_said[0]) {
+        g_game.log(g_launch_outfits.load() != 1, g_outfit_said);
+        g_outfit_said[0] = '\0';
     }
     // the display entries, once the records are in; looked at again every few seconds in
     // case another mod's table copy left them out
