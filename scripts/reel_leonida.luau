@@ -92,6 +92,9 @@ local trunk_wait = 0.0
 local load_save = 0.0
 -- After a restart of the game the cooler goes to the player's own vehicle (game/cooler_home).
 local saved_session: string? = nil   -- the run of the game that wrote the save
+-- The cooler went with its vehicle when the game took the vehicle away: it is nowhere until a
+-- vehicle of the player's is out again (called back, taken from a garage), however long.
+local home_with_vehicle = false
 local home_state = "wait"            -- "wait" (which run is this?), "seek" (the vehicle), "done"
 local home_wait, home_for, home_said = 0.0, 0.0, ""
 local load_fresh = false             -- a save was just read and its cooler has not been seen or placed yet
@@ -564,7 +567,7 @@ local function take_state(state: any)
     clock_was = nil
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
     cooler_at = state.cooler.at
-    saved_session, home_state = state.session, "wait"
+    saved_session, home_state, home_with_vehicle = state.session, "wait", false
     load_fresh = state.cooler.at ~= nil
     if type(cooler_at) == "table" and cooler_at.veh then
         log("cooler was in a vehicle: " .. (if CoolerProp.restore_load(cooler_at.veh) then "that vehicle is still here" else "that vehicle is gone, cooler at its last place"))
@@ -753,7 +756,7 @@ local function cooler_homing(dt: number, p: string, state: string): boolean
     home_wait -= dt
     home_for += dt
     if home_wait > 0 then return true end
-    home_wait = 1.0
+    home_wait = if home_with_vehicle then 2.0 else 1.0
     local own, said = CoolerHome.find(p)
     if said ~= home_said then
         home_said = said
@@ -767,12 +770,12 @@ local function cooler_homing(dt: number, p: string, state: string): boolean
         if ok and x and y and z then
             cooler_at = { x = x, y = y, z = z, heading = 0 }
             home_state = "done"
-            load_fresh = false
+            load_fresh, home_with_vehicle = false, false
             save()
             return false
         end
     end
-    if home_for < HOME_GIVE_UP then return true end
+    if home_with_vehicle or home_for < HOME_GIVE_UP then return true end
     -- no vehicle of the player's out, or one with no trunk (a bike, a boat): beside the player
     log("cooler: no vehicle to put it in, set down beside the player")
     cooler_at = "carried"
@@ -925,6 +928,16 @@ local function cooler_tick(dt: number)
         drop_cooler_prompt()
         log("test key: cooler brought to the player, " .. tostring(CoolerProp.place(p, 1.0, true)))
         return
+    end
+    if CoolerProp.vehicle_gone() then
+        -- in game (2026-12-22) the cooler hung in the air where the truck had stood
+        close_list()
+        drop_cooler_prompt()
+        CoolerProp.remove()
+        state = "none"
+        home_state, home_wait, home_for, home_said = "seek", 2.0, 0.0, ""
+        home_with_vehicle = true
+        log("cooler: its vehicle is gone from the world, and the cooler with it until a vehicle of the player's is out")
     end
     if cooler_homing(dt, p, state) then return end
     -- The cooler stays where it was left. It is in the world only while the player is near.

@@ -672,6 +672,16 @@ function M.loaded(): boolean
     return load ~= nil
 end
 
+-- True once, when the vehicle the cooler belongs in is no longer in the world (the game took
+-- it away, or it was destroyed and cleared). The cooler then belongs in no vehicle.
+function M.vehicle_gone(): boolean
+    local l = load
+    if not l then return false end
+    if valid(l.veh) and call("ENTITY::DOES_ENTITY_EXIST", "h->b", l.veh) ~= false then return false end
+    load, fastened = nil, nil
+    return true
+end
+
 -- The cooler belongs in this vehicle from now on, with no motion played: where a load from
 -- behind would put it (the middle of the trunk or of the bed). For after a restart of the
 -- game (game/cooler_home). Nothing is made here: M.reload_loaded makes the cooler when the
