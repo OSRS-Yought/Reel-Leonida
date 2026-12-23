@@ -1191,31 +1191,51 @@ end
 -- levels. Rebuilt once a second; the labels are only written when the words change.
 local card_wait = 0.0
 local card_shown: { [string]: string } = {}
--- While there are fish to sell (in the hand, or in the cooler when it is with you), the
--- buyer who would pay the most for them has an icon on the map and minimap, as the game's
--- stolen-goods buyers do; with nothing to sell there is no icon at all. Fish in a car's
--- trunk will count too once the mod keeps track of them.
-local BUYER_STYLE, BUYER_SPRITE = 0x76743D16, 0x59DE5C6C   -- the game's fishing activity icon
-local best_blip: number? = nil
-local best_id: string? = nil
+-- While there are fish to sell (in the hand, or in the cooler when it is with you), every
+-- buyer who would take some of them has a pin on the map and minimap, the way the game pins
+-- the people who buy what you carry (a stolen car, a stash bag); the one who pays the most
+-- is drawn larger. With nothing to sell there are no pins. The pins use the game's own
+-- style for such buyers, which stays readable with the map zoomed out, and the game's
+-- fishing icon. FIRST TRY (2026-12-23), unseen in game: the style under another icon.
+local BUYER_STYLE, BUYER_SPRITE = 0x36E3B796, 0x59DE5C6C   -- BLIP_STYLE_FENCE_PAWN, BLIP_AMBIENT_ACTIVITY_FISHING
+local BEST_SCALE, OTHER_SCALE = 1.25, 0.9
+local buyer_blips: { [string]: number } = {}
+local buyer_key = ""
+
+local function buyer_icons_off()
+    for _, blip in buyer_blips do Ui.blip_remove(blip) end
+    buyer_blips, buyer_key = {}, ""
+end
 
 local function best_buyer_icon(catch: any)
+    local takers: { any } = {}
     local best: any, best_total = nil, 0
     if not in_mission then
         for _, point in SellPoints.list do
             local total = Sell.quote(catch, market, point, day).total
+            if total > 0 then table.insert(takers, point) end
             if total > best_total then best, best_total = point, total end
         end
     end
-    local id = if best then best.id else nil
-    if id == best_id then return end
-    if best_blip then Ui.blip_remove(best_blip) end
-    best_blip, best_id = nil, id
+    local ids: { string } = {}
+    for _, point in takers do table.insert(ids, point.id) end
+    local key = table.concat(ids, ",") .. ">" .. (if best then best.id else "")
+    if key == buyer_key then return end
+    buyer_icons_off()
+    buyer_key = key
+    local shown = 0
+    for _, point in takers do
+        local blip = Ui.blip(point.x, point.y, point.z, point.name, BUYER_STYLE, BUYER_SPRITE,
+            if point == best then BEST_SCALE else OTHER_SCALE)
+        if blip then
+            buyer_blips[point.id] = blip
+            shown += 1
+        end
+    end
     if best then
-        best_blip = Ui.blip(best.x, best.y, best.z, best.name, BUYER_STYLE, BUYER_SPRITE)
-        log(string.format("buyer icon: %s ($%d) %s", best.id, best_total, if best_blip then "shown" else "REFUSED"))
+        log(string.format("buyer pins: %d of %d shown, best %s ($%d)", shown, #takers, best.id, best_total))
     else
-        log("buyer icon: off")
+        log("buyer pins: off")
     end
 end
 
@@ -1383,8 +1403,7 @@ local function card_clear()
         end
     end
     card_shown = {}
-    if best_blip then Ui.blip_remove(best_blip) end
-    best_blip, best_id = nil, nil
+    buyer_icons_off()
 end
 
 -- ---------------------------------------------------------------- fish-tap is required

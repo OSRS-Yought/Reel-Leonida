@@ -190,8 +190,8 @@ end
 
 -- `style` and `sprite` are the game's own blip style and icon hashes; without them the
 -- blip is a plain waypoint.
-function M.blip(x: number, y: number, z: number, name: string, style: number?, sprite: number?): number?
-    local id = Guard.try("ui.blip", GameUI.map.blip, { x, y, z }, { text = name, style = style, sprite = sprite })
+function M.blip(x: number, y: number, z: number, name: string, style: number?, sprite: number?, scale: number?): number?
+    local id = Guard.try("ui.blip", GameUI.map.blip, { x, y, z }, { text = name, style = style, sprite = sprite, scale = scale })
     if type(id) ~= "number" then return nil end
     blips[id] = true
     return id
