@@ -18,6 +18,8 @@ if [ -d "$vise/.git" ] && [ "$(git -C "$vise" rev-parse HEAD)" != "$pin" ]; then
     exit 1
 fi
 
+python3 "$here/gen_species.py"
+
 cmake -S "$here" -B "$here/build/test" -DVISE_ROOT="$vise" >/dev/null
 cmake --build "$here/build/test" >/dev/null
 "$here/build/test/carry_test"

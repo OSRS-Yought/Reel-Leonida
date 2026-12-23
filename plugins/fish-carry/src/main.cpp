@@ -12,6 +12,7 @@
 // (pose.hpp; put back on "pose_reset" and when the plugin stops).
 #include "carry.hpp"
 #include "pose.hpp"
+#include "species_gen.hpp"
 
 #include <vise.h>
 
@@ -221,6 +222,8 @@ void item_set_tick() noexcept;
 void trace_live_tick() noexcept;
 void text_tick(double dt) noexcept;
 void crash_watch_tick(double dt) noexcept;
+void launch_items_tick() noexcept;
+uint32_t joaat_lower(const char* text) noexcept;
 void loot_tick(double dt) noexcept;
 void VISE_CALL on_tick(void*, double dt_seconds)
 {
@@ -229,6 +232,7 @@ void VISE_CALL on_tick(void*, double dt_seconds)
     trace_live_tick();
     text_tick(dt_seconds);
     loot_tick(dt_seconds);
+    launch_items_tick();
     crash_watch_tick(dt_seconds);
 }
 
@@ -795,6 +799,393 @@ std::string research_dir() noexcept
 #endif
     return dir;
 }
+
+// LAUNCH ITEMS. A fish stowed in a vehicle is saved as an item hash; when the save loads,
+// the game's loader (image+0x00CEE290) looks the hash up (0x00B1ED80: a binary search over
+// the item table, manager *(image+0x0ABB75A0): records +0x58, u16 count +0x60, u16 capacity
+// +0x62, 0x68 a record, sorted by the u32 at +0) and drops an item it does not know. Scripts
+// run after the first load, so the fish records made on demand came too late and a fish
+// left in a trunk was gone after a restart (seen 2026-12-21).
+// So the records of every fish (three grades each) go into the game's own table before the
+// first saved item is looked up: a hook on the loader does it on the loader's thread, and
+// the first tick does it when no hook could be placed. One new sorted array from the game's
+// allocator, pointer first, then the counts; the old array is left alone.
+// A record (seen 2026-12-22, the green iguana's): +0 key, +8 pointer, +0x10 hash, +0x14
+// category, +0x28 model, +0x30 loot key, +0x38 list (u16 count +0x40, capacity +0x42),
+// +0x48 list (count +0x50, capacity +0x52). A fish record is its grade's iguana record with
+// the fish's hash and model; its two lists are the iguana's, with capacity 0 so that the
+// game never frees them through the copy.
+#ifdef _WIN32
+constexpr uint64_t kItemLoadRva = 0x00CEE290;
+constexpr uint8_t kItemLoadStart[] = {0x41, 0x57, 0x41, 0x56, 0x41, 0x55, 0x41, 0x54,
+                                      0x56, 0x57, 0x55, 0x53, 0x48, 0x83, 0xEC, 0x68};
+constexpr uint64_t kGameAllocRva = 0x04D9C140; // (align, size) -> block
+constexpr uint8_t kGameAllocStart[] = {0x48, 0x89, 0xC8, 0x48, 0x89, 0xD1, 0x48, 0x89, 0xC2, 0xE9};
+constexpr uint64_t kItemManagerRva = 0x0ABB75A0;
+constexpr std::size_t kItemRecord = 0x68;
+constexpr uint32_t kGradeLike[3] = {0x194E64E7, 0x81A7F37E, 0x4CF15671};
+constexpr uint32_t kGradeMark[3] = {0x5EA51DE1, 0x5EA51DE2, 0x5EA51DE3};
+using ItemLoadFn = uint64_t(void* inv, void* a2, void* a3, void* desc);
+using GameAllocFn = void*(uint64_t align, uint64_t size);
+ItemLoadFn* g_item_load_original = nullptr;
+vise_handle_t g_item_load_hook{};
+std::atomic<int> g_launch_items{0}; // 0 not tried, 1 being made, 2 in the table, 3 given up
+char g_launch_said[200] = "";
+
+// Makes the records. Runs once, on whichever thread gets here first.
+void launch_items(const char* from) noexcept
+{
+    int none = 0;
+    if (!g_launch_items.compare_exchange_strong(none, 1))
+        return;
+    const uint64_t base = g_game.base();
+    uint64_t mgr = 0, table = 0;
+    uint16_t n = 0;
+    uint8_t alloc_start[sizeof kGameAllocStart]{};
+    const std::size_t fish_n = sizeof fishcarry::kFishModels / sizeof fishcarry::kFishModels[0];
+    const std::size_t add = fish_n * 3;
+    auto give_up = [&](const char* why) {
+        std::snprintf(g_launch_said, sizeof g_launch_said, "fish-carry: launch items: not made (%s, from %s)", why, from);
+        g_launch_items.store(3);
+    };
+    if (base == 0 || !read_game(base + kItemManagerRva, &mgr, 8) || mgr == 0 || !read_game(mgr + 0x58, &table, 8) ||
+        !read_game(mgr + 0x60, &n, 2) || table == 0 || n < 1000) {
+        // the table is not there yet: the next caller tries again
+        g_launch_items.store(0);
+        return;
+    }
+    if (!read_game(base + kGameAllocRva, alloc_start, sizeof alloc_start) ||
+        std::memcmp(alloc_start, kGameAllocStart, sizeof alloc_start) != 0)
+        return give_up("the game's allocator is not where it was read");
+    if (n + add > 60000)
+        return give_up("no room in the table");
+    auto* old = reinterpret_cast<const uint8_t*>(table);
+    auto find = [&](uint32_t key) -> const uint8_t* {
+        std::size_t lo = 0, hi = n;
+        while (lo < hi) {
+            const std::size_t mid = (lo + hi) / 2;
+            uint32_t k = 0;
+            std::memcpy(&k, old + mid * kItemRecord, 4);
+            if (k < key)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        uint32_t k = 0;
+        if (lo < n)
+            std::memcpy(&k, old + lo * kItemRecord, 4);
+        return lo < n && k == key ? old + lo * kItemRecord : nullptr;
+    };
+    const uint8_t* like[3] = {find(kGradeLike[0]), find(kGradeLike[1]), find(kGradeLike[2])};
+    if (!like[0] || !like[1] || !like[2]) {
+        // the table is still being filled
+        g_launch_items.store(0);
+        return;
+    }
+    // the new records, sorted by key
+    static uint8_t made[sizeof fishcarry::kFishModels / sizeof fishcarry::kFishModels[0] * 3][kItemRecord];
+    std::size_t made_n = 0;
+    for (std::size_t f = 0; f < fish_n; ++f)
+        for (int q = 0; q < 3; ++q) {
+            const uint64_t model = fishcarry::kFishModels[f];
+            const uint32_t item = static_cast<uint32_t>(model) ^ kGradeMark[q];
+            if (find(item))
+                continue; // the game (or an earlier run of this) has it
+            uint8_t rec[kItemRecord];
+            std::memcpy(rec, like[q], sizeof rec);
+            const uint16_t not_owned = 0;
+            const uint32_t no_key = 0;
+            std::memcpy(rec, &item, 4);
+            std::memcpy(rec + 0x10, &item, 4);
+            std::memcpy(rec + 0x28, &model, 8);
+            std::memcpy(rec + 0x30, &no_key, 4); // the fish's loot key: set with its loot table
+            std::memcpy(rec + 0x42, &not_owned, 2);
+            std::memcpy(rec + 0x52, &not_owned, 2);
+            std::size_t at = made_n;
+            while (at > 0) {
+                uint32_t k = 0;
+                std::memcpy(&k, made[at - 1], 4);
+                if (k <= item)
+                    break;
+                std::memcpy(made[at], made[at - 1], kItemRecord);
+                --at;
+            }
+            std::memcpy(made[at], rec, kItemRecord);
+            ++made_n;
+        }
+    if (made_n == 0) {
+        std::snprintf(g_launch_said, sizeof g_launch_said, "fish-carry: launch items: all there already (from %s)", from);
+        g_launch_items.store(2);
+        return;
+    }
+    const std::size_t total = n + made_n;
+    auto* fresh = static_cast<uint8_t*>(reinterpret_cast<GameAllocFn*>(base + kGameAllocRva)(16, total * kItemRecord));
+    if (!fresh)
+        return give_up("no memory");
+    std::size_t a = 0, b = 0, o = 0;
+    while (a < n || b < made_n) {
+        uint32_t ka = 0xFFFFFFFFu, kb = 0xFFFFFFFFu;
+        if (a < n)
+            std::memcpy(&ka, old + a * kItemRecord, 4);
+        if (b < made_n)
+            std::memcpy(&kb, made[b], 4);
+        if (b >= made_n || (a < n && ka <= kb))
+            std::memcpy(fresh + o++ * kItemRecord, old + a++ * kItemRecord, kItemRecord);
+        else
+            std::memcpy(fresh + o++ * kItemRecord, made[b++], kItemRecord);
+    }
+    // the table must not have moved meanwhile
+    uint64_t table_now = 0;
+    uint16_t n_now = 0;
+    if (!read_game(mgr + 0x58, &table_now, 8) || !read_game(mgr + 0x60, &n_now, 2) || table_now != table || n_now != n)
+        return give_up("the table changed while the records were made");
+    const uint64_t fresh_at = reinterpret_cast<uint64_t>(fresh);
+    const uint16_t counts[2] = {static_cast<uint16_t>(total), static_cast<uint16_t>(total)};
+    if (!write_game(mgr + 0x58, &fresh_at, 8) || !write_game(mgr + 0x60, counts, 4))
+        return give_up("the table could not be written");
+    std::snprintf(g_launch_said, sizeof g_launch_said,
+                  "fish-carry: launch items: %u fish records in the game's item table (%u -> %u records, from %s)",
+                  static_cast<unsigned>(made_n), n, static_cast<unsigned>(total), from);
+    g_launch_items.store(2);
+}
+
+// The display entries of the launch items: what the game's lists draw a row from (manager
+// +0x110: rows, u16 count +0x118, capacity +0x11A; 0x30 a row, sorted by the u32 at +0, the
+// key again at +8; +0x10 labels (count +0x18, capacity +0x1A; a label is 0x18: type, values
+// +8, count +0x10, capacity +0x12); +0x20 records (count +0x28, capacity +0x2A; 0x18 each),
+// as VISE 0.9.7 reads them in core/src/native_items.cpp). A fish item's entry is its grade's
+// iguana entry with every list copied into the game's memory and the name labels set to the
+// text joaat("vise_item_<item>"), whose words the script sends when it first meets the
+// species. All 150 go in with one new table, on the script thread.
+constexpr uint32_t kLabelName = 0x73186832, kLabelAltName = 0x00DCA6E6;
+int g_launch_ui = 0; // 0 not made, 1 in the table, 2 given up
+uint32_t g_launch_ui_probe = 0;
+bool launch_ui_has(uint64_t mgr, uint32_t key, uint64_t* at) noexcept
+{
+    uint64_t rows = 0;
+    uint16_t n = 0;
+    if (!read_game(mgr + 0x110, &rows, 8) || !read_game(mgr + 0x118, &n, 2) || rows == 0)
+        return false;
+    std::size_t lo = 0, hi = n;
+    while (lo < hi) {
+        const std::size_t mid = (lo + hi) / 2;
+        uint32_t k = 0;
+        if (!read_game(rows + mid * 0x30, &k, 4))
+            return false;
+        if (k < key)
+            lo = mid + 1;
+        else
+            hi = mid;
+    }
+    uint32_t k = 0;
+    if (lo >= n || !read_game(rows + lo * 0x30, &k, 4) || k != key)
+        return false;
+    if (at)
+        *at = rows + lo * 0x30;
+    return true;
+}
+void launch_ui() noexcept
+{
+    const uint64_t base = g_game.base();
+    uint64_t mgr = 0, rows = 0, like[3]{};
+    uint16_t n = 0;
+    char line[200];
+    if (base == 0 || !read_game(base + kItemManagerRva, &mgr, 8) || mgr == 0 || !read_game(mgr + 0x110, &rows, 8) ||
+        !read_game(mgr + 0x118, &n, 2) || rows == 0 || n == 0)
+        return; // not there yet
+    for (int q = 0; q < 3; ++q)
+        if (!launch_ui_has(mgr, kGradeLike[q], &like[q]))
+            return; // still being filled
+    auto* alloc = reinterpret_cast<GameAllocFn*>(base + kGameAllocRva);
+    const std::size_t fish_n = sizeof fishcarry::kFishModels / sizeof fishcarry::kFishModels[0];
+    static uint8_t made[sizeof fishcarry::kFishModels / sizeof fishcarry::kFishModels[0] * 3][0x30];
+    std::size_t made_n = 0;
+    bool bad = false;
+    for (std::size_t f = 0; f < fish_n && !bad; ++f)
+        for (int q = 0; q < 3 && !bad; ++q) {
+            const uint32_t item = static_cast<uint32_t>(fishcarry::kFishModels[f]) ^ kGradeMark[q];
+            if (launch_ui_has(mgr, item, nullptr))
+                continue;
+            if (g_launch_ui_probe == 0)
+                g_launch_ui_probe = item;
+            char label[32];
+            std::snprintf(label, sizeof label, "vise_item_%08x", static_cast<unsigned>(item));
+            const uint32_t text = joaat_lower(label);
+            uint8_t row[0x30]{};
+            uint64_t labels = 0, records = 0;
+            uint16_t labels_n = 0, records_n = 0;
+            bad = !read_game(like[q], row, sizeof row);
+            std::memcpy(&labels, row + 0x10, 8);
+            std::memcpy(&labels_n, row + 0x18, 2);
+            std::memcpy(&records, row + 0x20, 8);
+            std::memcpy(&records_n, row + 0x28, 2);
+            if (bad || labels_n > 64 || records_n > 512) {
+                bad = true;
+                break;
+            }
+            std::memcpy(row, &item, 4);
+            std::memcpy(row + 8, &item, 4);
+            // labels: one more when the entry has no name label of its own
+            static uint8_t old_labels[65 * 0x18];
+            bool has_name = false;
+            if (labels_n != 0 && !read_game(labels, old_labels, labels_n * 0x18ull)) {
+                bad = true;
+                break;
+            }
+            for (uint16_t i = 0; i < labels_n; ++i) {
+                uint32_t type = 0;
+                std::memcpy(&type, old_labels + i * 0x18, 4);
+                has_name = has_name || type == kLabelName;
+            }
+            const uint16_t total = static_cast<uint16_t>(labels_n + (has_name ? 0 : 1));
+            auto* fresh = static_cast<uint8_t*>(alloc(16, total * 0x18ull));
+            if (!fresh) {
+                bad = true;
+                break;
+            }
+            std::memset(fresh, 0, total * 0x18ull);
+            for (uint16_t i = 0; i < total; ++i) {
+                uint8_t* d = fresh + i * 0x18;
+                uint32_t type = kLabelName;
+                uint64_t vals = 0;
+                uint16_t nv = 0;
+                if (i < labels_n) {
+                    std::memcpy(d, old_labels + i * 0x18, 0x18);
+                    std::memcpy(&type, d, 4);
+                    std::memcpy(&vals, d + 8, 8);
+                    std::memcpy(&nv, d + 0x10, 2);
+                } else {
+                    std::memcpy(d, &type, 4);
+                }
+                const bool is_name = type == kLabelName || type == kLabelAltName;
+                const uint16_t keep = is_name ? 1 : nv;
+                uint8_t* mine = nullptr;
+                if (keep != 0) {
+                    mine = static_cast<uint8_t*>(alloc(16, keep * 4ull));
+                    if (!mine || keep > 512 || (!is_name && !read_game(vals, mine, keep * 4ull))) {
+                        bad = true;
+                        break;
+                    }
+                    if (is_name)
+                        std::memcpy(mine, &text, 4);
+                }
+                const uint16_t counts[2] = {keep, keep};
+                std::memcpy(d + 8, &mine, 8);
+                std::memcpy(d + 0x10, counts, 4);
+            }
+            if (bad)
+                break;
+            const uint16_t label_counts[2] = {total, total};
+            std::memcpy(row + 0x10, &fresh, 8);
+            std::memcpy(row + 0x18, label_counts, 4);
+            uint8_t* recs = nullptr;
+            if (records_n != 0) {
+                recs = static_cast<uint8_t*>(alloc(16, records_n * 0x18ull));
+                if (!recs || !read_game(records, recs, records_n * 0x18ull)) {
+                    bad = true;
+                    break;
+                }
+            }
+            const uint16_t record_counts[2] = {records_n, records_n};
+            std::memcpy(row + 0x20, &recs, 8);
+            std::memcpy(row + 0x28, record_counts, 4);
+            std::size_t at = made_n;
+            while (at > 0) {
+                uint32_t k = 0;
+                std::memcpy(&k, made[at - 1], 4);
+                if (k <= item)
+                    break;
+                std::memcpy(made[at], made[at - 1], 0x30);
+                --at;
+            }
+            std::memcpy(made[at], row, 0x30);
+            ++made_n;
+        }
+    if (bad) {
+        g_launch_ui = 2;
+        g_game.log(true, "fish-carry: launch items: a display entry could not be copied; no fish rows made");
+        return;
+    }
+    if (made_n == 0) {
+        g_launch_ui = 1;
+        return;
+    }
+    const std::size_t total = n + made_n;
+    auto* table = static_cast<uint8_t*>(alloc(16, total * 0x30ull));
+    static uint8_t old_row[0x30];
+    if (!table || total > 60000) {
+        g_launch_ui = 2;
+        return;
+    }
+    std::size_t a = 0, b = 0, o = 0;
+    while (a < n || b < made_n) {
+        uint32_t ka = 0xFFFFFFFFu, kb = 0xFFFFFFFFu;
+        if (a < n && !read_game(rows + a * 0x30ull, old_row, sizeof old_row)) {
+            g_launch_ui = 2;
+            return;
+        }
+        if (a < n)
+            std::memcpy(&ka, old_row, 4);
+        if (b < made_n)
+            std::memcpy(&kb, made[b], 4);
+        if (b >= made_n || (a < n && ka <= kb)) {
+            std::memcpy(table + o++ * 0x30, old_row, 0x30);
+            ++a;
+        } else {
+            std::memcpy(table + o++ * 0x30, made[b++], 0x30);
+        }
+    }
+    const uint64_t table_at = reinterpret_cast<uint64_t>(table);
+    const uint16_t counts[2] = {static_cast<uint16_t>(total), static_cast<uint16_t>(total)};
+    const bool out = write_game(mgr + 0x110, &table_at, 8) && write_game(mgr + 0x118, counts, 4);
+    g_launch_ui = out ? 1 : 2;
+    std::snprintf(line, sizeof line, "fish-carry: launch items: %u display entries (%u -> %u rows), written %d",
+                  static_cast<unsigned>(made_n), n, static_cast<unsigned>(total), out);
+    g_game.log(!out, line);
+}
+
+uint64_t on_item_load(void* inv, void* a2, void* a3, void* desc)
+{
+    if (g_launch_items.load() == 0)
+        launch_items("the save loader");
+    return g_item_load_original(inv, a2, a3, desc);
+}
+
+void launch_items_start() noexcept
+{
+    const vise_status_t status =
+        g_game.hook_at(kItemLoadRva, reinterpret_cast<void*>(&on_item_load),
+                       reinterpret_cast<void**>(&g_item_load_original), kItemLoadStart, sizeof kItemLoadStart,
+                       &g_item_load_hook);
+    char line[160];
+    std::snprintf(line, sizeof line, "fish-carry: launch items: save loader watch %s (status %d)",
+                  status == VISE_OK ? "placed" : "not placed, the first tick makes the records", static_cast<int>(status));
+    g_game.log(status != VISE_OK, line);
+}
+
+void launch_items_tick() noexcept
+{
+    if (g_launch_items.load() == 0)
+        launch_items("the first tick");
+    if (g_launch_said[0]) {
+        g_game.log(g_launch_items.load() != 2, g_launch_said);
+        g_launch_said[0] = '\0';
+    }
+    // the display entries, once the records are in; looked at again every few seconds in
+    // case another mod's table copy left them out
+    static int look = 0;
+    if (g_launch_items.load() == 2 && g_launch_ui != 2 && ++look >= 150) {
+        look = 0;
+        uint64_t mgr = 0;
+        if (g_launch_ui == 0 || (g_launch_ui_probe != 0 && read_game(g_game.base() + kItemManagerRva, &mgr, 8) &&
+                                 mgr != 0 && !launch_ui_has(mgr, g_launch_ui_probe, nullptr)))
+            launch_ui();
+    }
+}
+#else
+void launch_items_start() noexcept {}
+void launch_items_tick() noexcept {}
+#endif
 
 // RESEARCH (crash watch): the game crashed on a load from the pause menu with this plugin's
 // table entries in place (2026-12-21), with no trace of where. This writes every access
@@ -2140,7 +2531,8 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
                 std::memcpy(rows, &item, 4);
             // the record: this fish's model and loot key where the animal's are
             uint64_t was_model = 0;
-            if (read_game(infos[q] - 8 + 0x28, &was_model, 8) && was_model == v[0]) {
+            // (a record made at launch already names the fish; its loot key is set here)
+            if (read_game(infos[q] - 8 + 0x28, &was_model, 8) && (was_model == v[0] || was_model == model)) {
                 write_game(infos[q] - 8 + 0x28, &model, 8);
                 write_game(infos[q] - 8 + 0x30, &fkey, 4);
                 ++records_set;
@@ -2470,6 +2862,7 @@ VISE_PLUGIN_ENTRY(const vise_host_api_v1* host, vise_plugin_info_v1* info)
     }
 
     crash_watch();
+    launch_items_start();
     g_game.log(false, std::string("fish-carry ") + fishcarry::kVersion +
                           " loaded; does nothing until a script names a fish");
     g_carry.publish_status();
