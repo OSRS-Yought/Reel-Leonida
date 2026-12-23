@@ -1191,23 +1191,53 @@ end
 -- levels. Rebuilt once a second; the labels are only written when the words change.
 local card_wait = 0.0
 local card_shown: { [string]: string } = {}
--- While there are fish to sell (in the hand, or in the cooler when it is with you), every
--- buyer who would take some of them has a pin on the map and minimap, the way the game pins
--- the people who buy what you carry (a stolen car, a stash bag); the one who pays the most
--- is drawn larger. With nothing to sell there are no pins. The pins use the game's own
--- style for such buyers, which stays readable with the map zoomed out, and the game's
--- fishing icon. FIRST TRY (2026-12-23), unseen in game: the style under another icon.
+-- While there are fish to sell (in the hand, or in the cooler when it is with you), the
+-- map icon of every buyer who would take some of them changes, the way the game marks the
+-- people who buy what you carry (a stolen car, a stash bag): the bar's own icon, the one
+-- its price card opens from, takes the look of the game's buyers with the fishing icon,
+-- and the best payer's is drawn larger. With nothing to sell every icon is the bar's own
+-- again. A buyer whose own icon cannot be had (no known place key) gets a pin of the mod's
+-- instead. FIRST TRY (2026-12-23), unseen in game.
 local BUYER_STYLE, BUYER_SPRITE = 0x36E3B796, 0x59DE5C6C   -- BLIP_STYLE_FENCE_PAWN, BLIP_AMBIENT_ACTIVITY_FISHING
-local BEST_SCALE, OTHER_SCALE = 1.25, 0.9
-local buyer_blips: { [string]: number } = {}
+local BAR_STYLE = 0x39BF93AB                                -- BLIP_STYLE_STORE_BAR: what a bar's icon goes back to
+local BEST_SCALE, OTHER_SCALE = 1.25, 1.0
+local buyer_blips: { [string]: number } = {}    -- pins of the mod's own
+local buyer_own: { [string]: number } = {}      -- the places' own icons, restyled
 local buyer_key = ""
+local buyer_again = 0.0
+
+-- The place's own map icon: the game keeps one per place, under the place's key, which is
+-- the text key of its name (read in a recording of the map, 2026-12-20). Shape of the
+-- native read from the game ("u32->i32"; a key the game has no place for answers 0 and
+-- makes nothing). Nil when the game has none under these keys.
+local function own_blip(point: any): number?
+    local card = point.card
+    if not card then return nil end
+    for _, key in card.names do
+        local ok, blip = pcall(vise.native.call, "MAP::_GET_OR_CREATE_BLIP_FOR_LOCATION", "u32->i32", key)
+        if ok and type(blip) == "number" and blip ~= 0
+            and select(2, pcall(vise.native.call, "MAP::DOES_BLIP_EXIST", "i32->b", blip)) == true then
+            -- only the icon that stands at the buyer's place is the place's own
+            local _, bx, by = pcall(vise.native.call, "MAP::GET_BLIP_COORDS", "i32->v3", blip)
+            if type(bx) == "number" and type(by) == "number" and (bx - point.x) ^ 2 + (by - point.y) ^ 2 < 150 ^ 2 then
+                return blip
+            end
+        end
+    end
+    return nil
+end
 
 local function buyer_icons_off()
     for _, blip in buyer_blips do Ui.blip_remove(blip) end
-    buyer_blips, buyer_key = {}, ""
+    for id, blip in buyer_own do
+        local back = select(2, pcall(vise.native.call, "MAP::_BLIP_SET_STYLE", "i32,u32->b", blip, BAR_STYLE))
+        pcall(vise.native.call, "HUD::SET_BLIP_SCALE", "i32,f32->b", blip, 1.0)
+        log(string.format("buyer icon: %s is the bar's own again (%s)", id, tostring(back)))
+    end
+    buyer_blips, buyer_own, buyer_key = {}, {}, ""
 end
 
-local function best_buyer_icon(catch: any)
+local function best_buyer_icon(catch: any, dt: number?)
     local takers: { any } = {}
     local best: any, best_total = nil, 0
     if not in_mission then
@@ -1220,22 +1250,36 @@ local function best_buyer_icon(catch: any)
     local ids: { string } = {}
     for _, point in takers do table.insert(ids, point.id) end
     local key = table.concat(ids, ",") .. ">" .. (if best then best.id else "")
-    if key == buyer_key then return end
+    -- the game makes its icons again now and then (a load, the map): looked at every 10 s
+    buyer_again -= dt or 1.0
+    if key == buyer_key and (key == ">" or buyer_again > 0) then return end
+    local said = key ~= buyer_key
     buyer_icons_off()
-    buyer_key = key
-    local shown = 0
+    buyer_key, buyer_again = key, 10.0
+    local own, pins = 0, 0
     for _, point in takers do
-        local blip = Ui.blip(point.x, point.y, point.z, point.name, BUYER_STYLE, BUYER_SPRITE,
-            if point == best then BEST_SCALE else OTHER_SCALE)
+        local scale = if point == best then BEST_SCALE else OTHER_SCALE
+        local blip = own_blip(point)
         if blip then
-            buyer_blips[point.id] = blip
-            shown += 1
+            local styled = select(2, pcall(vise.native.call, "MAP::_BLIP_SET_STYLE", "i32,u32->b", blip, BUYER_STYLE))
+            pcall(vise.native.call, "MAP::SET_BLIP_SPRITE", "i32,u32,b->", blip, BUYER_SPRITE, true)
+            pcall(vise.native.call, "HUD::SET_BLIP_SCALE", "i32,f32->b", blip, scale)
+            buyer_own[point.id] = blip
+            own += 1
+            if said then log(string.format("buyer icon: %s own icon %d restyled (%s)", point.id, blip, tostring(styled))) end
+        else
+            local pin = Ui.blip(point.x, point.y, point.z, point.name, BUYER_STYLE, BUYER_SPRITE, scale)
+            if pin then
+                buyer_blips[point.id] = pin
+                pins += 1
+            end
         end
     end
+    if not said then return end
     if best then
-        log(string.format("buyer pins: %d of %d shown, best %s ($%d)", shown, #takers, best.id, best_total))
+        log(string.format("buyer icons: %d own, %d pins, of %d buyers; best %s ($%d)", own, pins, #takers, best.id, best_total))
     else
-        log("buyer pins: off")
+        log("buyer icons: off")
     end
 end
 
