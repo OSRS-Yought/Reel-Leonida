@@ -894,11 +894,13 @@ void launch_items(const char* from) noexcept
             uint8_t rec[kItemRecord];
             std::memcpy(rec, like[q], sizeof rec);
             const uint16_t not_owned = 0;
-            const uint32_t no_key = 0;
+            // The animal the record names: the hash of the fish's model name, as the iguana's
+            // record holds the hash of the iguana's. It is the fish's loot key too.
+            const uint32_t name_key = fishcarry::kFishNames[f];
             std::memcpy(rec, &item, 4);
             std::memcpy(rec + 0x10, &item, 4);
             std::memcpy(rec + 0x28, &model, 8);
-            std::memcpy(rec + 0x30, &no_key, 4); // the fish's loot key: set with its loot table
+            std::memcpy(rec + 0x30, &name_key, 4);
             std::memcpy(rec + 0x42, &not_owned, 2);
             std::memcpy(rec + 0x52, &not_owned, 2);
             std::size_t at = made_n;

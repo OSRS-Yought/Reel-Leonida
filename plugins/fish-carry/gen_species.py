@@ -21,6 +21,27 @@ lines = [
     "inline constexpr uint64_t kFishModels[] = {",
 ]
 lines += ["    0x%sull," % i.upper() for i in ids]
+lines += ["};"]
+
+
+def joaat(name: str) -> int:
+    h = 0
+    for c in name.lower().encode():
+        h = (h + c) & 0xFFFFFFFF
+        h = (h + (h << 10)) & 0xFFFFFFFF
+        h ^= h >> 6
+    h = (h + (h << 3)) & 0xFFFFFFFF
+    h ^= h >> 11
+    return (h + (h << 15)) & 0xFFFFFFFF
+
+
+# The hash of each model's name, in the same order: the game's key for a fish's loot table
+# and what an item's record names its animal by (the iguana's is the hash of its model name).
+pairs = re.findall(r'model = "([a-z0-9_]+)", id = "0x([0-9A-Fa-f]{16})"', src.read_text(encoding="utf-8"))
+if [p[1] for p in pairs] != ids:
+    sys.exit("gen_species: a species line without a model name before its id")
+lines += ["inline constexpr uint32_t kFishNames[] = {"]
+lines += ["    0x%08Xu," % joaat(p[0]) for p in pairs]
 lines += ["};", "} // namespace fishcarry", ""]
 out = here / "src" / "species_gen.hpp"
 text = "\n".join(lines)
