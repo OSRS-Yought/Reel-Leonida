@@ -139,10 +139,18 @@ local function cooler_place(): any
     return { x = at.x, y = at.y, z = at.z, heading = at.heading, veh = CoolerProp.load_record() }
 end
 
+-- Fish the game holds in a vehicle's storage with no fish in the world for them: after a
+-- restart or a load the game brings the stored item back by itself, and makes the fish again
+-- when it is taken out. Their records wait here until then (oldest first).
+local stored: { any } = {}
+local STORED_MOST = 48
+local carcass_done: { [string]: boolean } = {}
+
 -- The fish lying in vehicles, for the save: `where` names the vehicle, the fish object and
 -- its model, so that a reload of the mod finds the same fish again.
 local function stowed_list(): { any }
     local list = {}
+    for _, rec in stored do table.insert(list, { where = "", fish = rec }) end
     for _, e in out do
         local h = e.h:entity()
         if e.veh and h and e.h:state() == "ground" then
@@ -354,8 +362,17 @@ local function hand_tick(dt: number)
             log("fish put down or thrown")
             let_go_watch = { e = e, t = 0.0, n = 0 }   -- TEMPORARY research: where a fish stowed in a trunk goes
         elseif event == "lost" then
-            log("a fish out of the cooler is gone from the world")
-            if not store_fish(e, "lost") then forget(e) end
+            if e.veh then
+                -- it lay in a vehicle: the game still holds its item in that storage
+                log("a fish in a vehicle is gone from the world: its record waits for the storage, " .. Fish.weight_text(e.rec))
+                table.insert(stored, e.rec)
+                while #stored > STORED_MOST do table.remove(stored, 1) end
+                forget(e)
+                save()
+            else
+                log("a fish out of the cooler is gone from the world")
+                if not store_fish(e, "lost") then forget(e) end
+            end
         end
         if out[i] == e and e.h:state() ~= "ground" then
             e.veh, e.veh_wait = nil, nil
@@ -482,6 +499,38 @@ local function make_flow(snapshot: any?)
 end
 make_flow(nil)
 
+-- A fish in the hand that the mod did not make and that carries an item of the game's
+-- storage came out of a vehicle's storage after a restart or a load: the game made it from
+-- the stored item. It becomes one of the mod's fish again, with the record that waited for
+-- it (the oldest of its species). A fresh catch carries no item (in game, 2026-12-20).
+local storage_asked: string? = nil
+local function from_storage(fish: string, model: string): boolean
+    if fish == storage_asked then return false end
+    storage_asked = fish
+    local sp = Species.by_id[model]
+    if not sp then return false end
+    local inv, guid = buffer.create(16), buffer.create(64)
+    if not pcall(vise.native.call, "ENTITY::_GET_INFO_FOR_ITEM_ON_ENTITY", "h,buf,buf->", fish, inv, guid) then return false end
+    local has_item = false
+    for k = 0, 15 do
+        if buffer.readu8(guid, k) ~= 0 then has_item = true break end
+    end
+    local at: number? = nil
+    for i, rec in stored do
+        if rec.species == sp.model then at = i break end
+    end
+    log(string.format("storage: a %s in the hand that is not the mod's: item %s (inventory %d), record waiting %s",
+        sp.name, tostring(has_item), buffer.readi32(inv, 0), tostring(at ~= nil)))
+    if not (has_item and at) then return false end
+    local h = FishHand.adopt(fish, sp.id, tostring(select(2, pcall(vise.native.call, "ENTITY::GET_ENTITY_MODEL", "h->u64", fish))))
+    if not h then return false end
+    local rec = table.remove(stored, at)
+    table.insert(out, { rec = rec, h = h })
+    log("storage: taken out of a vehicle's storage, " .. Fish.weight_text(rec))
+    save()
+    return true
+end
+
 local function take_state(state: any)
     cooler = Cooler.new(state.cooler.capacity, state.cooler.fish)
     cooler_at = state.cooler.at
@@ -491,7 +540,9 @@ local function take_state(state: any)
         log("cooler was in a vehicle: " .. (if CoolerProp.restore_load(cooler_at.veh) then "that vehicle is still here" else "that vehicle is gone, cooler at its last place"))
     end
     -- Fish that lay in a vehicle: found again by their handles (a reload of the mod). After a
-    -- restart of the game they are gone from the world, and go into the cooler while it has room.
+    -- restart of the game or a load they are items in the game's storage, which the game
+    -- brings back itself: their records wait in `stored` for the fish to be taken out.
+    stored = {}
     for _, s in state.stowed or {} do
         local f = string.split(tostring(s.where), ";")
         local veh, fh = FishHand.handle_from(f[1] or ""), FishHand.handle_from(f[2] or "")
@@ -500,12 +551,13 @@ local function take_state(state: any)
         if h then
             table.insert(out, { rec = s.fish, h = h, veh = veh })
             log("fish still lies in its vehicle: " .. Fish.weight_text(s.fish))
-        elseif cooler:add(s.fish) then
-            log("a fish that lay in a vehicle is gone from the world: into the cooler, " .. Fish.weight_text(s.fish))
-        else
-            log("a fish that lay in a vehicle is gone from the world and the cooler is full: lost, " .. Fish.weight_text(s.fish))
+        elseif sp then
+            table.insert(stored, s.fish)
+            carcass_done[s.fish.species] = nil   -- its storage row needs its name and table again
+            log("a fish that lay in a vehicle is in the game's storage: " .. Fish.weight_text(s.fish))
         end
     end
+    while #stored > STORED_MOST do table.remove(stored, 1) end
     market = Market.new(state.market, SellPoints.ids(), SellPoints.home_waters())
     tally = state.tally or {}
     loaded = true
@@ -1175,15 +1227,13 @@ end
 -- RESEARCH: a fish out of the cooler (in the hand, on the ground, in a vehicle) gets three
 -- carcass items for its species (Fresh, Good, Spoiled) the first time the species is seen, so
 -- a fish stowed in a trunk shows in the game's STORAGE list under its own name. The items
--- are copies of the green iguana's three carcass items, made with VISE's item natives; the
--- fish-carry plugin (0.0.15) then ties them to the fish: loot table, award pool and the
--- carcass award's lists (see plugins/fish-carry, RESEARCH (carcass)). Only on demand, one
--- species a tick: every new item makes VISE copy the game's item display table, and making
--- all 150 at once hung the game.
+-- are copies of the green iguana's three carcass items, which the fish-carry plugin puts in
+-- the game's item table at launch, before a save is read; on this event it ties a species'
+-- items to its fish: loot table, award pool and the carcass award's lists (see
+-- plugins/fish-carry). One species a tick, the first time it is out or in storage.
 local CARCASS_LIKE = { 0x194E64E7, 0x81A7F37E, 0x4CF15671 }  -- the iguana leaf table's rows, in order
 local CARCASS_MARK = { 0x5EA51DE1, 0x5EA51DE2, 0x5EA51DE3 }
 local CARCASS_GRADE = { "Fresh", "Good", "Spoiled" }
-local carcass_done: { [string]: boolean } = {}
 local function carcass_items(model: string)
     carcass_done[model] = true
     local sp = Species.by_model[model]
@@ -1192,21 +1242,13 @@ local function carcass_items(model: string)
     local clean = true
     for q = 1, 3 do
         local item = bit32.bxor(tonumber(string.sub(sp.id, -8), 16) or 0, CARCASS_MARK[q])
-        local ok, made = pcall(vise.native.call, "VISE::_ITEM_INFO_ADD", "u64,u64->i32", item, CARCASS_LIKE[q])
         -- Named the way the game names its carcass items: "Adult Green Iguana (Pristine)".
+        -- The items themselves are in the game's item table from launch (plugin); the game's
+        -- lists read the words from its text table, where the plugin puts them.
         local label = string.gsub(sp.name, "(%a)([%w']*)", function(a: string, b: string) return string.upper(a) .. b end)
             .. " (" .. CARCASS_GRADE[q] .. ")"
-        local name = buffer.fromstring(label .. "\0")
-        local ok2, named = pcall(vise.native.call, "VISE::_ITEM_SET_NAME", "u64,buf->i32", item, name)
-        -- VISE answers that name on the plain text lookup only; the game's lists read the
-        -- text table itself, so the plugin puts the words there too.
         if not pcall(vise.events.emit, "reel_leonida.fish_carry.text", string.format("0x%08X %s", item, label)) then
             clean = false
-        end
-        if not (ok and made == 1 and ok2 and named == 1) then
-            clean = false
-            log(string.format("research: carcass item 0x%08X for %s: add %s %s, name %s %s", item, sp.name,
-                tostring(ok), tostring(made), tostring(ok2), tostring(named)))
         end
         table.insert(words, string.format("0x%08X", item))
     end
@@ -1214,11 +1256,14 @@ local function carcass_items(model: string)
     log(string.format("research: carcass items for %s, clean %s, sent %s", sp.name, tostring(clean), tostring(sent)))
 end
 local function loot_research()
-    for _, e in out do
-        local model = e.rec and e.rec.species
-        if type(model) == "string" and not carcass_done[model] then
-            carcass_items(model)
-            return
+    for _, list in { out, stored } do
+        for _, e in list do
+            local rec = e.rec or e
+            local model = rec and rec.species
+            if type(model) == "string" and not carcass_done[model] then
+                carcass_items(model)
+                return
+            end
         end
     end
 end
@@ -1336,6 +1381,7 @@ local function poll(dt: number)
     -- The kept fish in the hand is a carried ped too, and it is not a catch: KEEP on it
     -- (the button is also sprint) swapped the fish out from under the carry (2026-12-19).
     if fish and FishHand.is_ours(fish) then fish, model = nil, nil end
+    if fish and model and from_storage(fish, model) then fish, model = nil, nil end
     local x, y, z = World.player_pos(p)
     flow:poll(dt, {
         fish = fish, model = model, lure = if fish then Fishing.lure_model(p) else nil,
