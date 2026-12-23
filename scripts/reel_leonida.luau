@@ -1211,7 +1211,22 @@ local buyer_again = 0.0
 local function own_blip(point: any, said: boolean?): number?
     local icon = point.icon
     if not icon then return nil end
-    for _, key in icon.keys do
+    -- research: the name keys were not location keys (2026-12-23, every one answered 0), so
+    -- the game is asked which location goes with each name key and with the place's style
+    local tries: { number } = table.clone(icon.keys)
+    local asks: { number } = table.clone(icon.keys)
+    table.insert(asks, icon.style)
+    for _, ask in asks do
+        local ok, found = pcall(vise.native.call, "MISC::_FIND_BLIP_LOCATION", "u32->u32", ask)
+        local slot_ok, name = pcall(vise.native.call, "MISC::_GET_BLIP_NAME_FOR_LOCATION_SLOT", "u32,i32->u32", ask, 0)
+        if said then
+            log(string.format("buyer icon: %s ask %08X: location %s (%s), name of slot 0 %s (%s)", point.id, ask,
+                if type(found) == "number" then string.format("%08X", found) else tostring(found), tostring(ok),
+                if type(name) == "number" then string.format("%08X", name) else tostring(name), tostring(slot_ok)))
+        end
+        if ok and type(found) == "number" and found ~= 0 then table.insert(tries, found) end
+    end
+    for _, key in tries do
         local ok, blip = pcall(vise.native.call, "MAP::_GET_OR_CREATE_BLIP_FOR_LOCATION", "u32->i32", key)
         local there: any, bx: any, by: any = nil, nil, nil
         if ok and type(blip) == "number" and blip ~= 0 then
@@ -1220,7 +1235,7 @@ local function own_blip(point: any, said: boolean?): number?
             _, bx, by = pcall(vise.native.call, "MAP::GET_BLIP_COORDS", "i32->v3", blip)
         end
         -- research: what the game answers for each place key, until the icons are seen working
-        if said then
+        if said and type(blip) == "number" and blip ~= 0 then
             log(string.format("buyer icon: %s key %08X: call %s, icon %s, exists %s, at %s %s (buyer at %.0f %.0f)",
                 point.id, key, tostring(ok), tostring(blip), tostring(there), tostring(bx), tostring(by), point.x, point.y))
         end
