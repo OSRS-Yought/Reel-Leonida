@@ -2377,6 +2377,23 @@ void VISE_CALL on_carcass(void*, vise_str_view_t, vise_str_view_t payload)
                           static_cast<unsigned long long>(info - 8));
             g_game.log(false, line);
             g_game.log(false, std::string("fish-carry: research: record ") + hex);
+            // The record's two lists (the item's tags, by the look of them): read only, to
+            // see which of the animal's tags a fish item shares.
+            for (int which = 0; which < 2; ++which) {
+                uint64_t list = 0;
+                uint16_t count = 0;
+                std::memcpy(&list, rec + (which == 0 ? 0x38 : 0x48), 8);
+                std::memcpy(&count, rec + (which == 0 ? 0x40 : 0x50), 2);
+                uint8_t bytes[64]{};
+                const std::size_t want = count > 8 ? 64 : static_cast<std::size_t>(count) * 8;
+                if (list == 0 || count == 0 || !read_game(list, bytes, want))
+                    continue;
+                char lhex[64 * 2 + 1];
+                for (std::size_t i = 0; i < want; ++i)
+                    std::snprintf(lhex + i * 2, 3, "%02X", bytes[i]);
+                std::snprintf(line, sizeof line, "fish-carry: research: record list %d (%u entries, 8 bytes each shown): ", which, count);
+                g_game.log(false, std::string(line) + lhex);
+            }
         }
     }
     // ---- the award's row, the pools, and the template's pool row and award entry
