@@ -15,6 +15,8 @@ local World = require("reel_leonida/game/world")
 local Ui = require("reel_leonida/game/ui")
 local CoolerProp = require("reel_leonida/game/cooler_prop")
 local CoolerHome = require("reel_leonida/game/cooler_home")
+local NewStory = require("reel_leonida/game/new_story")
+local Guard = require("reel_leonida/game/guard")
 local FishHand = require("reel_leonida/game/fish_hand")
 local FishSway = require("reel_leonida/game/fish_sway")
 local CoolerStore = require("reel_leonida/game/cooler_store")
@@ -1375,6 +1377,18 @@ vise.on_tick(function(dt: number)
     Ui.tick()
     local state = store:poll()
     if state then take_state(state) end
+    -- A New Game from the pause menu: the open playthrough's cooler and records must not
+    -- follow into the new story (VISE 0.9.7, vise.gameui.save_reset).
+    if loaded and NewStory.tick(dt, (store :: any).gen) then
+        local holds = cooler:count() > 0 or cooler_at ~= nil or next(tally) ~= nil
+        local can = type((vise.gameui :: any).save_reset) == "function"
+        log(string.format("a new story was started with this one's data open (cooler %d, holds data %s, reset available %s, armed %s)",
+            cooler:count(), tostring(holds), tostring(can), tostring(NewStory.ARMED)))
+        if holds and can and NewStory.ARMED then
+            local gen, why = Guard.try("gameui.save_reset", (vise.gameui :: any).save_reset)
+            log("save data of the old story dropped: " .. tostring(gen) .. " " .. tostring(why or ""))
+        end
+    end
 
     FishTap.update(dt, rod_out or (flow ~= nil and flow.held ~= nil))
     plugin_tick()
