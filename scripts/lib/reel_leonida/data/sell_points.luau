@@ -21,6 +21,10 @@ export type Point = {
     -- The place's own map card: the text labels of its name and of its description (the
     -- mod puts the buyer card's words in them), and the sentence under the title.
     card: { names: { number }, desc: number, sentence: string }?,
+    -- The place's own map icon: the keys the game may keep it under (a place's key is the
+    -- text key of its name) and the icon's own style, which it goes back to. Without it the
+    -- place is not marked on the map when it would buy.
+    icon: { keys: { number }, style: number }?,
 }
 export type Staff = { x: number, y: number, z: number, staff_model: string }
 
@@ -29,12 +33,14 @@ local M = {}
 M.list = {
     { id = "chucks", kind = "bait_shop", name = "Chuck's Tackle & Shot",
         x = -2144.89, y = -5538.42, z = 5.02, buyer_mod = 0.7,
-        staff_model = "0X76B312E007E2F9A3" }, -- vise-validate: model-hash
+        staff_model = "0X76B312E007E2F9A3", -- vise-validate: model-hash
+        icon = { keys = { 0xBDCB784E }, style = 0x4D195BB9 } },   -- style: BLIP_STYLE_STORE_GUN, unseen
     { id = "rusty_anchor", kind = "restaurant", name = "The Rusty Anchor",
         x = -2258.32, y = -5268.49, z = 3.90, buyer_mod = 0.9,
         staff_model = "0X3294430CA07D09DF", -- vise-validate: model-hash
         card = { names = { 0x4D228969, 0x0072BE39, 0x2D9B0995, 0x5D131C7C, 0xD9741E98, 0x5EB74940 }, desc = 0xA5032528,
-            sentence = "The Rusty Anchor will buy <b>fish</b> at their bar." } },
+            sentence = "The Rusty Anchor will buy <b>fish</b> at their bar." },
+        icon = { keys = { 0x4D228969, 0x0072BE39, 0x2D9B0995, 0x5D131C7C, 0xD9741E98 }, style = 0x69A671F1 } },   -- BLIP_STYLE_ACTIVITY_RUSTY
     -- On Lake Leonida: freshwater is its home water. Two people work the bar (read in game
     -- on 2026-12-20); either one buys.
     { id = "anakala_sams", kind = "restaurant", name = "Anakala Sam's",
@@ -44,14 +50,17 @@ M.list = {
             staff_model = "0X8B7E5342261BC610" } }, -- vise-validate: model-hash
         home_water = "fresh",
         card = { names = { 0xBB32540E }, desc = 0xB3A14786,
-            sentence = "Anakala Sam's will buy <b>fish</b> at their bar." } },
+            sentence = "Anakala Sam's will buy <b>fish</b> at their bar." },
+        icon = { keys = { 0xBB32540E }, style = 0x39BF93AB } },   -- style: BLIP_STYLE_STORE_BAR, unseen
     -- Two bartenders, read in game on 2026-12-20. No map card yet (its text labels are unread).
     { id = "la_medusa", kind = "restaurant", name = "La Medusa",
         x = -3307.56, y = -6591.09, z = 3.03, buyer_mod = 0.9,
         staff_model = "0XB8765C7261FD163C", -- vise-validate: model-hash
         also = { { x = -3315.58, y = -6594.72, z = 3.09,
-            staff_model = "0X8C6841A3A768B1A7" } } }, -- vise-validate: model-hash
+            staff_model = "0X8C6841A3A768B1A7" } }, -- vise-validate: model-hash
+        icon = { keys = { 0xA3A6E7C7 }, style = 0x39BF93AB } },   -- style: BLIP_STYLE_STORE_BAR, unseen
     -- Same two bartender models as La Medusa (read in game on 2026-12-20): they are roles.
+    -- Its place key is not known, so it is not marked on the map.
     { id = "cheeky_mutineer", kind = "restaurant", name = "The Cheeky Mutineer",
         x = -2531.45, y = -5715.72, z = 3.07, buyer_mod = 0.9,
         staff_model = "0XB8765C7261FD163C", -- vise-validate: model-hash

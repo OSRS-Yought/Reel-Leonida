@@ -1196,13 +1196,11 @@ local card_shown: { [string]: string } = {}
 -- people who buy what you carry (a stolen car, a stash bag): the bar's own icon, the one
 -- its price card opens from, takes the look of the game's buyers with the fishing icon,
 -- and the best payer's is drawn larger. With nothing to sell every icon is the bar's own
--- again. A buyer whose own icon cannot be had (no known place key) gets a pin of the mod's
--- instead. FIRST TRY (2026-12-23), unseen in game.
+-- again. A buyer whose own icon cannot be had (no known place key) is not marked: a pin of
+-- the mod's would sit on top of the place's own. FIRST TRY (2026-12-23), unseen in game.
 local BUYER_STYLE, BUYER_SPRITE = 0x36E3B796, 0x59DE5C6C   -- BLIP_STYLE_FENCE_PAWN, BLIP_AMBIENT_ACTIVITY_FISHING
-local BAR_STYLE = 0x39BF93AB                                -- BLIP_STYLE_STORE_BAR: what a bar's icon goes back to
 local BEST_SCALE, OTHER_SCALE = 1.25, 1.0
-local buyer_blips: { [string]: number } = {}    -- pins of the mod's own
-local buyer_own: { [string]: number } = {}      -- the places' own icons, restyled
+local buyer_own: { [string]: { blip: number, style: number } } = {}   -- the places' own icons, restyled
 local buyer_key = ""
 local buyer_again = 0.0
 
@@ -1211,9 +1209,9 @@ local buyer_again = 0.0
 -- native read from the game ("u32->i32"; a key the game has no place for answers 0 and
 -- makes nothing). Nil when the game has none under these keys.
 local function own_blip(point: any): number?
-    local card = point.card
-    if not card then return nil end
-    for _, key in card.names do
+    local icon = point.icon
+    if not icon then return nil end
+    for _, key in icon.keys do
         local ok, blip = pcall(vise.native.call, "MAP::_GET_OR_CREATE_BLIP_FOR_LOCATION", "u32->i32", key)
         if ok and type(blip) == "number" and blip ~= 0
             and select(2, pcall(vise.native.call, "MAP::DOES_BLIP_EXIST", "i32->b", blip)) == true then
@@ -1228,13 +1226,12 @@ local function own_blip(point: any): number?
 end
 
 local function buyer_icons_off()
-    for _, blip in buyer_blips do Ui.blip_remove(blip) end
-    for id, blip in buyer_own do
-        local back = select(2, pcall(vise.native.call, "MAP::_BLIP_SET_STYLE", "i32,u32->b", blip, BAR_STYLE))
-        pcall(vise.native.call, "HUD::SET_BLIP_SCALE", "i32,f32->b", blip, 1.0)
-        log(string.format("buyer icon: %s is the bar's own again (%s)", id, tostring(back)))
+    for id, o in buyer_own do
+        local back = select(2, pcall(vise.native.call, "MAP::_BLIP_SET_STYLE", "i32,u32->b", o.blip, o.style))
+        pcall(vise.native.call, "HUD::SET_BLIP_SCALE", "i32,f32->b", o.blip, 1.0)
+        log(string.format("buyer icon: %s is the place's own again (%s)", id, tostring(back)))
     end
-    buyer_blips, buyer_own, buyer_key = {}, {}, ""
+    buyer_own, buyer_key = {}, ""
 end
 
 local function best_buyer_icon(catch: any, dt: number?)
@@ -1264,20 +1261,17 @@ local function best_buyer_icon(catch: any, dt: number?)
             local styled = select(2, pcall(vise.native.call, "MAP::_BLIP_SET_STYLE", "i32,u32->b", blip, BUYER_STYLE))
             pcall(vise.native.call, "MAP::SET_BLIP_SPRITE", "i32,u32,b->", blip, BUYER_SPRITE, true)
             pcall(vise.native.call, "HUD::SET_BLIP_SCALE", "i32,f32->b", blip, scale)
-            buyer_own[point.id] = blip
+            buyer_own[point.id] = { blip = blip, style = point.icon.style }
             own += 1
             if said then log(string.format("buyer icon: %s own icon %d restyled (%s)", point.id, blip, tostring(styled))) end
         else
-            local pin = Ui.blip(point.x, point.y, point.z, point.name, BUYER_STYLE, BUYER_SPRITE, scale)
-            if pin then
-                buyer_blips[point.id] = pin
-                pins += 1
-            end
+            pins += 1
+            if said then log(string.format("buyer icon: %s has no icon of its own to mark", point.id)) end
         end
     end
     if not said then return end
     if best then
-        log(string.format("buyer icons: %d own, %d pins, of %d buyers; best %s ($%d)", own, pins, #takers, best.id, best_total))
+        log(string.format("buyer icons: %d marked, %d not, of %d buyers; best %s ($%d)", own, pins, #takers, best.id, best_total))
     else
         log("buyer icons: off")
     end
