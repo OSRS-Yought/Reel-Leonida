@@ -1208,18 +1208,26 @@ local buyer_again = 0.0
 -- the text key of its name (read in a recording of the map, 2026-12-20). Shape of the
 -- native read from the game ("u32->i32"; a key the game has no place for answers 0 and
 -- makes nothing). Nil when the game has none under these keys.
-local function own_blip(point: any): number?
+local function own_blip(point: any, said: boolean?): number?
     local icon = point.icon
     if not icon then return nil end
     for _, key in icon.keys do
         local ok, blip = pcall(vise.native.call, "MAP::_GET_OR_CREATE_BLIP_FOR_LOCATION", "u32->i32", key)
-        if ok and type(blip) == "number" and blip ~= 0
-            and select(2, pcall(vise.native.call, "MAP::DOES_BLIP_EXIST", "i32->b", blip)) == true then
-            -- only the icon that stands at the buyer's place is the place's own
-            local _, bx, by = pcall(vise.native.call, "MAP::GET_BLIP_COORDS", "i32->v3", blip)
-            if type(bx) == "number" and type(by) == "number" and (bx - point.x) ^ 2 + (by - point.y) ^ 2 < 150 ^ 2 then
-                return blip
-            end
+        local there: any, bx: any, by: any = nil, nil, nil
+        if ok and type(blip) == "number" and blip ~= 0 then
+            there = select(2, pcall(vise.native.call, "MAP::DOES_BLIP_EXIST", "i32->b", blip))
+            local _
+            _, bx, by = pcall(vise.native.call, "MAP::GET_BLIP_COORDS", "i32->v3", blip)
+        end
+        -- research: what the game answers for each place key, until the icons are seen working
+        if said then
+            log(string.format("buyer icon: %s key %08X: call %s, icon %s, exists %s, at %s %s (buyer at %.0f %.0f)",
+                point.id, key, tostring(ok), tostring(blip), tostring(there), tostring(bx), tostring(by), point.x, point.y))
+        end
+        -- only the icon that stands at the buyer's place is the place's own
+        if there == true and type(bx) == "number" and type(by) == "number"
+            and (bx - point.x) ^ 2 + (by - point.y) ^ 2 < 150 ^ 2 then
+            return blip
         end
     end
     return nil
@@ -1256,7 +1264,7 @@ local function best_buyer_icon(catch: any, dt: number?)
     local own, pins = 0, 0
     for _, point in takers do
         local scale = if point == best then BEST_SCALE else OTHER_SCALE
-        local blip = own_blip(point)
+        local blip = own_blip(point, said)
         if blip then
             local styled = select(2, pcall(vise.native.call, "MAP::_BLIP_SET_STYLE", "i32,u32->b", blip, BUYER_STYLE))
             pcall(vise.native.call, "MAP::SET_BLIP_SPRITE", "i32,u32,b->", blip, BUYER_SPRITE, true)
