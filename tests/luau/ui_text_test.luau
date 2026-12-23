@@ -42,6 +42,12 @@ rows = CoolerList.rows(Cooler.new(12, { fish(257) }), market, day)
 check(#rows == 2 and rows[1].text == "PICK UP COOLER" and rows[2].kind == "fish" and rows[2].index == 1 and rows[2].text == "Permit · 16 lb 1 oz · $233",
     "a fish row shows the going rate, whatever one buyer's demand is: " .. rows[2].text)
 check(rows[2].enabled ~= false, "a fish row can be picked: the fish goes to the hand")
+do
+    local old = fish(257)
+    old.spoil = 1.2
+    local r = CoolerList.rows(Cooler.new(12, { old }), market, day)
+    check(r[2].text == "Permit (Good) · 16 lb 1 oz · $233", "a fish past Fresh says its grade: " .. r[2].text)
+end
 
 -- nine fish to a page, then MORE FISH
 local even = Market.new({ last_day = day, sold = {} }, { "anchor" })

@@ -10,6 +10,7 @@
 local Fish = require("reel_leonida/inventory/fish")
 local Species = require("reel_leonida/data/species")
 local Price = require("reel_leonida/economy/price")
+local Freshness = require("reel_leonida/inventory/freshness")
 
 local M = {}
 
@@ -22,7 +23,9 @@ export type Row = {
 
 local function name_of(f: any): string
     local s = Species.by_model[f.species]
-    return if s then s.name else "Fish"
+    local name = if s then s.name else "Fish"
+    -- a fish past Fresh says so, the way the game marks a carcass: "Permit (Good)"
+    return if Freshness.grade(f) > 1 then name .. " (" .. Freshness.name(f) .. ")" else name
 end
 
 M.PAGE = 9   -- fish per page; the game's list takes 12 rows
