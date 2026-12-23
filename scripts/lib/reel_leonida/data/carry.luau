@@ -71,6 +71,37 @@ local BIG_EEL = { -0.09, 0.0, -0.02, -20, 40, 0 }
 local COBIA_LEN, COBIA_Y, COBIA_Z, COBIA_TILT = 1.2, 0.04, 0.13, 15
 local HEAD_HAND, HAND_AT = 0.8, 0.21
 
+-- Big fish measured on the two-arm carry one by one (in game, 2026-12-21): the cobia's
+-- numbers put a deep or long fish through the chest or left a hand in the air. Rows are
+-- { length the pose was fitted at, pose }, in order of length; a fish between two rows gets
+-- the pose between them, one outside them the nearest row's. The stingray lies flat on both
+-- palms at any size.
+local FRONT: { [string]: { { any } } } = {
+    ["0x5BA85D8A8C5DF8FF"] = { { 1.25, { 0.233, 0.382, 0.184, -80, 15, -52 } }, { 1.44, { 0.212, 0.462, 0.199, -79, 17, -53 } } }, -- Atlantic goliath grouper, upright; vise-validate: model-hash
+    ["0x60484B4C8192A3B9"] = { { 1.39, { 0.214, -0.023, 0.434, 29, 54, 25 } }, { 1.51, { 0.242, 0.082, 0.438, 27, 54, 24 } } }, -- Atlantic bluefin tuna, on its side; vise-validate: model-hash
+    ["0x04018E13211264C8"] = { { 1.71, { 0.365, 0.563, -0.137, -84, 14, -56 } } }, -- Atlantic sailfish; vise-validate: model-hash
+    ["0xA81503572F836490"] = { { 1.59, { 0.168, 0.383, 0.122, -85, 13, -57 } }, { 1.68, { 0.170, 0.483, 0.094, -85, 11, -56 } } }, -- North Atlantic swordfish; vise-validate: model-hash
+    ["0x4014084A72F4F532"] = { { 1.54, { 0.536, 0.434, -0.184, -84, -11, -60 } }, { 1.73, { 0.680, 0.551, -0.253, -86, -14, -61 } } }, -- Nurse shark; vise-validate: model-hash
+}
+local FRONT_ANY: { [string]: { { any } } } = {
+    ["0x16D9C21E0562FBFB"] = { { 0.60, { 0.157, 0.006, 0.091, -36, 25, 4 } } }, -- Atlantic stingray, a flat tray; vise-validate: model-hash
+}
+
+local function front_pose(rows: { { any } }, length: number): { number }
+    local low, high = rows[1], rows[#rows]
+    for i = 1, #rows - 1 do
+        if length >= rows[i][1] and length <= rows[i + 1][1] then low, high = rows[i], rows[i + 1] end
+    end
+    if length <= rows[1][1] then high = low elseif length >= rows[#rows][1] then low = high end
+    local k = if high[1] > low[1] then (length - low[1]) / (high[1] - low[1]) else 0
+    local pose = table.create(6)
+    for j = 1, 6 do
+        local v = low[2][j] + (high[2][j] - low[2][j]) * k
+        pose[j] = if j <= 3 then math.round(v * 1000) / 1000 else math.round(v)
+    end
+    return pose
+end
+
 -- One-hand holds whose values are for the left hand: slot 0 is the right hand and gets
 -- the mirror image. The rat's right hand sits 2 cm further out than a plain mirror.
 local ONE_HAND: { [number]: boolean } = { [0x7118F0A1] = true, [0x4BABDBCD] = true }
@@ -98,6 +129,9 @@ function M.pick(model: string, length: number, nose: number): Pick
         else
             config, kind = M.ARMADILLO, "hang"
         end
+    elseif FRONT_ANY[model] or (big and FRONT[model]) then
+        config, kind = M.TURTLE, "front"
+        pose = front_pose(FRONT_ANY[model] or FRONT[model], length)
     elseif big then
         local k = length / COBIA_LEN
         config, kind = M.TURTLE, "front"

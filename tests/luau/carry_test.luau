@@ -43,3 +43,20 @@ check(Carry.pick("0x7EFE132328B8A025", 0.18, 0.07).config == Carry.FROG, "a smal
 p = Carry.pick(GROUPER, 0.6, 0.25)
 msgs = Carry.pose_messages(p.action, { 0.01, 0.02, 0.03, 0, 0, 0 })
 check(msgs[1] == msgs[2]:gsub(" 1 ", " 0 ", 1), "a fitted pose is sent the same to every slot")
+
+-- big fish fitted one by one on the two-arm carry
+do
+    local NURSE, RAY, GOLIATH = "0x4014084A72F4F532", "0x16D9C21E0562FBFB", "0x5BA85D8A8C5DF8FF" -- vise-validate: model-hash
+    local n = Carry.pick(NURSE, 1.54, 0.6)
+    check(n.config == Carry.TURTLE and n.kind == "front" and n.pose[1] == 0.536 and n.pose[4] == -84, "a nurse shark at a fitted length gets that fit")
+    n = Carry.pick(NURSE, 1.635, 0.6)
+    check(math.abs(n.pose[1] - 0.608) < 0.001 and n.pose[4] == -85, "between two fits: the pose between them")
+    n = Carry.pick(NURSE, 2.4, 0.6)
+    check(n.pose[1] == 0.680 and n.pose[6] == -61, "longer than every fit: the longest one's")
+    n = Carry.pick(GOLIATH, 0.9, 0.3)
+    check(n.pose[2] == 0.382, "shorter than every fit: the shortest one's")
+    n = Carry.pick(NURSE, 0.7, 0.3)
+    check(n.config == Carry.IGUANA, "a small nurse shark hangs from the hand like any small fish")
+    n = Carry.pick(RAY, 0.45, 0.2)
+    check(n.config == Carry.TURTLE and n.pose[1] == 0.157, "a stingray lies on both palms at any size")
+end
