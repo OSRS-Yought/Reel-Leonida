@@ -144,7 +144,9 @@ end
 -- restart or a load the game brings the stored item back by itself, and makes the fish again
 -- when it is taken out. Their records wait here until then (oldest first).
 local stored: { any } = {}
-local STORED_MOST = 48
+-- The save holds 4096 bytes and a fish takes about 90: twelve waiting records at most, the
+-- oldest dropped first. A record whose vehicle is gone for good waits until then.
+local STORED_MOST = 12
 local carcass_done: { [string]: boolean } = {}
 
 -- The fish lying in vehicles, for the save: `where` names the vehicle, the fish object and
