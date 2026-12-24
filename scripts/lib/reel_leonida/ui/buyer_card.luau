@@ -30,7 +30,8 @@ local DOLLAR, DOLLAR_GREY = "~BLIP_STYLE_TOOLTIP_CASH_DOLLAR~", "~BLIP_STYLE_TOO
 local DIVIDER_A, DIVIDER_B = [[<font size="10" color="#999999"><u>]], [[</u></font><br>]]
 
 export type Water = { level: string, amount: number }
-export type Input = { name: string, sentence: string, salt: Water, fresh: Water }
+-- `spoiled`: the player has fish with them and this buyer turns some down for being spoiled.
+export type Input = { name: string, sentence: string, salt: Water, fresh: Water, spoiled: boolean? }
 
 -- 1234567 -> "$1,234,567"
 function M.money(n: number): string
@@ -87,7 +88,7 @@ function M.sentence(text: string): string
 end
 
 local function title(input: Input, any: boolean): string
-    local head = if any then DOLLAR .. " " .. M.sentence("Fish to sell") else DOLLAR_GREY .. " " .. M.sentence("No fish to sell")
+    local head = if any then DOLLAR .. " " .. M.sentence("Fish to sell") else DOLLAR_GREY .. " " .. M.sentence(if input.spoiled then "Won't buy spoiled fish" else "No fish to sell")
     return [[<textformat leading="14">]] .. string.upper(input.name) .. [[<br><font face="robin_pro_regular" size="46">]]
         .. head .. "<br>" .. M.sentence(input.sentence) .. "</font></textformat>"
 end

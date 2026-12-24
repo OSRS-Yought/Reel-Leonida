@@ -27,6 +27,10 @@ t, d = Card.build(ANCHOR)
 check(string.find(t, "CASH_DOLLAR_UNAVAILABLE~ N~case_lower~O FISH TO SELL", 1, true) ~= nil, "grey dollar and No fish to sell")
 check(string.find(d, "CATCH TOTAL", 1, true) == nil and string.find(d, "$", 1, true) == nil, "no amounts and no total row")
 check(string.find(d, "SALTWATER&#9;HIGHEST<br>", 1, true) ~= nil, "the level word alone, at its own stop")
+ANCHOR.spoiled = true
+t, d = Card.build(ANCHOR)
+check(string.find(t, "CASH_DOLLAR_UNAVAILABLE~ W~case_lower~ON'T BUY SPOILED FISH", 1, true) ~= nil, "fish the buyer turns down as spoiled get their own line: " .. t)
+ANCHOR.spoiled = nil
 
 -- the biggest card still fits
 local BIG = { name = "Future Leonida Art Museum Bar", sentence = "The Future Leonida Art Museum Bar will buy <b>fish</b> at their bar.",

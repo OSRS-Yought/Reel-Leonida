@@ -1442,8 +1442,12 @@ local function card_tick(dt: number)
     for _, point in SellPoints.list do
         local card = point.card
         if not card then continue end
+        local spoiled = false
+        for _, f in fish do
+            if not Sell.takes(point, f) then spoiled = true end
+        end
         local title, desc = BuyerCard.build({
-            name = point.name, sentence = card.sentence,
+            name = point.name, sentence = card.sentence, spoiled = spoiled,
             salt = { level = market:demand(point.id, "salt", day), amount = Sell.quote(catch, market, point, day, "salt").total },
             fresh = { level = market:demand(point.id, "fresh", day), amount = Sell.quote(catch, market, point, day, "fresh").total },
         })
