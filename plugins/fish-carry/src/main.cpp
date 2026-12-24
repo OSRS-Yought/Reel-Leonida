@@ -984,7 +984,7 @@ void launch_items(const char* from) noexcept
 // sorted by the u32 at +0, answering the u32 at +8, and -1 for an item with no row). With -1
 // no body is made, the trunk list opens empty and the game drops the stored item (seen
 // 2026-12-23: two fish were 2/2 after a restart and gone once the list was opened). A fish
-// row holds 0 there, which the game's script reads as the model's first outfit.
+// row holds the outfit the iguana's row names.
 std::atomic<int> g_launch_outfits{0}; // 0 not made, 1 in the table, 2 given up, 3 being made
 char g_outfit_said[200] = "";
 void launch_outfits() noexcept
@@ -1044,7 +1044,9 @@ void launch_outfits() noexcept
             const uint32_t item = static_cast<uint32_t>(fishcarry::kFishModels[f]) ^ kGradeMark[q];
             if (find(item))
                 continue;
-            const uint32_t row[3] = {item, like ? like_row[1] : 0, 0};
+            // as the iguana's row reads (seen 2026-12-23): the key twice, then the outfit's name
+            // hash; a fish takes the same outfit name, "outfit_00"
+            const uint32_t row[3] = {item, item, like ? like_row[2] : 0x31979DC0u};
             std::size_t at = made_n;
             while (at > 0) {
                 uint32_t k = 0;
