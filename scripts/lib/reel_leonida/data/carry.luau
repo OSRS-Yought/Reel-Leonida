@@ -81,6 +81,7 @@ local FRONT: { [string]: { { any } } } = {
     ["0x60484B4C8192A3B9"] = { { 1.39, { 0.214, -0.023, 0.434, 29, 54, 25 } }, { 1.51, { 0.242, 0.082, 0.438, 27, 54, 24 } } }, -- Atlantic bluefin tuna, on its side; vise-validate: model-hash
     ["0x04018E13211264C8"] = { { 1.71, { 0.365, 0.563, -0.137, -84, 14, -56 } } }, -- Atlantic sailfish; vise-validate: model-hash
     ["0xA81503572F836490"] = { { 1.59, { 0.168, 0.383, 0.122, -85, 13, -57 } }, { 1.68, { 0.170, 0.483, 0.094, -85, 11, -56 } } }, -- North Atlantic swordfish; vise-validate: model-hash
+    ["0x3C01CDE11F3550CE"] = { { 1.63, { 0.494, 0.353, -0.017, -84, -2, -61 } }, { 1.71, { 0.596, 0.529, -0.094, -81, -8, -62 } } }, -- Blacktip shark, upright (sweep 6); vise-validate: model-hash
     ["0x4014084A72F4F532"] = { { 1.54, { 0.536, 0.434, -0.184, -84, -11, -60 } }, { 1.73, { 0.680, 0.551, -0.253, -86, -14, -61 } } }, -- Nurse shark; vise-validate: model-hash
 }
 local FRONT_ANY: { [string]: { { any } } } = {
