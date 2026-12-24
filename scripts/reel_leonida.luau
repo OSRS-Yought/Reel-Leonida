@@ -1331,6 +1331,7 @@ end
 -- _research-logs/trace-<n>.txt. Press, then stow the animal in the trunk: comparing a fish
 -- with an iguana shows which call makes a carcass item for one and not the other.
 local trace_left: number? = nil
+local TRACE_ON = false
 local trace_n = 0
 local function stow_research(dt: number)
     if trace_left then
@@ -1345,6 +1346,13 @@ local function stow_research(dt: number)
         return
     end
     if select(2, pcall(vise.input.just_pressed, "NUMPAD3")) ~= true then return end
+    -- OFF: on VISE 0.9.8 the game faulted half a second into a recording (2026-12-23, 205
+    -- calls written, a write to address 0 at image+0x29E0880). Not started until the
+    -- plugin's recorder has been made to run on 0.9.8.
+    if not TRACE_ON then
+        log("research: the Num 3 recording is switched off (it faulted the game on VISE 0.9.8)")
+        return
+    end
     trace_n += 1
     trace_left = 8.0   -- the plugin keeps the order of the last 4096 calls: about ten seconds
     local ok = pcall(vise.events.emit, "reel_leonida.fish_carry.trace", "start")
