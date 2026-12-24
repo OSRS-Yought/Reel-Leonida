@@ -331,15 +331,15 @@ local function hand_tick(dt: number)
     if ped and select(2, pcall(vise.input.just_pressed, "NUMPAD5")) == true then
         log("test key: dead iguana asked for, " .. tostring(FishHand.research_carcass(ped, "0xF5AFAB9D3DC3D199"))) -- vise-validate: model-hash
     end
-    local stored = CoolerStore.tick(dt)
+    local store_said = CoolerStore.tick(dt)
     local se = storing_entry
-    if stored == "stored" and se then
+    if store_said == "stored" and se then
         se.h:release()   -- the store has removed the fish itself
         if not store_fish(se, "stored by hand") then forget(se) end
-    elseif stored == "failed" then
+    elseif store_said == "failed" then
         storing_entry = nil
         log("storing: could not get to the cooler, or the fish or the cooler went away")
-    elseif stored == "done" then
+    elseif store_said == "done" then
         storing_entry = nil
     end
     local took = CoolerTake.tick(dt)
@@ -1208,6 +1208,8 @@ local buyer_again = 0.0
 -- the text key of its name (read in a recording of the map, 2026-12-20). Shape of the
 -- native read from the game ("u32->i32"; a key the game has no place for answers 0 and
 -- makes nothing). Nil when the game has none under these keys.
+-- research switch: the location asks below have not run in the game yet
+local ICON_ASKS = false
 local function own_blip(point: any, said: boolean?): number?
     local icon = point.icon
     if not icon then return nil end
@@ -1216,6 +1218,7 @@ local function own_blip(point: any, said: boolean?): number?
     local tries: { number } = table.clone(icon.keys)
     local asks: { number } = table.clone(icon.keys)
     table.insert(asks, icon.style)
+    if not ICON_ASKS then asks = {} end
     for _, ask in asks do
         local ok, found = pcall(vise.native.call, "MISC::_FIND_BLIP_LOCATION", "u32->u32", ask)
         local slot_ok, name = pcall(vise.native.call, "MISC::_GET_BLIP_NAME_FOR_LOCATION_SLOT", "u32,i32->u32", ask, 0)
