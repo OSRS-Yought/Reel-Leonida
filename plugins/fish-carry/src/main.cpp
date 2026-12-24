@@ -221,6 +221,7 @@ bool on_lookup(void* manager, uint32_t* out_config, uint64_t model, uint32_t kin
 
 void item_set_tick() noexcept;
 void trace_live_tick() noexcept;
+void restore_watch_tick(double dt) noexcept;
 void text_tick(double dt) noexcept;
 void crash_watch_tick(double dt) noexcept;
 void launch_items_tick() noexcept;
@@ -230,6 +231,7 @@ void VISE_CALL on_tick(void*, double dt_seconds)
 {
     g_carry.tick(dt_seconds);
     item_set_tick();
+    restore_watch_tick(dt_seconds);
     trace_live_tick();
     text_tick(dt_seconds);
     loot_tick(dt_seconds);
@@ -1758,6 +1760,77 @@ void VISE_CALL on_session(void*, vise_str_view_t, vise_str_view_t)
     g_game.emit("reel_leonida.fish_carry.session_is", json);
 }
 
+// RESEARCH (restore watch). When a vehicle with stored animals comes back after a restart, the
+// game makes each body again: it asks for the item's outfit, asks for the outfit of the model,
+// makes the ped, and deletes it when the vehicle has gone meanwhile. For a stored fish no
+// body comes back (2026-12-23). From the first tick of a launch this records only those few
+// natives (an allow list: every other call is turned away before the tracer's costly part),
+// for five minutes or until a Num 3 recording takes over, into
+// _research-logs/trace-restore.jsonl.
+int g_restore_watch = 0; // 0 not begun, 1 running, 2 over
+double g_restore_left = 300.0;
+void restore_watch_tick(double dt) noexcept
+{
+#ifdef _WIN32
+    if (g_restore_watch == 2)
+        return;
+    if (g_restore_watch == 0) {
+        g_restore_watch = 2;
+        if (!trace_ready())
+            return;
+        static const uint64_t take[] = {
+        0x2D409706ACA59955ull, 0xC4A66B60B1AB2291ull, 0xFE3B247C095DE5E5ull, 0x01905CE10F8F2159ull,
+        0xB50C7619AE6B8700ull, 0xC3A8018F37C83A00ull, 0x84FAC91ED5FE7B56ull, 0x28E82D6395957260ull,
+        0x96E960A6566F49B5ull, 0x99AD1AF85893C271ull, 0x7CB2C44217AD78A0ull, 0x28C06A9D385C0DAEull,
+        0xA490361132B4E30Aull, 0xE8D8030504D180D3ull, 0x445E49C55E96BD9Eull, 0x191BF9A5317725A0ull,
+        0xAFA09F8BEEEE7FB7ull, 0x9FB536C1F4096ED3ull, 0x279EBA5C6B88DD2Full, 0xF58B6C49DED21EFBull,
+        0xC876053467457493ull, 0x0E21C2761D0FB0EBull, 0xEC3033DE5262205Eull, 0x8213FCAC2369AA2Bull,
+        0x10C356DB91BC37FEull, 0x6D33F1CC8C1FB6A6ull, 0xFCB8DFE9665755DBull, 0x702229C7017811F7ull,
+        0x3E3C457F9E0D201Bull, 0x01668BE528FB3042ull, 0xB31A695CA55825E5ull, 0x8D7FC24751107432ull,
+        0x73D9CF64D8561193ull, 0x24B7F84B4D189D25ull, 0x015459341C6A1F83ull, 0xE046A2B252AF148Full,
+        0xE9714D059B583460ull, 0xE5F19E66941F1B31ull, 0xD91AA37E72B91618ull, 0x115D54F1C14FDA93ull,
+        0xF3C87E2F9F2FF6B1ull, 0x3917CCB414B4228Dull, 0xAAB1DA038E5C18C0ull, 0xF5232E6708E87849ull,
+        0x0D705C30D6E46F42ull, 0xAC4EF8F92E5C040Cull, 0x9E4F889A82485E21ull, 0xF2713A2FA9ED06ECull,
+        0xA70D7ED4A603BE28ull, 0x18BF4B8DCC2DA693ull, 0xD6F4C201E1AFE58Eull, 0xC564DBE7301F124Cull,
+        0xBCDD1890C94DD6E5ull, 0x93CA7214A2F6FBF2ull, 0xF035151831499B64ull, 0x12E2F421D207632Dull,
+        0x047A20AA90AD25A6ull, 0x5DEA1F1A979DE4FBull, 0xF33E27C8D1F03DC0ull, 0x07B8F9CD43E93C89ull,
+        0xE06C2F161AC98A65ull, 0x0EDEAC7A7A8ED961ull, 0xC3A8018F37C83A00ull, 0x84FAC91ED5FE7B56ull,
+        0x066C9A3A33F10EBFull,
+        };
+        g_trace.set_enabled(g_trace.ctx, 0);
+        g_trace.clear_filters(g_trace.ctx);
+        for (const uint64_t h : take)
+            g_trace.add_allow(g_trace.ctx, h);
+        g_trace.set_flags(g_trace.ctx, 0, 1, 0, 0);
+        g_trace.clear_records(g_trace.ctx);
+        trace_live_stop();
+        if (!g_trace_live_buf)
+            g_trace_live_buf = static_cast<TraceEvent*>(::VirtualAlloc(
+                nullptr, sizeof(TraceEvent) * kTraceLiveRows, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        g_trace_live_seq = 0;
+        g_trace_live_rows = 0;
+        g_trace_live = std::fopen((research_dir() + "\\trace-restore.jsonl").c_str(), "wb");
+        g_trace.set_enabled(g_trace.ctx, 1);
+        g_restore_watch = 1;
+        g_game.log(false, "fish-carry: research: restore watch on (outfit, make and delete ped natives, 5 minutes)");
+        return;
+    }
+    g_restore_left -= dt;
+    if (g_restore_left > 0)
+        return;
+    g_restore_watch = 2;
+    g_trace.set_enabled(g_trace.ctx, 0);
+    g_trace.clear_filters(g_trace.ctx);
+    char line[160];
+    std::snprintf(line, sizeof line, "fish-carry: research: restore watch over, %llu calls in trace-restore.jsonl",
+                  static_cast<unsigned long long>(g_trace_live_rows));
+    trace_live_stop();
+    g_game.log(false, line);
+#else
+    (void)dt;
+#endif
+}
+
 void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
 {
 #ifdef _WIN32
@@ -1772,6 +1845,7 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
         return;
     char line[256];
     if (text == "start") {
+        g_restore_watch = 2; // a recording takes the tracer over from the restore watch
         // Natives the game calls every frame (60+ times in a 25 s recording on 2026-12-21,
         // none of them inventory, item or HUD calls) are left out, so that the 4096 calls the
         // tracer keeps in order reach back seconds, not one.
