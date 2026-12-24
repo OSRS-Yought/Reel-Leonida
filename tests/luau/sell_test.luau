@@ -81,3 +81,48 @@ one, why = Sell.commit_one(cooler, market, EVEN, day, function(a) return a end, 
 check(one == nil and why == "empty" and cooler:count() == 2, "a slot with no fish sells nothing")
 one, why = Sell.commit_one(cooler, market, EVEN, day, function() return nil end, 1)
 check(one == nil and why == "wallet" and cooler:count() == 2, "a refused payment keeps the fish")
+
+-- a payment that only partly goes through (the wallet at its limit and BuckMe with little
+-- room): with a way to give money back, pay answers what it paid, the dearest fish that
+-- fit are sold, the rest stay, and the difference is given back
+cooler, market = setup({ fish(P, 257), fish(BASS, 48), fish(P, 257) })
+q = Sell.quote(cooler, market, EVEN, day)
+local bass_price = q.lines[2].price
+local back = {}
+local got, err, gone = Sell.commit(cooler, market, EVEN, day, function(_a) return 300 end, nil,
+    function(d) table.insert(back, d); return true end)
+check(bass_price > 0 and bass_price <= 67, "the bass is cheap enough to fit beside one permit")
+check(got == 233 + bass_price and err == nil and cooler:count() == 1, "300 paid of 466 and more: a permit and the bass sold, one permit stays")
+check(#back == 1 and back[1] == 300 - 233 - bass_price, "the money over the sold fish's price is given back")
+check(type(gone) == "table" and #gone == 2 and gone[1].species == P and gone[2].species == BASS, "commit tells which fish went, in cooler order")
+check(cooler:list()[1].species == P, "the fish that stays is the other permit")
+check(market:state().sold["anchor/salt"] == 1 and market:state().sold["anchor/fresh"] == 1, "only the sold fish count against the buyer")
+
+-- paid in full: everything goes, nothing is given back
+cooler, market = setup({ fish(P, 257), fish(P, 257) })
+back = {}
+got, err, gone = Sell.commit(cooler, market, EVEN, day, function(a) return a end, nil, function(d) table.insert(back, d); return true end)
+check(got == 466 and #gone == 2 and cooler:count() == 0 and #back == 0, "paid in full: all sold, nothing given back")
+
+-- paid less than the cheapest fish: nothing sold, all of it given back
+cooler, market = setup({ fish(P, 257), fish(P, 257) })
+back = {}
+got, err = Sell.commit(cooler, market, EVEN, day, function(_a) return 100 end, nil, function(d) table.insert(back, d); return true end)
+check(got == nil and err == "full" and cooler:count() == 2 and #back == 1 and back[1] == 100, "too little room for one fish: none sold, the money goes back")
+
+-- nothing could be paid at all
+cooler, market = setup({ fish(P, 257) })
+back = {}
+got, err = Sell.commit(cooler, market, EVEN, day, function(_a) return 0 end, nil, function(d) table.insert(back, d); return true end)
+check(got == nil and err == "full" and cooler:count() == 1 and #back == 0, "no room at all: none sold, nothing to give back")
+
+-- an answer over the total is taken as the total (never more fish than there are)
+cooler, market = setup({ fish(P, 257) })
+got = Sell.commit(cooler, market, EVEN, day, function(_a) return 9999 end, nil, function() return true end)
+check(got == 233 and cooler:count() == 0, "an answer above the total counts as paid in full")
+
+-- one fish, part paid: it stays and the part goes back
+cooler, market = setup({ fish(P, 257) })
+back = {}
+one, why = Sell.commit_one(cooler, market, EVEN, day, function(_a) return 200 end, 1, function(d) table.insert(back, d); return true end)
+check(one == nil and why == "full" and cooler:count() == 1 and back[1] == 200, "one fish part paid: it stays, the part goes back")

@@ -50,27 +50,57 @@ function M.quote(cooler: any, market: any, buyer: Buyer, day: number, only: Wate
 end
 
 -- Sells what quote() would list. `pay(total)` must return a number when the money was
--- paid and nil when it was not. Returns the amount paid, or nil and "empty" or "wallet".
+-- handed over and nil when it was not; nothing is sold on nil or when pay fails outright.
+--
+-- With `refund` given, pay's number is the AMOUNT it paid, which may be less than asked (the
+-- wallet at its limit and little room in BuckMe). Then the dearest fish that fit the amount
+-- are sold, the others stay in the cooler, and what was paid over their price goes back
+-- through refund(amount). "full" when not even one fish fits.
+-- Returns what the sold fish were worth and nil, or nil and why; third, the fish sold.
 function M.commit(cooler: any, market: any, buyer: Buyer, day: number,
-    pay: (amount: number) -> number?, only: Water?): (number?, string?)
+    pay: (amount: number) -> number?, only: Water?, refund: ((amount: number) -> any)?): (number?, string?, { any }?)
     local q = M.quote(cooler, market, buyer, day, only)
-    if #q.lines == 0 then return nil, "empty" end
+    if #q.lines == 0 then return nil, "empty", nil end
     local ok, answer = pcall(pay, q.total)
-    if not ok or answer == nil then return nil, "wallet" end
-    -- highest slot first, so the slots still to go keep their numbers
-    for i = #q.lines, 1, -1 do
-        cooler:remove(q.lines[i].index)
+    if not ok or type(answer) ~= "number" or answer ~= answer then return nil, "wallet", nil end
+    local sell: { Line } = q.lines
+    local worth = q.total
+    if refund then
+        local paid = math.clamp(math.floor(answer), 0, q.total)
+        if paid < q.total then
+            local by_price = table.clone(q.lines)
+            table.sort(by_price, function(a: Line, b: Line)
+                if a.price ~= b.price then return a.price > b.price end
+                return a.index < b.index
+            end)
+            sell, worth = {}, 0
+            for _, line in by_price do
+                if worth + line.price <= paid then
+                    table.insert(sell, line)
+                    worth += line.price
+                end
+            end
+            if paid > worth then pcall(refund, paid - worth) end
+            if #sell == 0 then return nil, "full", nil end
+            table.sort(sell, function(a: Line, b: Line) return a.index < b.index end)
+        end
     end
-    for _, line in q.lines do
+    -- highest slot first, so the slots still to go keep their numbers
+    local gone = {}
+    for i = #sell, 1, -1 do
+        cooler:remove(sell[i].index)
+    end
+    for _, line in sell do
+        table.insert(gone, line.fish)
         market:sold_to(buyer.id, M.water_of(line.fish.species))
     end
-    return q.total, nil
+    return worth, nil, gone
 end
 
--- Sells the one fish at cooler slot `index`, at what it fetches as the next fish sold.
--- Returns the amount paid and the fish, or nil and "empty", "spoiled" or "wallet".
+-- Sells the one fish in slot `index`. With `refund`, a part payment keeps the fish and gives
+-- the part back ("full").
 function M.commit_one(cooler: any, market: any, buyer: Buyer, day: number,
-    pay: (amount: number) -> number?, index: number): (number?, any)
+    pay: (amount: number) -> number?, index: number, refund: ((amount: number) -> any)?): (number?, any)
     local fish = cooler:list()[index]
     if not fish then return nil, "empty" end
     if not M.takes(buyer, fish) then return nil, "spoiled" end
@@ -78,7 +108,11 @@ function M.commit_one(cooler: any, market: any, buyer: Buyer, day: number,
     local price = Price.quote(fish, Species.by_model[fish.species], buyer.buyer_mod,
         market:multiplier(buyer.id, water, day))
     local ok, answer = pcall(pay, price)
-    if not ok or answer == nil then return nil, "wallet" end
+    if not ok or type(answer) ~= "number" or answer ~= answer then return nil, "wallet" end
+    if refund and answer < price then
+        if answer >= 1 then pcall(refund, math.floor(answer)) end
+        return nil, "full"
+    end
     cooler:remove(index)
     market:sold_to(buyer.id, water)
     return price, fish

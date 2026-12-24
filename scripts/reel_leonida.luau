@@ -1081,16 +1081,15 @@ end
 
 -- Sells everything the quote lists (one water with `only`). True when money changed hands.
 local function sell_all(point: any, only: string?, why: string): boolean
-    local q = Sell.quote(cooler, market, point, day, only :: any)
-    local sold = {}
-    for _, line in q.lines do table.insert(sold, line.fish) end
-    local paid, err = Sell.commit(cooler, market, point, day, World.pay, only :: any)
+    local asked = #Sell.quote(cooler, market, point, day, only :: any).lines
+    local paid, err, gone = Sell.commit(cooler, market, point, day, World.pay_capped, only :: any, World.take_back)
+    local sold = gone or {}
     if not paid then
         if err ~= "empty" then log("no sale at " .. point.id .. ": " .. tostring(err)) end
         return false
     end
     count_sold(sold)
-    log(string.format("sold n=%d total=%d at=%s (%s)", #sold, paid, point.id, why))
+    log(string.format("sold n=%d of %d total=%d at=%s (%s)", #sold, asked, paid, point.id, why))
     save()
     return true
 end
@@ -1103,7 +1102,7 @@ local function on_sell_pick(row: number)
     if r.kind == "all" then
         sell_all(point, nil, "sell all")
     elseif r.kind == "fish" then
-        local paid, fish = Sell.commit_one(cooler, market, point, day, World.pay, r.index)
+        local paid, fish = Sell.commit_one(cooler, market, point, day, World.pay_capped, r.index, World.take_back)
         if paid then
             count_sold({ fish })
             log(string.format("sold n=1 total=%d at=%s (one fish)", paid, point.id))

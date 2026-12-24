@@ -78,4 +78,42 @@ function M.pay(amount: number): number?
     return answer
 end
 
+-- The most cash the game lets the player carry. A payout above it goes to BuckMe in the
+-- game's own jobs (seen in play, 2026-12-23), so a sale does the same.
+local WALLET_LIMIT = 20000
+
+-- Pays for fish: cash up to the wallet's limit, the rest to BuckMe through the game's own
+-- transaction. Returns the amount that was paid, which is less than asked when neither had
+-- room for all of it (0 when for none of it), or nil when the wallet refused outright.
+-- It goes by what the wallet answers after the money is in, not by a reading taken before:
+-- an answer that is too low leaves cash over the limit, it never loses a payment.
+function M.pay_capped(amount: number): number?
+    if type(amount) ~= "number" or amount ~= amount or amount < 1 or amount > MAX_PAY then return nil end
+    amount = math.floor(amount)
+    local now = Guard.call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, amount)
+    if type(now) ~= "number" or now < 0 then return nil end
+    local over = math.min(now - WALLET_LIMIT, amount)
+    if over <= 0 then return amount end
+    local less = Guard.call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, -over)
+    if type(less) ~= "number" or less < 0 then
+        vise.log(string.format("[reel] pay: $%d over the wallet's limit could not be taken back out; it stays as cash", over))
+        return amount
+    end
+    local banked = 0
+    local ok, found = pcall(vise.native.resolve, "VISE::_BANK_CREDIT")
+    if ok and found ~= nil and not Guard.off("VISE::_BANK_CREDIT") then
+        local took = Guard.call("VISE::_BANK_CREDIT", "i64->i64", over)
+        if type(took) == "number" and took > 0 then banked = math.min(math.floor(took), over) end
+    end
+    vise.log(string.format("[reel] pay: $%d cash, $%d to BuckMe, $%d not paid (wallet at its limit)", amount - over, banked, over - banked))
+    return amount - over + banked
+end
+
+-- Takes cash back out of the wallet (money paid over the price of the fish that were sold).
+function M.take_back(amount: number): boolean
+    if type(amount) ~= "number" or amount ~= amount or amount < 1 then return false end
+    local now = Guard.call("VISE::_ADD_CASH", "u32,i64->i64", WALLET, -math.floor(amount))
+    return type(now) == "number" and now >= 0
+end
+
 return M
