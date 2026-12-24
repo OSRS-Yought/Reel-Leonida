@@ -65,12 +65,21 @@ end
 
 -- Whether this vehicle is the player's own: kept by the game and not stolen. Only means
 -- something outside a mission (a mission's vehicles are kept by the game too).
-function M.owned(veh: any): boolean
+-- A vehicle somebody else drives is not the player's either: a hired ride is kept by the game
+-- and not stolen, and the cooler went into the back of one (in game, 2026-12-23).
+function M.owned(veh: any, ped: string?): boolean
     if not valid(veh) then return false end
     if read("ENTITY::DOES_ENTITY_EXIST", "h->b", veh) ~= true then return false end
     if read("ENTITY::IS_ENTITY_A_VEHICLE", "h->b", veh) ~= true then return false end
+    if M.driven_by_other(veh, ped) then return false end
     return read("ENTITY::IS_ENTITY_A_MISSION_ENTITY", "h->b", veh) == true
         and read("VEHICLE::IS_VEHICLE_STOLEN", "h->b", veh) == false
+end
+
+-- Whether somebody other than the player sits at the wheel (seat -1 is the driver's).
+function M.driven_by_other(veh: any, ped: string?): boolean
+    local driver = read("VEHICLE::GET_PED_IN_VEHICLE_SEAT", "h,i32->h", veh, -1)
+    return valid(driver) and driver ~= ped and read("ENTITY::DOES_ENTITY_EXIST", "h->b", driver) == true
 end
 
 -- The vehicles the game lists around the player (about 50 to 60 m, 32 at most). The game
@@ -100,7 +109,8 @@ function M.find(ped: string): ({ string }, string)
     local found: { string } = {}
     local function take(veh: any): string
         if not valid(veh) or read("ENTITY::DOES_ENTITY_EXIST", "h->b", veh) ~= true then return "none" end
-        if not M.owned(veh) then return "not the player's" end
+        if M.driven_by_other(veh, ped) then return "somebody else drives it" end
+        if not M.owned(veh, ped) then return "not the player's" end
         if not table.find(found, veh) then table.insert(found, veh) end
         return "owned"
     end

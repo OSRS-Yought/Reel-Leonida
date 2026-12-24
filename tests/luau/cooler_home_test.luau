@@ -34,6 +34,15 @@ TEST.native["PERSCHAR::_GET_PERSCHAR_VEHICLE"] = function() return own_veh end
 
 check(Home.owned(TRUCK) and not Home.owned(STOLEN) and not Home.owned(STREET) and not Home.owned(GONE)
     and not Home.owned(PED) and not Home.owned(NONE) and not Home.owned(nil), "owned = kept by the game and not stolen")
+-- a hired ride is kept by the game and not stolen, but its driver is somebody else
+local HIRED, DRIVER = string.rep("\7", 16), string.rep("\8", 16)
+kept[HIRED] = true
+local drivers = { [HIRED] = DRIVER, [TRUCK] = PED }
+TEST.native["VEHICLE::GET_PED_IN_VEHICLE_SEAT"] = function(v, seat) check(seat == -1, "the driver's seat is asked"); return drivers[v] or NONE end
+check(not Home.owned(HIRED, PED) and Home.driven_by_other(HIRED, PED), "a vehicle somebody else drives is not the player's")
+check(Home.owned(TRUCK, PED) and not Home.driven_by_other(TRUCK, PED), "the player at the wheel of his own truck")
+drivers[TRUCK] = nil
+check(Home.owned(TRUCK, PED), "nobody at the wheel")
 local BOAT = string.rep("\6", 16)
 kept[BOAT] = true
 local at = { [PED] = { 0, 0, 0 }, [TRUCK] = { 5, 0, 0 }, [BOAT] = { 2, 0, 0 } }
@@ -58,5 +67,12 @@ around = { STREET, TRUCK, STOLEN, BOAT }
 own, said = Home.find(PED)
 check(#own == 2 and own[1] == BOAT and own[2] == TRUCK and said == "seated in: none, player's last: none, character's: none, near by: 4, 2 owned",
     "with no direct answer the vehicles around the player are gone through, nearest first")
+around = { HIRED, TRUCK }
+at[HIRED] = { 1, 0, 0 }
+seated = HIRED
+own, said = Home.find(PED)
+check(#own == 1 and own[1] == TRUCK and said == "seated in: somebody else drives it, player's last: none, character's: none, near by: 2, 1 owned",
+    "a hired ride is passed over, seated in it or standing by")
+seated = NONE
 TEST.native["PED::GET_PED_NEARBY_VEHICLES"] = nil
 check(#(Home.find(PED)) == 0, "a read this build lacks is skipped")
