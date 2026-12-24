@@ -1802,6 +1802,18 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
             0x030EFF3E882056A7ull, 0x4566E7F729CA9638ull, 0xED1BC94D87027417ull, 0x9C3A7C8B37E7C516ull,
             0xC4B8BF0E06733F78ull, 0x6BB683FC651CCE47ull, 0xC2AFEF69CD5E1C47ull, 0xC50B713D7C403882ull,
             0xD27A19DCD53DA5DBull,
+            // The look-ups a shop screen makes by the thousand each second (inventory and item
+            // table reads; 2026-12-24, the gun counter: 89867 calls in one recording, nine in
+            // ten of them these). Each call the tracer takes costs the game close to a
+            // millisecond, so with these in, the screen ran at one frame a second.
+            0x0AAC99DD4E228B5Eull, 0x2E5B68EBD9A750A6ull, 0x3B546F7668FF1710ull, 0x3BCD389ECE902BE9ull,
+            0x3D4A679EFA8D90BCull, 0x4C1CEDAD1A068D83ull, 0x4DA0A53541FEDA8Eull, 0x4FC0409EFDA5E4E0ull,
+            0x516AB3462C14431Dull, 0x59AA21A0E6CDE74Eull, 0x60C53ABAFCC11B47ull, 0x6D2FBEBBFE02252Cull,
+            0x75D7EF05B2C9D30Bull, 0x77CCC02E92A2AE4Eull, 0x816B3FF0E9A2B799ull, 0x81850B13F1D13E85ull,
+            0x8654F3B7B14C8554ull, 0x8DF3D1BE78AF0965ull, 0x966C9177B27F5C85ull, 0x985DA88A988D57C3ull,
+            0x989C88F1B5DBE932ull, 0xA30CCB4C6C838EE9ull, 0xA827E8BD9BAD4E2Cull, 0xCB42F8FF25FC62F2ull,
+            0xCEE738C70BBAD317ull, 0xD4C7C4BB3265B7A0ull, 0xD60FBEFE15804600ull, 0xDD3CEDB4D0457EDDull,
+            0xDFD713058BEEB473ull, 0xE7A37576779202C1ull, 0xFFE079C8E451C6C2ull,
         };
         const std::size_t skips = sizeof skip / sizeof skip[0];
         g_trace.set_enabled(g_trace.ctx, 0);
