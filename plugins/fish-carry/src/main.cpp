@@ -1684,6 +1684,7 @@ void crash_watch() noexcept {}
 void crash_watch_tick(double) noexcept {}
 #endif
 
+void restore_body_row(const TraceEvent& e, std::FILE* out) noexcept;
 void trace_live_tick() noexcept
 {
     if (!g_trace_live || !g_trace_live_buf || !g_trace.snapshot_recent)
@@ -1709,6 +1710,7 @@ void trace_live_tick() noexcept
                      static_cast<unsigned long long>(e.args[0]), static_cast<unsigned long long>(e.args[1]),
                      static_cast<unsigned long long>(e.args[2]), static_cast<unsigned long long>(e.args[3]),
                      static_cast<unsigned long long>(e.result));
+        restore_body_row(e, g_trace_live);
         ++g_trace_live_rows;
     }
     g_trace_live_seq = newest;
@@ -1767,7 +1769,105 @@ void VISE_CALL on_session(void*, vise_str_view_t, vise_str_view_t)
 // natives (an allow list: every other call is turned away before the tracer's costly part),
 // for five minutes or until a Num 3 recording takes over, into
 // _research-logs/trace-restore.jsonl.
+// The bodies the game makes while the restore watch runs. `_CREATE_PED_OUTFIT` answers with a
+// small work record whose +0x20 holds the 16-byte handle of the body once it is made (read in
+// the game's own vehicle storage script). Each body is then looked up every tick, read only,
+// so the log says how long it lived and which recorded call came just before it went.
+struct RestoreBody {
+    uint64_t work = 0, model = 0, handle[2]{}, made_seq = 0;
+    double age = 0;
+    int state = 0; // 0 waiting for the handle, 1 there, 2 gone or never seen
+};
+RestoreBody g_restore_bodies[16];
+unsigned g_restore_body_n = 0;
 int g_restore_watch = 0; // 0 not begun, 1 running, 2 over
+
+void restore_body_row(const TraceEvent& e, std::FILE* out) noexcept
+{
+    if (g_restore_watch != 1)
+        return;
+    char nm[97]{};
+    std::memcpy(nm, e.name, 96);
+    if (std::strstr(nm, "_CREATE_PED_OUTFIT")) {
+        if (g_restore_body_n < 16) {
+            RestoreBody& b = g_restore_bodies[g_restore_body_n++];
+            b = RestoreBody{};
+            b.work = e.result;
+            b.model = e.args[0];
+            b.made_seq = e.seq;
+        }
+        return;
+    }
+    if (out && (std::strstr(nm, "DELETE_") || std::strstr(nm, "NO_LONGER_NEEDED"))) {
+        // These take the address of a handle. What stands there now (the game clears it once
+        // the entity is deleted, so zeros are expected for a delete that went through).
+        uint64_t h[2]{};
+        const bool ok = read_game(e.args[0], h, sizeof h);
+        std::fprintf(out, "{\"note\":\"at_arg0\",\"seq\":%llu,\"read\":%s,\"lo\":\"%016llX\",\"hi\":\"%016llX\"}\n",
+                     static_cast<unsigned long long>(e.seq), ok ? "true" : "false",
+                     static_cast<unsigned long long>(h[0]), static_cast<unsigned long long>(h[1]));
+    }
+}
+
+void restore_body_tick(double dt) noexcept
+{
+    if (g_restore_body_n == 0)
+        return;
+    using FromHandle = void* (*)(const uint64_t*);
+    const auto from_handle = reinterpret_cast<FromHandle>(
+        game_function(g_game.base(), fishcarry::kPedFromHandleRva, fishcarry::kPedFromHandleStart));
+    if (!from_handle)
+        return;
+    char line[256];
+    for (unsigned i = 0; i < g_restore_body_n; ++i) {
+        RestoreBody& b = g_restore_bodies[i];
+        if (b.state == 2)
+            continue;
+        b.age += dt;
+        if (b.state == 0) {
+            uint64_t h[2]{};
+            uint8_t probe[0x40];
+            void* ped = nullptr;
+            // A work record is used again for the next body, so a handle another body already
+            // has is the old one, not this body's.
+            bool taken = false;
+            const bool got = read_game(b.work + 0x20, h, sizeof h) && (h[0] | h[1]) != 0;
+            for (unsigned k = 0; got && k < g_restore_body_n; ++k)
+                if (k != i && g_restore_bodies[k].handle[0] == h[0] && g_restore_bodies[k].handle[1] == h[1])
+                    taken = true;
+            if (got && !taken)
+                ped = from_handle(h);
+            if (ped && read_game(reinterpret_cast<uint64_t>(ped), probe, sizeof probe)) {
+                b.handle[0] = h[0];
+                b.handle[1] = h[1];
+                b.state = 1;
+                std::snprintf(line, sizeof line,
+                              "fish-carry: research: restore body #%u model %016llX made (call %llu): handle %016llX %016llX after %.2f s",
+                              i, static_cast<unsigned long long>(b.model),
+                              static_cast<unsigned long long>(b.made_seq),
+                              static_cast<unsigned long long>(h[0]), static_cast<unsigned long long>(h[1]), b.age);
+                g_game.log(false, line);
+            } else if (b.age > 6.0) {
+                b.state = 2;
+                std::snprintf(line, sizeof line,
+                              "fish-carry: research: restore body #%u model %016llX (call %llu): no body seen in 6 s, work record held %016llX %016llX",
+                              i, static_cast<unsigned long long>(b.model),
+                              static_cast<unsigned long long>(b.made_seq),
+                              static_cast<unsigned long long>(h[0]), static_cast<unsigned long long>(h[1]));
+                g_game.log(true, line);
+            }
+            continue;
+        }
+        if (!from_handle(b.handle)) {
+            b.state = 2;
+            std::snprintf(line, sizeof line,
+                          "fish-carry: research: restore body #%u model %016llX GONE %.2f s after it was made; last recorded call %llu",
+                          i, static_cast<unsigned long long>(b.model), b.age,
+                          static_cast<unsigned long long>(g_trace_live_seq));
+            g_game.log(true, line);
+        }
+    }
+}
 double g_restore_left = 300.0;
 void restore_watch_tick(double dt) noexcept
 {
@@ -1795,7 +1895,8 @@ void restore_watch_tick(double dt) noexcept
         0xBCDD1890C94DD6E5ull, 0x93CA7214A2F6FBF2ull, 0xF035151831499B64ull, 0x12E2F421D207632Dull,
         0x047A20AA90AD25A6ull, 0x5DEA1F1A979DE4FBull, 0xF33E27C8D1F03DC0ull, 0x07B8F9CD43E93C89ull,
         0xE06C2F161AC98A65ull, 0x0EDEAC7A7A8ED961ull, 0xC3A8018F37C83A00ull, 0x84FAC91ED5FE7B56ull,
-        0x066C9A3A33F10EBFull,
+        0x066C9A3A33F10EBFull, 0x42E65B68B32C7387ull, 0x18DF83E9A16B15F6ull, 0xE9D4698BB68E2D07ull,
+        0xC9AB631CDA6A22BDull,
         };
         g_trace.set_enabled(g_trace.ctx, 0);
         g_trace.clear_filters(g_trace.ctx);
@@ -1815,9 +1916,17 @@ void restore_watch_tick(double dt) noexcept
         g_game.log(false, "fish-carry: research: restore watch on (outfit, make and delete ped natives, 5 minutes)");
         return;
     }
+    restore_body_tick(dt);
     g_restore_left -= dt;
     if (g_restore_left > 0)
         return;
+    for (unsigned i = 0; i < g_restore_body_n; ++i)
+        if (g_restore_bodies[i].state == 1) {
+            char still[160];
+            std::snprintf(still, sizeof still, "fish-carry: research: restore body #%u model %016llX still there at the end of the watch",
+                          i, static_cast<unsigned long long>(g_restore_bodies[i].model));
+            g_game.log(false, still);
+        }
     g_restore_watch = 2;
     g_trace.set_enabled(g_trace.ctx, 0);
     g_trace.clear_filters(g_trace.ctx);
