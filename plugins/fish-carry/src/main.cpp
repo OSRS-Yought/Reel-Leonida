@@ -1322,6 +1322,25 @@ void launch_items_tick() noexcept
         g_game.log(g_launch_outfits.load() != 1, g_outfit_said);
         g_outfit_said[0] = '\0';
     }
+    // RESEARCH (pool watch): the game stopped itself after six hours of play when one of its
+    // fixed pools had no free slot left (image+0x00D3BBEF, the pool at *(image+0x098F84A0),
+    // 2026-12-24). Once a minute the number of slots in use (u32 at +0x10) goes to the log, to
+    // see whether it climbs and with what. Remove with the crash watch.
+    static uint64_t pool_said_at = 0;
+    const uint64_t now_ms = GetTickCount64();
+    if (now_ms - pool_said_at >= 60000) {
+        pool_said_at = now_ms;
+        uint64_t pool = 0;
+        uint32_t used = 0, size = 0;
+        uint64_t head = 0;
+        if (read_game(g_game.base() + 0x098F84A0, &pool, 8) && pool != 0 && read_game(pool + 0x10, &used, 4) &&
+            read_game(pool + 0x08, &size, 4) && read_game(pool + 0x20, &head, 8)) {
+            char line[160];
+            std::snprintf(line, sizeof line, "fish-carry: research: pool 98F84A0 in use %u, slot size %u, next free %06X",
+                          used, size, static_cast<unsigned>(head & 0xFFFFFF));
+            g_game.log(false, line);
+        }
+    }
     // the display entries, once the records are in; looked at again every few seconds in
     // case another mod's table copy left them out
     static int look = 0;
