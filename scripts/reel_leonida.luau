@@ -1059,6 +1059,9 @@ end
 -- ---------------------------------------------------------------- selling
 
 local buyers = Buyers.new(SellPoints.list, {
+    said = function(id: string, offered: boolean)
+        log(if offered then "SELL FISH offered at " .. id else "SELL FISH could not be offered at " .. id .. ": the game took no row")
+    end,
     focus = Ui.focus_target, model = World.model, pos = World.player_pos,
     row_add = Ui.row_add, row_pressed = Ui.row_pressed, row_remove = Ui.row_remove,
 })

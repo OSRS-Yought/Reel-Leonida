@@ -66,6 +66,7 @@ function Buyers.tick(self: any, dt: number, player: string?, in_mission: boolean
             drop(self)
             local row = self.deps.row_add(target, ROW_TEXT)
             if row then self.ped, self.point, self.row = target, p, row end
+            if self.deps.said then self.deps.said(p.id, row ~= nil) end
         end
     end
     if not self.row then return nil end
