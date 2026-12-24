@@ -14,6 +14,7 @@
 -- What is in the cooler lives in inventory/cooler and the save. This file is only the box.
 
 local Guard = require("reel_leonida/game/guard")
+local Spot = require("reel_leonida/game/cooler_spot")
 
 local M = {}
 
@@ -115,18 +116,51 @@ function M.remove()
     fastened = nil
 end
 
--- Asks the game for a cooler on the ground `ahead` metres in front of the player (to the
--- player's right when `side` is true). False when the game would not take the request.
+-- The world as cooler_spot asks for it: one ray each, world, vehicles and objects (a boat's
+-- deck and a pier are ground too), the player left out.
+local SOLID = 1 + 2 + 16
+local function ray(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number, skip: string): (boolean?, number?, number?)
+    local okr, r = pcall(vise.native.call, "SHAPETEST::START_EXPENSIVE_SYNCHRONOUS_SHAPE_TEST_LOS_PROBE",
+        "v3,v3,i32,h,i32->i32", x1, y1, z1, x2, y2, z2, SOLID, skip, 7)
+    if not okr or type(r) ~= "number" then return nil, nil, nil end
+    local hit, at, normal, ent = buffer.create(16), buffer.create(32), buffer.create(32), buffer.create(32)
+    pcall(vise.native.call, "SHAPETEST::GET_SHAPE_TEST_RESULT", "i32,buf,buf,buf,buf,b->u32", r, hit, at, normal, ent, false)
+    if buffer.readu32(hit, 0) == 0 then return false, nil, nil end
+    return true, buffer.readf32(at, 8), buffer.readf32(normal, 8)
+end
+local function ground_under(x: number, y: number, feet: number, skip: string): (number?, number?)
+    local hit, z, up = ray(x, y, feet + 1.2, x, y, feet - 1.5, skip)
+    if hit ~= true then return nil, nil end
+    return z, up
+end
+-- false also when the game gives no answer: a place that cannot be checked is not taken
+local function nothing_between(x: number, y: number, z: number, cx: number, cy: number, cz: number, skip: string): boolean
+    return ray(x, y, z, cx, cy, cz, skip) == false
+end
+
+-- Asks the game for a cooler beside the player, at the place cooler_spot picks. False when
+-- the game would not take the request. (The two numbers after the ped are no longer read.)
 local forget_load: () -> () = function() end   -- set below, where the vehicle load is kept
-function M.place(ped: string, ahead: number, side: boolean?): boolean
+function M.place(ped: string, _ahead: number?, _side: boolean?): boolean
     M.remove()
     forget_load()   -- set down beside the player: no longer in a vehicle
     local x, y, z = call("ENTITY::GET_ENTITY_COORDS", "h,b->v3", ped, true)
     if type(x) ~= "number" then return false end
     local fx, fy = call("ENTITY::GET_ENTITY_FORWARD_VECTOR", "h->v3", ped)
     if type(fx) ~= "number" or type(fy) ~= "number" then fx, fy = 0, 1 end
-    if side then fx, fy = fy, -fx end
-    local px, py, pz = x + fx * ahead, y + fy * ahead, z - FEET
+    -- a flat, clear place with ground under the whole box; where none is found, the
+    -- player's own spot, which has ground for certain (the two are pushed apart)
+    local feet = z - FEET
+    local spot, why = Spot.pick(function(gx: number, gy: number) return ground_under(gx, gy, feet, ped) end,
+        function(cx: number, cy: number, cz: number) return nothing_between(x, y, z, cx, cy, cz, ped) end,
+        x, y, feet, fx, fy)
+    local px, py, pz = x, y, feet
+    if spot then
+        px, py, pz = spot.x, spot.y, spot.z
+        vise.log(string.format("[reel] cooler set down: %s of the player (%.2f above the feet)", spot.name, spot.z - feet))
+    else
+        vise.log("[reel] cooler set down at the player's feet, no place around fits (" .. tostring(why) .. ")")
+    end
     if call("VISE::_CREATE_OBJECT", "u64,v3,b->i32", key(), px, py, pz, true) ~= 1 then return false end
     asked = { x = px, y = py, z = pz, t = 0.0, wait = 0.0 }
     return true
