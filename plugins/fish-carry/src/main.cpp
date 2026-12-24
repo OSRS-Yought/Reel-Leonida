@@ -30,6 +30,7 @@
 #    define NOMINMAX
 #  endif
 #  include <windows.h>
+#  include <tlhelp32.h>
 #endif
 
 namespace {
@@ -774,6 +775,7 @@ vise_handle_t g_text_event{};
 // while a recording runs, every tick the calls not yet written are appended to
 // _research-logs/trace-live.jsonl: the whole recording in order, however long it is.
 std::FILE* g_trace_live = nullptr;
+std::atomic<bool> g_trace_on{false};
 uint64_t g_trace_live_seq = 0, g_trace_live_rows = 0;
 TraceEvent* g_trace_live_buf = nullptr;
 constexpr uint32_t kTraceLiveRows = 4096;
@@ -1538,6 +1540,7 @@ void exit_watch() noexcept
 // stood still for 5 s (a hang, or a loading screen), with what the tick thread was doing.
 std::atomic<uint64_t> g_tick_at{0};
 std::atomic<DWORD> g_tick_thread{0};
+extern std::atomic<bool> g_trace_on;
 DWORD WINAPI alive_watch(LPVOID)
 {
     bool stalled = false;
@@ -1591,6 +1594,54 @@ DWORD WINAPI alive_watch(LPVOID)
                          now.wMinute, now.wSecond, have ? "is" : "could not be read", a);
             stack_note(f, raw, got);
             std::fclose(f);
+        }
+        // A stall while a Num 3 recording runs (2026-12-24: the game stood still half a second
+        // into one, and its own watchdog ended it 30 s later): what every thread is doing, so
+        // the one that holds the others up has a name. Copied while held, written afterwards;
+        // nothing is allocated while a thread is held.
+        if (g_trace_on.load()) {
+            struct Held { DWORD id; uint64_t rip; int got; uint64_t raw[160]; };
+            static Held held[192];
+            static DWORD ids[192];
+            int n = 0, m = 0;
+            const DWORD me = ::GetCurrentThreadId(), pid = ::GetCurrentProcessId();
+            if (HANDLE snap = ::CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); snap != INVALID_HANDLE_VALUE) {
+                THREADENTRY32 te{};
+                te.dwSize = sizeof te;
+                for (BOOL ok = ::Thread32First(snap, &te); ok && n < 192; ok = ::Thread32Next(snap, &te))
+                    if (te.th32OwnerProcessID == pid && te.th32ThreadID != me)
+                        ids[n++] = te.th32ThreadID;
+                ::CloseHandle(snap);
+            }
+            for (int i = 0; i < n; ++i) {
+                HANDLE t = ::OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, ids[i]);
+                if (!t)
+                    continue;
+                if (::SuspendThread(t) != static_cast<DWORD>(-1)) {
+                    CONTEXT tc{};
+                    tc.ContextFlags = CONTEXT_CONTROL;
+                    if (::GetThreadContext(t, &tc)) {
+                        Held& h = held[m++];
+                        h.id = ids[i];
+                        h.rip = tc.Rip;
+                        for (h.got = 0; h.got < 160; ++h.got)
+                            if (!read_game(tc.Rsp + 8ull * h.got, &h.raw[h.got], 8))
+                                break;
+                    }
+                    ::ResumeThread(t);
+                }
+                ::CloseHandle(t);
+            }
+            if (std::FILE* f = std::fopen((research_dir() + "\\crash.txt").c_str(), "ab")) {
+                std::fprintf(f, "  a recording was running; %d of %d threads read\n", m, n);
+                for (int i = 0; i < m; ++i) {
+                    char a[96];
+                    crash_where(held[i].rip, a, sizeof a);
+                    std::fprintf(f, "  thread %lu at %s\n  stack:", static_cast<unsigned long>(held[i].id), a);
+                    stack_note(f, held[i].raw, held[i].got);
+                }
+                std::fclose(f);
+            }
         }
     }
 }
@@ -1659,6 +1710,7 @@ void trace_live_tick() noexcept
         ++g_trace_live_rows;
     }
     g_trace_live_seq = newest;
+    std::fflush(g_trace_live); // a stall or a stop of the game loses nothing already seen
 }
 
 void trace_live_stop() noexcept
@@ -1765,6 +1817,7 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
         g_trace_live_seq = 0;
         g_trace_live_rows = 0;
         g_trace_live = std::fopen((research_dir() + "\\trace-live.jsonl").c_str(), "wb");
+        g_trace_on.store(true);
         g_trace.set_enabled(g_trace.ctx, 1);
         TraceStats st{};
         g_trace.stats(g_trace.ctx, &st);
@@ -1783,6 +1836,7 @@ void VISE_CALL on_trace(void*, vise_str_view_t, vise_str_view_t payload)
             ch = '-';
     g_trace.set_enabled(g_trace.ctx, 0);
     trace_live_stop();
+    g_trace_on.store(false);
     TraceStats st{};
     g_trace.stats(g_trace.ctx, &st);
     const std::string dir = research_dir();

@@ -1331,7 +1331,7 @@ end
 -- _research-logs/trace-<n>.txt. Press, then stow the animal in the trunk: comparing a fish
 -- with an iguana shows which call makes a carcass item for one and not the other.
 local trace_left: number? = nil
-local TRACE_ON = false
+local TRACE_ON = true
 local trace_n = 0
 local function stow_research(dt: number)
     if trace_left then
