@@ -1209,7 +1209,7 @@ local buyer_again = 0.0
 -- native read from the game ("u32->i32"; a key the game has no place for answers 0 and
 -- makes nothing). Nil when the game has none under these keys.
 -- research switch: the location asks below have not run in the game yet
-local ICON_ASKS = false
+local ICON_ASKS = true
 local function own_blip(point: any, said: boolean?): number?
     local icon = point.icon
     if not icon then return nil end

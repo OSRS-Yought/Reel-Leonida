@@ -883,6 +883,29 @@ void launch_items(const char* from) noexcept
         g_launch_items.store(0);
         return;
     }
+    // A fish's own tags: its grade's iguana tags (record +0x38: 8 bytes a tag, the hash first;
+    // u16 count +0x40) without the one the hunting buyer collects by (0xD41A2951: with it he
+    // took a stowed snook from the truck as an iguana, seen 2026-12-23).
+    constexpr uint32_t kHunterTag = 0xD41A2951;
+    static uint8_t tags[3][16 * 8];
+    uint16_t tags_n[3] = {0, 0, 0};
+    for (int q = 0; q < 3; ++q) {
+        uint64_t list = 0;
+        uint16_t count = 0;
+        std::memcpy(&list, like[q] + 0x38, 8);
+        std::memcpy(&count, like[q] + 0x40, 2);
+        if (list == 0 || count > 16)
+            return give_up("an animal's tags are not laid out as read");
+        for (uint16_t i = 0; i < count; ++i) {
+            uint8_t tag[8];
+            uint32_t hash = 0;
+            if (!read_game(list + i * 8ull, tag, 8))
+                return give_up("an animal's tags could not be read");
+            std::memcpy(&hash, tag, 4);
+            if (hash != kHunterTag)
+                std::memcpy(tags[q] + 8 * tags_n[q]++, tag, 8);
+        }
+    }
     // the new records, sorted by key
     static uint8_t made[sizeof fishcarry::kFishModels / sizeof fishcarry::kFishModels[0] * 3][kItemRecord];
     std::size_t made_n = 0;
@@ -902,6 +925,9 @@ void launch_items(const char* from) noexcept
             std::memcpy(rec + 0x10, &item, 4);
             std::memcpy(rec + 0x28, &model, 8);
             std::memcpy(rec + 0x30, &name_key, 4);
+            const uint64_t own_tags = reinterpret_cast<uint64_t>(tags[q]);
+            std::memcpy(rec + 0x38, &own_tags, 8);
+            std::memcpy(rec + 0x40, &tags_n[q], 2);
             std::memcpy(rec + 0x42, &not_owned, 2);
             std::memcpy(rec + 0x52, &not_owned, 2);
             std::size_t at = made_n;
@@ -947,8 +973,8 @@ void launch_items(const char* from) noexcept
     if (!write_game(mgr + 0x58, &fresh_at, 8) || !write_game(mgr + 0x60, counts, 4))
         return give_up("the table could not be written");
     std::snprintf(g_launch_said, sizeof g_launch_said,
-                  "fish-carry: launch items: %u fish records in the game's item table (%u -> %u records, from %s)",
-                  static_cast<unsigned>(made_n), n, static_cast<unsigned>(total), from);
+                  "fish-carry: launch items: %u fish records in the game's item table (%u -> %u records, from %s; tags %u %u %u)",
+                  static_cast<unsigned>(made_n), n, static_cast<unsigned>(total), from, tags_n[0], tags_n[1], tags_n[2]);
     g_launch_items.store(2);    launch_outfits();
 }
 
