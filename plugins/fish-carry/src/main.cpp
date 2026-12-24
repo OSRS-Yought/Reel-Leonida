@@ -1777,6 +1777,8 @@ struct RestoreBody {
     uint64_t work = 0, model = 0, handle[2]{}, made_seq = 0;
     double age = 0;
     int state = 0; // 0 waiting for the handle, 1 there, 2 gone or never seen
+    uint8_t last[0x60]{};
+    int dumps = 0;
 };
 RestoreBody g_restore_bodies[16];
 unsigned g_restore_body_n = 0;
@@ -1818,7 +1820,7 @@ void restore_body_tick(double dt) noexcept
         game_function(g_game.base(), fishcarry::kPedFromHandleRva, fishcarry::kPedFromHandleStart));
     if (!from_handle)
         return;
-    char line[256];
+    char line[400];
     for (unsigned i = 0; i < g_restore_body_n; ++i) {
         RestoreBody& b = g_restore_bodies[i];
         if (b.state == 2)
@@ -1828,15 +1830,33 @@ void restore_body_tick(double dt) noexcept
             uint64_t h[2]{};
             uint8_t probe[0x40];
             void* ped = nullptr;
-            // A work record is used again for the next body, so a handle another body already
-            // has is the old one, not this body's.
-            bool taken = false;
-            const bool got = read_game(b.work + 0x20, h, sizeof h) && (h[0] | h[1]) != 0;
-            for (unsigned k = 0; got && k < g_restore_body_n; ++k)
-                if (k != i && g_restore_bodies[k].handle[0] == h[0] && g_restore_bodies[k].handle[1] == h[1])
-                    taken = true;
-            if (got && !taken)
-                ped = from_handle(h);
+            // Where the handle stands in the work record is not known (+0x20 read zeros for
+            // every body on 2026-12-24), so the record is written out whenever it changes and
+            // every 16-byte pair shaped like a ped handle (wide low half, small high half) is
+            // looked up; one another body already has is an older body's.
+            uint8_t rec[0x60]{};
+            if (read_game(b.work, rec, sizeof rec)) {
+                if (b.dumps < 6 && std::memcmp(rec, b.last, sizeof rec) != 0) {
+                    std::memcpy(b.last, rec, sizeof rec);
+                    ++b.dumps;
+                    char hex[sizeof rec * 2 + 1];
+                    for (unsigned k = 0; k < sizeof rec; ++k)
+                        std::snprintf(hex + k * 2, 3, "%02X", rec[k]);
+                    std::snprintf(line, sizeof line, "fish-carry: research: restore body #%u work record at %.2f s: %s", i, b.age, hex);
+                    g_game.log(false, line);
+                }
+                for (unsigned off = 0; off + 16 <= sizeof rec && !ped; off += 8) {
+                    std::memcpy(h, rec + off, 16);
+                    if ((h[0] >> 48) == 0 || h[1] == 0 || (h[1] >> 52) != 0)
+                        continue;
+                    bool taken = false;
+                    for (unsigned k = 0; k < g_restore_body_n; ++k)
+                        if (k != i && g_restore_bodies[k].handle[0] == h[0] && g_restore_bodies[k].handle[1] == h[1])
+                            taken = true;
+                    if (!taken)
+                        ped = from_handle(h);
+                }
+            }
             if (ped && read_game(reinterpret_cast<uint64_t>(ped), probe, sizeof probe)) {
                 b.handle[0] = h[0];
                 b.handle[1] = h[1];
