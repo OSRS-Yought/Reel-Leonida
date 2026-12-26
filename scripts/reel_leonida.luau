@@ -728,7 +728,7 @@ end
 -- True while the cooler's place after a load is still being settled: nothing is made meanwhile.
 -- After a restart the cooler is in the player's own vehicle wherever it was left, the ground
 -- included. FIRST TRY 2026-12-21, unseen in game.
-local HOME_GIVE_UP = 20.0   -- seconds of looking for the player's vehicle (a guess)
+local HOME_GIVE_UP = 20.0   -- seconds beside a vehicle of the player's that takes no cooler (a guess)
 local function cooler_homing(dt: number, p: string, state: string): boolean
     if home_state == "done" then return false end
     if state ~= "none" then
@@ -775,9 +775,15 @@ local function cooler_homing(dt: number, p: string, state: string): boolean
             return false
         end
     end
+    -- With none of the player's vehicles out (a load indoors, say) the cooler waits, out of the
+    -- world, for one to show: after a load it is always in the player's vehicle. Only when the
+    -- vehicle that is there has no trunk (a bike, a boat) does it come down beside the player.
+    if #own == 0 then
+        home_for = 0.0
+        return true
+    end
     if home_with_vehicle or home_for < HOME_GIVE_UP then return true end
-    -- no vehicle of the player's out, or one with no trunk (a bike, a boat): beside the player
-    log("cooler: no vehicle to put it in, set down beside the player")
+    log("cooler: the player's vehicle has no place for it, set down beside the player")
     cooler_at = "carried"
     home_state = "done"
     load_fresh = false
