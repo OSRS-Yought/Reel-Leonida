@@ -1,4 +1,4 @@
-# Builds the optional fish-tap plugin from the source in this repo.
+# Builds the fish-tap plugin from the source in this repo.
 #
 # Every push and pull request: run the tests and build fish-tap.asi, and keep the file
 # and its SHA-256 as a downloadable build artifact.

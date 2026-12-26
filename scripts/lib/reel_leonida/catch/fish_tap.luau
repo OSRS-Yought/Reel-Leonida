@@ -1,4 +1,4 @@
--- reel_leonida/catch/fish_tap: listens to the optional fish-tap plugin.
+-- reel_leonida/catch/fish_tap: listens to the fish-tap plugin (required: the mod stays off without it).
 -- Part of Reel Leonida (MIT). Written by Claude (Anthropic) with Yought (OSRS-Yought).
 --
 -- The plugin (plugins/fish-tap) reads the game's own STATS::_STAT_FISH_CAUGHT call and

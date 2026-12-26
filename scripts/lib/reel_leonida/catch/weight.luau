@@ -38,13 +38,15 @@ function M.band(ctx: Context?): (number, number)
     return 0.00, 0.50
 end
 
--- A rolled weight for this species, or nil for a species we have no range for.
+-- A rolled weight for this species, or nil for a species we do not know or have no range for.
 function M.roll(model_id: string, ctx: Context?): Weight?
     local species = Species.by_id[model_id]
     if not species then return nil end
+    local min_lb, max_lb = species.min_lb, species.max_lb
+    if not min_lb or not max_lb then return nil end
     local low, high = M.band(ctx)
     local r = ((ctx and ctx.random) or math.random)()
-    local lb = species.min_lb + (species.max_lb - species.min_lb) * (low + (high - low) * r)
+    local lb = min_lb + (max_lb - min_lb) * (low + (high - low) * r)
     return { weight_oz = to_oz(lb), weight_lb = lb, source = "estimated" }
 end
 
